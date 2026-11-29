@@ -2204,7 +2204,7 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
   background: var(--ct-bg) !important;
   box-shadow: 0 4px 14px rgba(16, 20, 28, .18);
 }
-.mate[data-ct^="wing"] .card-theme { filter: saturate(1.03); }
+.mate[data-ct^="wing"] .card-theme { filter: saturate(1.03); background-position: center 72%; }
 .mate[data-ct^="wing"] .mate-avatar {
   z-index: 2;
   outline: 1.5px solid rgba(255, 255, 255, .55);
@@ -2592,111 +2592,14 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
   color: #8a9a94; text-align: center;
 }
 
-/* ============================================================
-   v210 · 星光墙卡片「定比缩放」
-   ------------------------------------------------------------
-   问题：卡片的宽来自网格列（随视口/缩放连续变化），高却由内容决定
-        （avatar 68/92px + padding + 姓名行，按断点跳变）。两者不同步，
-        于是 4K 上列宽涨到 348px 而高度仍是 190px，卡片被拉成 1.9:1 的
-        横条；主题素材是 480×452（1.06:1），cover 铺满时上下被切掉四成，
-        看上去像「上半部分消失」。缩放到 110% 跨过断点，列宽又掉回 200px
-        出头，卡片一下接近方形，同一套素材每次刷新都长得不一样。
+/* v211：撤销 v210 的 480:452 定比缩放，星光墙卡片回到原始尺寸 ——
+   宽度随网格列，高度由内容（头像 + 姓名行 + padding）决定，按
+   860 / 1400 / 2400 三档断点阶梯；卡片不再被压成方形。
 
-   做法：卡片锁定 480:452（与素材同比例），内部元素全部改成容器查询单位
-        cqi（1cqi = 卡片宽度的 1%）。宽度变多少，头像/字号/圆角/角标就
-        等比变多少，任何缩放级别下卡片形状完全一致，素材 1:1 对位不裁切。
-
-   基准值来自 100% 缩放下的实测（卡宽 150px）：
-        头像 68px = 45.4%   顶部 14px = 9.8%   圆角 16px = 10.7%
-        姓名 14px = 9.3%    姓名底边 12px = 8%  角标 92px = 61.3%
-   ============================================================ */
-@supports (container-type: inline-size) {
-  /* 非座位模式（auto-fill）：卡片不再是竖长条，列宽低于 ~96px 时姓名会缩到读不清，
-     最小列宽上调一档。座位模式是 6 列 !important，不受这条影响。 */
-  .mates { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
-  @media (min-width: 860px)  { .mates { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); } }
-  @media (min-width: 1400px) { .mates { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); } }
-
-  .mate {
-    aspect-ratio: 480 / 452;
-    container-type: inline-size;
-    box-sizing: border-box;
-    width: 100%;
-    max-width: 250px;      /* 4K 列宽能到 358px；封顶后 7 行（42 人）仍能一屏放下 */
-    justify-self: center;
-    padding: 0;
-    /* 注意：cqi 用在「容器自身」上会退回祖先容器的宽度（这里等于视口），
-       150px 的卡片会被算成 126px 圆角直接变圆形。自身属性只能用百分比。 */
-    border-radius: 10.7%;
-  }
-  .mate.seat-empty { min-height: 0; }
-
-  /* 头像圆：水平居中，顶部 9.8% —— 与主题素材的安全区一致 */
-  .mate .mate-avatar,
-  .mates.seat-mode .mate-avatar {
-    position: absolute;
-    left: 50%;
-    top: 9.8cqi;
-    width: 45.4cqi;
-    height: 45.4cqi;
-    margin: 0;
-    transform: translateX(-50%);
-    font-size: 24cqi;
-  }
-
-  /* 姓名带：贴底，左右内缩 3.2% */
-  .mate .mate-name,
-  .mate[data-ct] .mate-name,
-  .mates.seat-mode .mate-name {
-    position: absolute;
-    left: 3.2cqi;
-    right: 3.2cqi;
-    bottom: 8cqi;
-    margin: 0;
-    font-size: 9.33cqi;
-    line-height: 1.3;
-    gap: 2.4cqi;
-  }
-  .mate .mate-star,
-  .mates.seat-mode .mate-star {
-    font-size: 7.33cqi;
-    margin-left: 2.4cqi;
-    padding: 0 3.6cqi;
-    gap: 1cqi;
-  }
-  .mate .mate-today,
-  .mates.seat-mode .mate-today { font-size: 8cqi; }
-  .mate .mate-test-tag { font-size: 7.3cqi; padding: 0 2.7cqi; border-radius: 4cqi; line-height: 1.5; }
-
-  /* 今日任务进度胶囊：压在头像圆下沿 */
-  .mate .mate-badge,
-  .mates.seat-mode .mate-badge {
-    top: 40cqi;
-    font-size: 7.33cqi;
-    padding: 0.4cqi 3.6cqi;
-  }
-  .mate .mate-lv,
-  .mates.seat-mode .mate-lv { font-size: 6.7cqi; padding: 1.6cqi 2.7cqi; border-radius: 4.5cqi; }
-
-  /* 星光值 TOP5 金色角标 */
-  .mate .rank-corner {
-    width: 61.3cqi; height: 61.3cqi;
-    top: -5.3cqi; left: -5.3cqi;
-  }
-  .mate .rank-corner-br { top: auto; left: auto; right: -5.3cqi; bottom: -5.3cqi; }
-  .mate .rank-corner i {
-    left: 8cqi; top: 8cqi;
-    width: 18cqi; height: 18cqi;
-    font-size: 10cqi; border-width: 1cqi;
-  }
-
-  /* 座位模式原有的 px 阶梯整段作废（它们只改尺寸，位置已由上面接管） */
-  .mates.seat-mode .mate { padding: 0; }
-
-  /* 4K：可用宽度 2200 时 6 列每列 358，卡片封顶 250 会拉出 130px 空档。
-     整页收到 1660（6×250 + 5 列间距 + 两侧留白），标题、班级卡、座位矩阵同一宽度，
-     卡片之间的间隔恢复成正常列距，42 人 7 行也仍在一屏内。 */
-  @media (min-width: 2400px) {
-    #wallView { max-width: 1660px; }
-  }
+   同时把 2000px 以上的页面宽度改成随视口连续变化：4K 屏 100% 缩放时
+   整页 2200（卡片约 353×185），缩放到 110% 时视口变成 2327，原来会掉回
+   1320 那档、卡片宽度骤减到 207 变成方形；现在按 86vw 连续过渡，卡片
+   一直是宽扁的原始形状。 */
+@media (min-width: 2000px) {
+  #wallView { max-width: clamp(1320px, 86vw, 2200px); }
 }
