@@ -2611,6 +2611,12 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
         姓名 14px = 9.3%    姓名底边 12px = 8%  角标 92px = 61.3%
    ============================================================ */
 @supports (container-type: inline-size) {
+  /* 非座位模式（auto-fill）：卡片不再是竖长条，列宽低于 ~96px 时姓名会缩到读不清，
+     最小列宽上调一档。座位模式是 6 列 !important，不受这条影响。 */
+  .mates { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  @media (min-width: 860px)  { .mates { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); } }
+  @media (min-width: 1400px) { .mates { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); } }
+
   .mate {
     aspect-ratio: 480 / 452;
     container-type: inline-size;
