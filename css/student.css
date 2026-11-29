@@ -2030,6 +2030,15 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .card-theme[data-t="crew2"]            { background-image: url("../assets/themes/crew2.webp"); }
 .card-theme[data-t="crew3"]            { background-image: url("../assets/themes/crew3.webp"); }
 .card-theme[data-t="crew4"]            { background-image: url("../assets/themes/crew4.webp"); }
+/* v209：7 套「机影」主题。素材 960×904（2 倍超分）。
+   头像圆会压断机身，所以主体整体压在卡片下半带，上方是同源天空的延续，羽化过渡。 */
+.card-theme[data-t="wing1"]            { background-image: url("../assets/themes/wing1.webp"); }
+.card-theme[data-t="wing2"]            { background-image: url("../assets/themes/wing2.webp"); }
+.card-theme[data-t="wing3"]            { background-image: url("../assets/themes/wing3.webp"); }
+.card-theme[data-t="wing4"]            { background-image: url("../assets/themes/wing4.webp"); }
+.card-theme[data-t="wing5"]            { background-image: url("../assets/themes/wing5.webp"); }
+.card-theme[data-t="wing6"]            { background-image: url("../assets/themes/wing6.webp"); }
+.card-theme[data-t="wing7"]            { background-image: url("../assets/themes/wing7.webp"); }
 
 /* 暗底八套：底部条带亮度 < .50，姓名用纯白 + 暗投影，星光徽标深紫底浅金字 */
 [data-ct="scene-tunnel"] {
@@ -2148,6 +2157,82 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
   --ct-fg: #2f3450; --ct-fg-sh: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.86);
   --ct-star-bg: rgba(255,255,255,.95); --ct-star-fg: #4a5486;
   --ct-badge-bg: rgba(255,255,255,.96); --ct-badge-fg: #414a72; }
+
+/* v209：7 套机影主题。按姓名带（y349~411）实测亮度分两组——
+   沙漠、浅灰机身（wing1/4/6，亮度 144~149）用深字 + 白描边；
+   剪影、深蓝天空、花田（wing2/3/5/7，亮度 73~110）用白字 + 暗影。 */
+[data-ct="wing1"] {
+  --ct-bg: #f6efe2; --ct-line: rgba(255,255,255,.58);
+  --ct-fg: #453423; --ct-fg-sh: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.86);
+  --ct-star-bg: rgba(255,255,255,.95); --ct-star-fg: #8a6236;
+  --ct-badge-bg: rgba(255,255,255,.96); --ct-badge-fg: #6c4d2a; }
+[data-ct="wing4"] {
+  --ct-bg: #dfe6f0; --ct-line: rgba(255,255,255,.58);
+  --ct-fg: #232f3e; --ct-fg-sh: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.86);
+  --ct-star-bg: rgba(255,255,255,.95); --ct-star-fg: #3d5a80;
+  --ct-badge-bg: rgba(255,255,255,.96); --ct-badge-fg: #2f4a68; }
+[data-ct="wing6"] {
+  --ct-bg: #e2e9f4; --ct-line: rgba(255,255,255,.58);
+  --ct-fg: #232f3e; --ct-fg-sh: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.86);
+  --ct-star-bg: rgba(255,255,255,.95); --ct-star-fg: #3d5a80;
+  --ct-badge-bg: rgba(255,255,255,.96); --ct-badge-fg: #2f4a68; }
+[data-ct="wing2"] {
+  --ct-bg: #1c1208; --ct-line: rgba(255,214,160,.26);
+  --ct-fg: #fff; --ct-fg-sh: 0 1px 2px rgba(10,6,2,.94), 0 0 5px rgba(10,6,2,.62);
+  --ct-star-bg: rgba(22,14,6,.90); --ct-star-fg: #ffd9a0;
+  --ct-badge-bg: rgba(255,250,240,.95); --ct-badge-fg: #5a3a1c; }
+[data-ct="wing3"] {
+  --ct-bg: #0c1626; --ct-line: rgba(180,205,245,.26);
+  --ct-fg: #fff; --ct-fg-sh: 0 1px 2px rgba(2,6,16,.94), 0 0 5px rgba(2,6,16,.62);
+  --ct-star-bg: rgba(10,18,32,.90); --ct-star-fg: #d8ecff;
+  --ct-badge-bg: rgba(244,249,255,.95); --ct-badge-fg: #1e3a5c; }
+[data-ct="wing5"] {
+  --ct-bg: #101c2c; --ct-line: rgba(180,205,245,.26);
+  --ct-fg: #fff; --ct-fg-sh: 0 1px 2px rgba(2,8,16,.94), 0 0 5px rgba(2,8,16,.62);
+  --ct-star-bg: rgba(12,22,36,.90); --ct-star-fg: #d8ecff;
+  --ct-badge-bg: rgba(244,249,255,.95); --ct-badge-fg: #213f60; }
+[data-ct="wing7"] {
+  --ct-bg: #14210f; --ct-line: rgba(200,235,180,.26);
+  --ct-fg: #fff; --ct-fg-sh: 0 1px 2px rgba(6,14,4,.94), 0 0 5px rgba(6,14,4,.62);
+  --ct-star-bg: rgba(14,24,10,.90); --ct-star-fg: #ffe0a8;
+  --ct-badge-bg: rgba(248,255,244,.95); --ct-badge-fg: #2f4a34; }
+
+/* v209：机影主题的卡片层级与可读性（与 scene / crew 同一套口径） */
+.mate[data-ct^="wing"] {
+  overflow: hidden;
+  border: 1px solid var(--ct-line);
+  background: var(--ct-bg) !important;
+  box-shadow: 0 4px 14px rgba(16, 20, 28, .18);
+}
+.mate[data-ct^="wing"] .card-theme { filter: saturate(1.03); }
+.mate[data-ct^="wing"] .mate-avatar {
+  z-index: 2;
+  outline: 1.5px solid rgba(255, 255, 255, .55);
+  outline-offset: 2px;
+}
+.mate[data-ct^="wing"] .mate-avatar.framed { outline: none; }
+.mate[data-ct^="wing"] .mate-name {
+  position: relative; z-index: 4;
+  color: var(--ct-fg);
+  text-shadow: var(--ct-fg-sh);
+}
+.mate[data-ct^="wing"] .mate-star {
+  background: var(--ct-star-bg);
+  color: var(--ct-star-fg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), 0 1px 3px rgba(12, 16, 24, .28);
+}
+.mate[data-ct^="wing"] .mate-star .ms-n { color: var(--ct-star-fg); }
+.mate[data-ct^="wing"] .mate-badge {
+  background: var(--ct-badge-bg);
+  color: var(--ct-badge-fg);
+  box-shadow: 0 1px 4px rgba(12, 16, 24, .22);
+  z-index: 3;
+}
+.mate[data-ct^="wing"] .rank-corner { z-index: 3; }
+.shop-thumb.theme-thumb[data-t^="wing"] { background: #0f1622; }
+.shop-thumb.theme-thumb[data-t^="wing"] img {
+  width: 100%; height: 100%; object-fit: cover; filter: none;
+}
 
 /* 通用：场景主题的卡片、内容层级与可读性 */
 .mate[data-ct^="scene-"],

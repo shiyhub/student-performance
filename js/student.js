@@ -255,7 +255,16 @@ const CARD_THEMES = [
   { key: 'crew1', name: '彩泡欢歌', file: 'crew1.webp', desc: '白底彩泡' },
   { key: 'crew2', name: '草间晴日', file: 'crew2.webp', desc: '草地午后' },
   { key: 'crew3', name: '台前灯暖', file: 'crew3.webp', desc: '舞台灯火' },
-  { key: 'crew4', name: '猫耳浮光', file: 'crew4.webp', desc: '波点猫耳' }
+  { key: 'crew4', name: '猫耳浮光', file: 'crew4.webp', desc: '波点猫耳'  },
+  /* v209：7 套「机影」主题，素材 960×904（2 倍超分）。主体压在卡片下半带，
+     头像圆落在天空里，机身不会被圆压断。 */
+  { key: 'wing1', name: '长翼掠沙', file: 'wing1.webp', desc: '沙海低飞' },
+  { key: 'wing2', name: '暮色长翼', file: 'wing2.webp', desc: '日落剪影' },
+  { key: 'wing3', name: '尾焰追云', file: 'wing3.webp', desc: '竖直爬升' },
+  { key: 'wing4', name: '赤焰穿云', file: 'wing4.webp', desc: '加力尾焰' },
+  { key: 'wing5', name: '垂天铁翼', file: 'wing5.webp', desc: '仰视铁鸟' },
+  { key: 'wing6', name: '碧空掠影', file: 'wing6.webp', desc: '高空侧飞' },
+  { key: 'wing7', name: '葵海铁犁', file: 'wing7.webp', desc: '花田铁甲' }
 ];
 const CARD_THEME_BASE = 'assets/themes/';
 function cardThemeFile(key) {
