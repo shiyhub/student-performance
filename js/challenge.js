@@ -368,6 +368,9 @@
     });
   }
 
+  var TIER_NAME = { master: '驾轻就熟', great: '优秀', good: '强者' };
+  function tierName(k) { return TIER_NAME[k] || ''; }
+
   function renderLevels() {
     if (!el.levels) return;
     if (!st.levels.length) {
@@ -379,6 +382,8 @@
       var best = l.best_ms == null
         ? '还没挑战过'
         : '最好 ' + fmtMs(l.best_ms) + ' · 通过 ' + (Number(l.ok_count) || 0) + ' 次';
+      var base = Number(l.reward) || 0;
+      var top = Number(l.score_max) || (base + 5);
       var btn;
       if (!l.enabled) {
         btn = '<button type="button" class="ch-lv-btn" disabled>未开放</button>';
@@ -396,7 +401,7 @@
         '</div>' +
         '<div class="ch-lv-right">' +
           '<span class="ch-lv-reward' + (l.claimed ? ' claimed' : '') + '">' +
-            (l.claimed ? '已领过' : '+' + (Number(l.reward) || 0) + ' 星光') + '</span>' +
+            (l.claimed ? '已领过' : '+' + base + '~' + top + ' 星光') + '</span>' +
           btn +
         '</div>' +
       '</div>';
@@ -413,6 +418,8 @@
     el.mineBody.innerHTML = rows.map(function (r) {
       var okCls = r.done ? ' ok' : ' no';
       var res = r.done ? fmtMs(r.used_ms) : (r.correct || 0) + '/' + (r.total || 0) + ' 题';
+      var t = tierName(r.tier);
+      if (t) res += ' · ' + t;
       return '<div class="ch-mine-row">' +
         '<span class="ch-mine-lv">' + D.esc(r.level_name || '') + '</span>' +
         '<span class="ch-mine-res' + okCls + '">' + res + '</span>' +
@@ -491,7 +498,7 @@
       }
     }
     if (el.tip) {
-      el.tip.textContent = '每次挑战后要休息 ' + fmtDur(st.cdTotal) + '，让后面的同学也有机会';
+      el.tip.textContent = '每档星光值只算一次 · 每次挑战后要休息 ' + fmtDur(st.cdTotal) + '，让后面的同学也有机会';
     }
     // 只重绘按钮区，不动整块（避免动画抖动）
     if (el.levels) {
@@ -788,7 +795,7 @@
       }
       st.dirty = true;
       setCooldown(d.remain_sec || 0);
-      if (Number(d.reward) > 0 && typeof D.onReward === 'function') {
+      if (Number(d.reward) !== 0 && typeof D.onReward === 'function') {
         try { D.onReward(d); } catch (e) {}
       }
       showResult(d, p, used);
@@ -813,9 +820,12 @@
     }
     if (el.resReward) {
       if (ok && Number(d.reward) > 0) {
+        var tn = d.tier_name || tierName(d.tier);
         el.resReward.hidden = false;
         el.resReward.innerHTML = '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg> 获得 ' +
-          d.reward + ' 星光值' + (d.rank ? '<em>全班第 ' + d.rank + ' 名</em>' : '');
+          d.reward + ' 星光值' +
+          (tn ? '<em>' + D.esc(tn) + ' +' + (Number(d.bonus) || 0) + '</em>' : '') +
+          (d.rank ? '<em>全班第 ' + d.rank + ' 名</em>' : '');
       } else {
         el.resReward.hidden = true;
       }
@@ -823,7 +833,13 @@
     if (el.resNote) {
       if (ok && Number(d.reward) === 0 && d.reward_claimed) {
         el.resNote.removeAttribute('data-cd');
-        el.resNote.textContent = '这一档的星光值之前已经领过了，这次只记成绩和排名';
+        el.resNote.textContent = '这一档已经按你的最好成绩发过星光值了，这次只记成绩和排名';
+      } else if (ok && Number(d.reward) < 0) {
+        el.resNote.removeAttribute('data-cd');
+        el.resNote.textContent = '这一档的星光值已按最好成绩重新核对，多发的 ' + Math.abs(d.reward) + ' 点已收回';
+      } else if (ok && Number(d.reward) === 0 && remainSec() <= 0) {
+        el.resNote.removeAttribute('data-cd');
+        el.resNote.textContent = '成绩已记入排名，跑得更快就能拿到更多星光值';
       } else if (remainSec() > 0) {
         el.resNote.setAttribute('data-cd', '1');
         el.resNote.textContent = ok

@@ -1,0 +1,395 @@
+-- ============================================================
+-- 145-challenge-recalc.sql
+-- 星光挑战：历史成绩按新规则重算，纠正并收回重复发放的星光值
+--
+-- 背景
+--   144 号把发奖规则改成「档位基础分 + 速度评级」：
+--     用时 ≤ 50% 基准时间 → 强者    +1
+--     用时 ≤ 40% 基准时间 → 优秀    +3
+--     用时 ≤ 30% 基准时间 → 驾轻就熟 +5
+--     同时满足多档只取最高档，最终 = 基础分 + 加成（不叠加）
+--   但 143 上线初期是「每完成一次就发一次基础分」，历史记录里
+--   同一学生同一档位可能被重复加了好几次星光值。
+--
+-- 本脚本做四件事
+--   1. 按新规则重算每条挑战记录的应得：score = 基础分 + 速度加成
+--   2. 同一学生同一档位只结算一次：取该档历史最高应得，
+--      星光值集中记在成绩最好的那条记录上，其余记录 reward 归零
+--   3. 与历史已发合计比对，差额（正补 / 负扣）修正到 student_info.xp，
+--      并同步钱包累计、班级经验、xp_log 流水，让「星光值 = 流水合计」继续成立
+--   4. 全过程写审计日志（challenge_recalc_log），可查、可回滚
+--
+-- 口径说明（重要）
+--   · 基准时间 = 该档位配置的限时 seconds，基础分 = 该档位配置的 reward
+--   · 只对「全部答对 + 用时在合法区间」的完成记录计分，未完成 / 超时一律 0
+--   · 同一档位按历史最快成绩结算：跑得更快只会补差额，绝不重复累加
+--   · 达标线按整数毫秒比较，与 submit_challenge 完全一致
+--
+-- 执行位置：Supabase → SQL Editor → 整段粘贴 → Run
+-- 前置：143-starchallenge 与 144-star-once-and-xplog（修订版）已执行
+-- 可以重复执行：第二次跑差额为 0，不会再动任何数据
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 0. 审计表（每次重算按学生一行，记录 before / after，可回滚）
+-- ------------------------------------------------------------
+create table if not exists public.challenge_recalc_log (
+  id           bigserial primary key,
+  run_id       uuid not null,
+  class        text not null,
+  student_name text not null,
+  xp_before    int  not null default 0,
+  xp_after     int  not null default 0,
+  delta        int  not null default 0,
+  detail       jsonb not null default '[]'::jsonb,   -- 每个档位的 before / after
+  applied      boolean not null default true,
+  created_at   timestamptz not null default now()
+);
+create index if not exists idx_recalc_log_run on public.challenge_recalc_log(run_id, class, student_name);
+
+alter table public.challenge_recalc_log enable row level security;
+drop policy if exists "recalc log teacher all" on public.challenge_recalc_log;
+create policy "recalc log teacher all" on public.challenge_recalc_log
+  for all to authenticated using (true) with check (true);
+
+-- ------------------------------------------------------------
+-- 1. 重算函数
+--    p_apply = false：只算不改，返回将要发生的变化（预览）
+--    p_apply = true ：真正修正记录、星光值、班级经验与流水
+-- ------------------------------------------------------------
+create or replace function public.challenge_recalc(p_apply boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_apply     boolean := coalesce(p_apply, false);
+  v_run       uuid := gen_random_uuid();
+  v_changed   int := 0;      -- 发奖额有差异的挑战记录条数
+  v_preview   int := 0;      -- 预览明细条数
+  v_students  int := 0;      -- 受影响学生数
+  v_up        int := 0;      -- 补发人数
+  v_down      int := 0;      -- 扣减人数
+  v_delta     int := 0;      -- 星光值净变化
+  v_reclaimed int := 0;      -- 收回的重复发放合计
+  v_granted   int := 0;      -- 补发的加成合计
+  v_rec       record;
+  v_xp_before int;
+  v_xp_after  int;
+  v_real      int;
+  v_detail    jsonb;
+begin
+  -- 1.1 逐条记录算新应得（只进临时表，不动业务表）
+  create temp table if not exists _ch_recalc (
+    id           uuid primary key,
+    class        text,
+    student_name text,
+    game_key     text,
+    level_key    text,
+    level_name   text,
+    seconds      int,
+    base_reward  int,
+    done         boolean,
+    used_ms      int,
+    total        int,
+    old_reward   int,
+    old_score    int,
+    new_score    int,
+    new_bonus    int,
+    new_tier     text,
+    keep         boolean,
+    new_reward   int
+  ) on commit drop;
+  truncate _ch_recalc;
+
+  insert into _ch_recalc (
+    id, class, student_name, game_key, level_key, level_name,
+    seconds, base_reward, done, used_ms, total,
+    old_reward, old_score, new_score, new_bonus, new_tier, keep, new_reward
+  )
+  select a.id, a.class, a.student_name, a.game_key, a.level_key, a.level_name,
+         coalesce(l.seconds, 0), coalesce(l.reward, 0),
+         a.done, a.used_ms, a.total,
+         coalesce(a.reward, 0), coalesce(a.score, 0),
+         case when x.ok then coalesce(l.reward, 0) + b.bonus else 0 end,
+         case when x.ok then b.bonus else 0 end,
+         case when x.ok then b.tier  else '' end,
+         false, 0
+    from public.challenge_attempt a
+    left join public.challenge_level l
+           on l.game_key = a.game_key and l.level_key = a.level_key
+    cross join lateral (
+      select (a.done
+              and coalesce(a.total, 0) > 0
+              and coalesce(a.correct, 0) >= a.total
+              and a.used_ms >= greatest(2000, a.total * 700)
+              and a.used_ms <= coalesce(l.seconds, 0) * 1000 + 2000) as ok,
+             public.challenge_speed_tier(coalesce(l.seconds, 0), a.used_ms) as j
+    ) x
+    cross join lateral (
+      select coalesce((x.j ->> 'bonus')::int, 0) as bonus,
+             coalesce(x.j ->> 'tier', '')        as tier
+    ) b;
+
+  -- 1.2 同一学生同一档位只结算一次：最高应得记在成绩最好的那条记录上
+  with r as (
+    select c.id,
+           max(c.new_score) over (
+             partition by c.class, c.student_name, c.game_key, c.level_key
+           ) as best,
+           row_number() over (
+             partition by c.class, c.student_name, c.game_key, c.level_key
+             order by c.new_score desc, c.used_ms asc, c.id
+           ) as rn
+      from _ch_recalc c
+  )
+  update _ch_recalc c
+     set new_reward = case when r.rn = 1 and r.best > 0 then r.best else 0 end,
+         keep       = (r.rn = 1 and r.best > 0)
+    from r
+   where r.id = c.id;
+
+  -- 1.3 汇总影响面
+  select count(*)::int,
+         coalesce(sum(c.new_reward - c.old_reward), 0)::int,
+         coalesce(sum(greatest(0, c.old_reward - c.new_reward)), 0)::int,
+         coalesce(sum(greatest(0, c.new_reward - c.old_reward)), 0)::int
+    into v_changed, v_delta, v_reclaimed, v_granted
+    from _ch_recalc c
+   where c.new_reward <> c.old_reward;
+
+  -- ----------------------------------------------------------
+  -- 预览：只汇报，不改任何数据
+  -- ----------------------------------------------------------
+  if not v_apply then
+    select count(*)::int,
+           coalesce(jsonb_agg(jsonb_build_object(
+             'class',        t.class,
+             'student_name', t.student_name,
+             'level_key',    t.level_key,
+             'level_name',   t.level_name,
+             'old_reward',   t.old_reward,
+             'new_reward',   t.new_reward,
+             'new_score',    t.new_score,
+             'bonus',        t.new_bonus,
+             'tier',         t.new_tier,
+             'used_ms',      t.used_ms
+           ) order by t.delta asc, t.student_name), '[]'::jsonb)
+      into v_preview, v_detail
+      from (
+        select c.class, c.student_name, c.level_key, c.level_name,
+               c.old_reward, c.new_reward, c.new_score, c.new_bonus, c.new_tier,
+               c.used_ms, (c.new_reward - c.old_reward) as delta
+          from _ch_recalc c
+         where c.new_reward <> c.old_reward
+         order by (c.new_reward - c.old_reward) asc, c.student_name
+         limit 300
+      ) t;
+
+    return jsonb_build_object(
+      'ok', true, 'applied', false, 'run_id', v_run,
+      'changed_rows', v_changed, 'preview_rows', v_preview,
+      'delta_xp', v_delta, 'reclaim', v_reclaimed, 'grant', v_granted,
+      'detail', v_detail,
+      'hint', '这是预览，没有改任何数据。确认无误后执行 select public.challenge_recalc(true);'
+    );
+  end if;
+
+  -- ----------------------------------------------------------
+  -- 执行：记录 → 星光值 → 班级经验 → 流水
+  -- ----------------------------------------------------------
+  -- 2.1 挑战记录：score / bonus / tier / reward 落到新口径
+  update public.challenge_attempt a
+     set score  = c.new_score,
+         bonus  = c.new_bonus,
+         tier   = c.new_tier,
+         reward = c.new_reward
+    from _ch_recalc c
+   where c.id = a.id
+     and (a.score  is distinct from c.new_score
+       or a.bonus  is distinct from c.new_bonus
+       or a.tier   is distinct from c.new_tier
+       or a.reward is distinct from c.new_reward);
+
+  -- 2.2 按学生修正星光值
+  for v_rec in
+    select c.class, c.student_name,
+           sum(c.new_reward - c.old_reward)::int as delta,
+           jsonb_agg(jsonb_build_object(
+             'level_key',  c.level_key,
+             'level_name', c.level_name,
+             'used_ms',    c.used_ms,
+             'tier',       c.new_tier,
+             'bonus',      c.new_bonus,
+             'new_score',  c.new_score,
+             'old_reward', c.old_reward,
+             'new_reward', c.new_reward
+           ) order by c.level_key) as detail
+      from _ch_recalc c
+     group by c.class, c.student_name
+    having sum(c.new_reward - c.old_reward) <> 0
+  loop
+    select coalesce(xp, 0) into v_xp_before
+      from public.student_info
+     where class = v_rec.class and student_name = v_rec.student_name
+     for update;
+
+    if not found then
+      continue;                     -- 学生已不在名单里，跳过（记录仍按新口径修正）
+    end if;
+
+    v_xp_after := greatest(0, v_xp_before + v_rec.delta);
+    v_real     := v_xp_after - v_xp_before;   -- 实际生效的变化（可能被 0 下限截断）
+
+    -- 只改 xp：trg_star_sync_wallet 会同步钱包余额、累计获得、流水
+    -- 以及（正差额时）班级经验；负差额的部分下面手工对称补
+    update public.student_info
+       set xp = v_xp_after,
+           level = public.level_from_xp(v_xp_after)
+     where class = v_rec.class and student_name = v_rec.student_name;
+
+    if v_real < 0 then
+      -- 累计获得同步扣减（避免「累计获得」比「当前星光值」还虚高）
+      update public.student_wallet
+         set total_earned = greatest(0, total_earned + v_real),
+             updated_at   = now()
+       where class = v_rec.class and student_name = v_rec.student_name;
+
+      -- 班级经验对称回退，等级按新经验重算（已发的抽奖机会不回退）
+      perform public.class_add_xp(v_rec.class, v_real);
+      update public.class_progress
+         set level = public.class_level_of(xp),
+             updated_at = now()
+       where class = v_rec.class;
+    end if;
+
+    insert into public.challenge_recalc_log(
+      run_id, class, student_name, xp_before, xp_after, delta, detail, applied
+    ) values (
+      v_run, v_rec.class, v_rec.student_name,
+      v_xp_before, v_xp_after, v_real, v_rec.detail, true
+    );
+
+    v_students := v_students + 1;
+    if v_real > 0 then v_up := v_up + 1;
+    elsif v_real < 0 then v_down := v_down + 1;
+    end if;
+  end loop;
+
+  -- 2.3 重建「星光挑战」流水：一条实发记录一行，label 与实时触发器完全一致
+  delete from public.xp_log where source = 'star_game';
+  insert into public.xp_log (class, student_name, source, ref_id, label, dim, xp, record_date)
+  select a.class, a.student_name, 'star_game',
+         public.xplog_ref_uuid('star_game', a.id::text),
+         coalesce(g.name, '星光挑战') || '·' ||
+         public.challenge_star_label(a.level_name, a.level_key, a.bonus, a.tier),
+         null, a.reward, (a.created_at at time zone 'Asia/Shanghai')::date
+    from public.challenge_attempt a
+    left join public.challenge_game g on g.key = a.game_key
+   where coalesce(a.reward, 0) > 0;
+
+  return jsonb_build_object(
+    'ok', true, 'applied', true, 'run_id', v_run,
+    'changed_rows', v_changed, 'students', v_students,
+    'up', v_up, 'down', v_down,
+    'delta_xp', v_delta, 'reclaim', v_reclaimed, 'grant', v_granted,
+    'hint', '已按新规则重算；同一学生同一档位只保留一次发奖。回滚见脚本末尾说明。'
+  );
+end;
+$$;
+
+revoke execute on function public.challenge_recalc(boolean) from public, anon;
+grant  execute on function public.challenge_recalc(boolean) to authenticated;
+
+-- ------------------------------------------------------------
+-- 2. 预览（可选）
+--    Supabase 一次执行只显示最后一个结果，所以默认不跑预览。
+--    想先只看不改：把第 3 步那一行注释掉，再把下面这行取消注释。
+-- ------------------------------------------------------------
+-- select public.challenge_recalc(false) as 预览;
+
+-- ------------------------------------------------------------
+-- 3. 正式修正
+-- ------------------------------------------------------------
+select public.challenge_recalc(true) as 修正结果;
+
+-- ------------------------------------------------------------
+-- 4. 审计明细（想逐人看时，单独选中这一段执行）
+-- ------------------------------------------------------------
+-- select l.student_name as 学生, l.class as 班级,
+--        l.xp_before as 修正前星光, l.xp_after as 修正后星光, l.delta as 变化,
+--        jsonb_pretty(l.detail) as 各档位明细
+--   from public.challenge_recalc_log l
+--  where l.run_id = (select max(run_id) from public.challenge_recalc_log)
+--  order by l.delta asc, l.student_name;
+
+-- ------------------------------------------------------------
+-- 5. 结果摘要（本次执行显示的就是这一条）
+--    · 本次重算：改了多少人、收回多少、补发多少
+--    · 仍不一致的档位：正常应为 0
+--    · 星光值与流水差额：应基本为 0（剩余差额来自其它来源，不是挑战）
+-- ------------------------------------------------------------
+select jsonb_pretty(jsonb_build_object(
+  '本次重算', (
+    select jsonb_build_object(
+      'run_id',        l.run_id,
+      '涉及学生',      count(*),
+      '扣减人数',      count(*) filter (where l.delta < 0),
+      '补发人数',      count(*) filter (where l.delta > 0),
+      '星光净变化',    coalesce(sum(l.delta), 0),
+      '明细表',        'challenge_recalc_log'
+    )
+      from public.challenge_recalc_log l
+     where l.run_id = (select max(run_id) from public.challenge_recalc_log)
+  ),
+  '仍与应发不一致的档位', (
+    select count(*)::int from (
+      select a.class, a.student_name, a.level_key
+        from public.challenge_attempt a
+       group by a.class, a.student_name, a.level_key
+      having max(a.score) <> sum(a.reward)
+    ) t
+  ),
+  '同一档发过多次的档位', (
+    select count(*)::int from (
+      select a.class, a.student_name, a.level_key
+        from public.challenge_attempt a
+       where coalesce(a.reward, 0) > 0
+       group by a.class, a.student_name, a.level_key
+      having count(*) > 1
+    ) t
+  ),
+  '星光值与流水差额Top5', (
+    select coalesce(jsonb_agg(jsonb_build_object(
+             '学生', t.student_name, '星光值', t.xp, '流水合计', t.logged, '差额', t.diff
+           ) order by abs(t.diff) desc), '[]'::jsonb)
+      from (
+        select s.student_name, s.xp,
+               coalesce(sum(l.xp), 0)::int as logged,
+               (s.xp - coalesce(sum(l.xp), 0))::int as diff
+          from public.student_info s
+          left join public.xp_log l on l.class = s.class and l.student_name = s.student_name
+         group by s.student_name, s.xp
+         order by abs(s.xp - coalesce(sum(l.xp), 0)) desc
+         limit 5
+      ) t
+  )
+)) as 重算摘要;
+
+-- ------------------------------------------------------------
+-- 6. 回滚说明（仅在需要撤销本次修正时使用）
+--    把 <run_id> 换成第 3 步返回的 run_id，逐条把星光值写回修正前的值。
+--    注意：钱包余额、班级经验、流水不会自动回到原样，
+--    回滚后如仍有差异，请再跑一次 144 号的差额自检核对。
+--
+--    update public.student_info s
+--       set xp = l.xp_before,
+--           level = public.level_from_xp(l.xp_before)
+--      from (select distinct on (class, student_name)
+--                   class, student_name, xp_before
+--              from public.challenge_recalc_log
+--             where run_id = '<run_id>'
+--             order by class, student_name, id) l
+--     where s.class = l.class and s.student_name = l.student_name;
+-- ------------------------------------------------------------

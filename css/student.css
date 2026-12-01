@@ -2666,6 +2666,22 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 /* 难度卡 */
 .ch-levels { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 860px) { .ch-levels { grid-template-columns: 1fr 1fr; } }
+
+/* v219：速度评级说明（≤50% +1 / ≤40% +3 / ≤30% +5，只取最高一档） */
+.ch-tier-rule {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px;
+  margin: 0 0 10px; padding: 7px 9px; border-radius: 11px;
+  background: linear-gradient(135deg, #fff8ec, #fff4e0);
+  border: 1px dashed #f0d9b0;
+}
+.ch-tier-rule .ch-tier-t {
+  flex: 0 0 auto; font-size: 11px; font-weight: 800; color: #b8781a;
+  padding: 2px 7px; border-radius: 999px; background: #fff; border: 1px solid #f0d9b0;
+}
+.ch-tier-rule span { font-size: 11px; color: #8a7448; white-space: nowrap; }
+.ch-tier-rule span b { color: #c2781a; font-weight: 800; }
+.ch-tier-rule em { flex: 1 1 100%; font-style: normal; font-size: 10.5px; color: #b3a184; }
+@media (min-width: 620px) { .ch-tier-rule em { flex: 0 1 auto; } }
 .ch-lv {
   --lc: #2fae87;
   display: flex; align-items: center; gap: 11px; padding: 11px 12px;
@@ -2684,8 +2700,8 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .ch-lv-main { flex: 1 1 auto; min-width: 0; }
 .ch-lv-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; font-weight: 800; color: #2b3a35; }
 .ch-lv-num { font-size: 10.5px; font-weight: 600; color: #8a8fa3; }
-.ch-lv-meta { font-size: 11.5px; color: #7d8b86; margin-top: 2px; }
-.ch-lv-best { font-size: 11px; color: #b4741f; margin-top: 3px; }
+.ch-lv-meta { font-size: 11.5px; color: #7d8b86; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-lv-best { font-size: 11px; color: #b4741f; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-lv-right { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .ch-lv-reward { font-size: 11px; font-weight: 800; color: #b8781a; white-space: nowrap; }
 /* v218：本档奖励已领过（每档只发一次），改为灰色「已领过」 */

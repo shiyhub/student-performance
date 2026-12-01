@@ -5699,7 +5699,7 @@ function renderStarLevels() {
       <div class="sg-name"><b>${esc(l.name)}</b><em>${esc(l.game_key)} / ${esc(l.level_key)}</em></div>
       <label class="sg-f"><span>题量</span><input class="input" type="number" data-f="max_n" value="${Number(l.max_n) || 0}" min="2" max="200" title="题量：π 到几 π"></label>
       <label class="sg-f"><span>限时</span><input class="input" type="number" data-f="seconds" value="${Number(l.seconds) || 0}" min="20" max="3600" title="限时（秒）"><i>秒</i></label>
-      <label class="sg-f"><span>奖励</span><input class="input" type="number" data-f="reward" value="${Number(l.reward) || 0}" min="0" max="50" title="完成奖励星光值"><i>星光</i></label>
+      <label class="sg-f"><span>基础分</span><input class="input" type="number" data-f="reward" value="${Number(l.reward) || 0}" min="0" max="50" title="完成的基础星光值；速度评级另加 1 / 3 / 5"><i>星光</i></label>
       <label class="sg-f"><span>冷却</span><input class="input" type="number" data-f="cooldown_sec" value="${Number(l.cooldown_sec) || 0}" min="0" max="86400" title="挑战后冷却（秒）"><i>秒</i></label>
       <label class="ck-en"><input type="checkbox" data-f="enabled"${l.enabled ? ' checked' : ''}>启用</label>
       <span class="sg-stat" title="已完成 / 总次数">完成 ${Number(l.ok_count) || 0} / ${Number(l.try_count) || 0}</span>
@@ -5760,7 +5760,7 @@ async function loadStarGameLog() {
   box.innerHTML = rows.map(r => `
     <div class="sg-log-row${r.done ? '' : ' no'}">
       <span class="sg-log-name">${esc(r.student_name)}</span>
-      <span class="sg-log-lv">${esc(r.level_name || '')}</span>
+      <span class="sg-log-lv">${esc(r.level_name || '')}${r.tier ? ' · ' + ({ master: '驾轻就熟', great: '优秀', good: '强者' }[r.tier] || '') : ''}</span>
       <span class="sg-log-res">${r.done ? sgFmtMs(r.used_ms) : ((r.correct || 0) + '/' + (r.total || 0) + ' 题')}</span>
       <span class="sg-log-reward">${r.reward ? '+' + r.reward : ''}</span>
       <span class="sg-log-time">${fmtTime(r.created_at)}</span>
