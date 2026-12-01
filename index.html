@@ -370,6 +370,13 @@ addEventListener('DOMContentLoaded', function () {
     <div class="s-date" id="chWalletLabel">我的星光值：0</div>
   </header>
 
+  <!-- 当前同学 + 换人入口（与结算页的「换下一位同学」等价） -->
+  <div class="ch-who" id="chWhoBar">
+    <span class="ch-who-ico"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-user-check"/></svg></span>
+    <span class="ch-who-txt">当前同学 <b id="chWhoName">—</b></span>
+    <button type="button" class="ch-who-btn" id="chSwitchBtn"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-users"/></svg> 换人</button>
+  </div>
+
   <div id="challengeBanner" class="banner banner-error" hidden>
     尚未连接数据库，请联系老师。
   </div>
@@ -443,6 +450,7 @@ addEventListener('DOMContentLoaded', function () {
       <button type="button" class="pi-key" data-k=".">.</button>
       <button type="button" class="pi-key" data-k="0">0</button>
       <button type="button" class="pi-key pi-key-del" data-k="del" aria-label="删除">⌫</button>
+      <button type="button" class="pi-key pi-key-ok" data-k="ok" aria-label="确认提交">确认</button>
     </div>
 
     <div class="pi-ready" id="piReady" hidden><span id="piReadyNum">3</span><em>准备好，马上开始</em></div>
@@ -456,6 +464,23 @@ addEventListener('DOMContentLoaded', function () {
         <div class="pi-res-note" id="piResNote"></div>
         <div class="pi-res-btns" id="piResBtns"></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 换人：座位图（挑战中途快速切换，不用回班级墙） ================= -->
+<div class="pi-mask ch-switch-mask" id="chSwitch" hidden>
+  <div class="ch-sw-card" id="chSwitchCard" role="dialog" aria-modal="true" aria-label="换一位同学">
+    <div class="ch-sw-head">
+      <div class="ch-sw-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-users"/></svg> 换一位同学</div>
+      <button type="button" class="ch-sw-x" id="chSwitchClose" aria-label="关闭"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="ch-sw-tip">现在轮到 <b id="chSwitchWho">—</b> · 找到自己的座位点一下</div>
+    <div class="ch-sw-board" id="chSwitchBoard"></div>
+    <div class="ch-sw-pool" id="chSwitchPool" hidden></div>
+    <div class="ch-sw-foot">
+      <button type="button" class="btn btn-ghost" id="chSwitchWall">回班级墙换人</button>
+      <button type="button" class="btn btn-ghost" id="chSwitchCancel">取消</button>
     </div>
   </div>
 </div>

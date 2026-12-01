@@ -26,7 +26,11 @@
     toast: function () {},
     sfx: null,
     onReward: null,
-    esc: function (s) { return String(s == null ? '' : s); }
+    esc: function (s) { return String(s == null ? '' : s); },
+    getSeats: null,   // () -> { cls, me, roster:[姓名], seatMap:{姓名:槽位} }
+    switchTo: null,   // (姓名) -> 走 student.js 的 pickName，与班级墙换人同一条路
+    goWall: null,     // () -> 回班级墙（名单读不到时的兜底）
+    onBalance: null   // (余额, 累计) -> 让主页身份卡跟着换人刷新
   };
 
   var el = {};
@@ -44,7 +48,9 @@
     play: null,
     readyTimer: 0,
     dirty: false,
-    pending: null
+    pending: null,
+    loadSeq: 0,      // 换人后丢弃上一位同学的迟到响应
+    rankSeq: 0
   };
 
   /* ---------------- 小工具 ---------------- */
@@ -137,6 +143,16 @@
     el.resReward = $('piResReward');
     el.resNote = $('piResNote');
     el.resBtns = $('piResBtns');
+    el.whoName = $('chWhoName');
+    el.switchBtn = $('chSwitchBtn');
+    el.swMask = $('chSwitch');
+    el.swCard = $('chSwitchCard');
+    el.swWho = $('chSwitchWho');
+    el.swBoard = $('chSwitchBoard');
+    el.swPool = $('chSwitchPool');
+    el.swClose = $('chSwitchClose');
+    el.swCancel = $('chSwitchCancel');
+    el.swWall = $('chSwitchWall');
 
     if (el.tabs) {
       el.tabs.addEventListener('click', function (e) {
@@ -190,6 +206,7 @@
         if (!b || b.disabled) return;
         var act = b.getAttribute('data-rbtn');
         if (act === 'close') { closeGame(); return; }
+        if (act === 'next') { closeGame(true); openSwitch(); return; }
         if (act === 'retry') {
           if (!st.pending) return;
           if (st.play) st.play.submitted = false;
@@ -204,11 +221,34 @@
       });
     }
 
+    if (el.switchBtn) el.switchBtn.addEventListener('click', function () { openSwitch(); });
+    if (el.swClose) el.swClose.addEventListener('click', function () { sound('back'); closeSwitch(); });
+    if (el.swCancel) el.swCancel.addEventListener('click', function () { sound('back'); closeSwitch(); });
+    if (el.swMask) {
+      el.swMask.addEventListener('click', function (e) { if (e.target === el.swMask) closeSwitch(); });
+    }
+    if (el.swCard) {
+      el.swCard.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-sw]') : null;
+        if (!b) return;
+        onSeatPick(b.getAttribute('data-sw'));
+      });
+    }
+    if (el.swWall) {
+      el.swWall.addEventListener('click', function () {
+        closeSwitch();
+        closeGame(true);
+        if (typeof D.goWall === 'function') D.goWall();
+      });
+    }
+
     document.addEventListener('keydown', function (e) {
+      if (el.swMask && !el.swMask.hidden && e.key === 'Escape') { closeSwitch(); return; }
       if (!st.play || !st.play.running) return;
       if (e.key >= '0' && e.key <= '9') { press(e.key); e.preventDefault(); }
       else if (e.key === '.') { press('.'); e.preventDefault(); }
       else if (e.key === 'Backspace') { press('del'); e.preventDefault(); }
+      if (e.key === 'Enter') { press('ok'); e.preventDefault(); }
     });
 
     // 手机浏览器地址栏收起等场景，重新算一下高度（纯 CSS 处理，无需 JS）
@@ -218,12 +258,15 @@
     st.open = true;
     if (el.banner) el.banner.hidden = !!D.online();
     if (el.view) el.view.hidden = false;
+    if (el.swMask) el.swMask.hidden = true;
+    if (el.whoName) el.whoName.textContent = (who0().name || '—');
     setLoading();
     return load();
   }
 
   function close() {
     st.open = false;
+    closeSwitch();
     closeGame(true);
     st.play = null;
     clearCdTimer();
@@ -242,6 +285,8 @@
 
   function load() {
     var who = D.getWho() || {};
+    var seq = ++st.loadSeq;
+    st.rankSeq++;                       // 让还在飞的排名请求作废
     if (!D.online()) {
       renderOffline();
       return Promise.resolve();
@@ -249,8 +294,12 @@
     return D.rpc('get_challenge_home', {
       p_class: who.cls, p_student: who.name, p_game: st.game
     }).then(function (d) {
+      if (seq !== st.loadSeq) return;   // 已经换成别的同学了，这份数据丢弃
       if (!d || d.ok === false) throw new Error((d && d.reason) || 'fail');
       st.home = d;
+      if (d.mine && d.mine.balance != null && typeof D.onBalance === 'function') {
+        try { D.onBalance(Number(d.mine.balance) || 0, d.mine.xp); } catch (e0) {}
+      }
       st.games = d.games || [];
       st.levels = d.levels || [];
       if (!st.rankLevel || !levelOf(st.rankLevel)) {
@@ -261,6 +310,7 @@
       renderAll();
       if (st.rankLevel) return loadRank();
     }).catch(function (e) {
+      if (seq !== st.loadSeq) return;
       if (el.levels) el.levels.innerHTML = '<div class="ch-empty">挑战内容没加载出来，稍后再试</div>';
       if (el.games) el.games.innerHTML = '<div class="ch-empty">—</div>';
       D.toast('挑战内容加载失败，请检查网络');
@@ -276,6 +326,7 @@
   }
 
   function renderAll() {
+    if (el.whoName) el.whoName.textContent = (who0().name || '—');
     if (el.wallet) el.wallet.textContent = '我的星光值：' + ((st.home.mine && st.home.mine.balance) || 0);
     renderGames();
     renderTabs();
@@ -374,14 +425,17 @@
     var who = D.getWho() || {};
     if (!st.rankLevel) return Promise.resolve();
     var key = st.game + ':' + st.rankLevel;
+    var seq = st.rankSeq;
     return D.rpc('get_challenge_rank', {
       p_class: who.cls, p_game: st.game, p_level: st.rankLevel,
       p_student: who.name, p_limit: 10
     }).then(function (d) {
+      if (seq !== st.rankSeq) return;        // 换人后旧排名作废
       if (!d || d.ok === false) throw new Error('rank');
       st.rankCache[key] = d;
       if (key === st.game + ':' + st.rankLevel) renderRank(d);
     }).catch(function () {
+      if (seq !== st.rankSeq) return;
       if (el.rankBody) el.rankBody.innerHTML = '<div class="ch-empty">排名没加载出来</div>';
     });
   }
@@ -515,6 +569,9 @@
       running: false,
       submitting: false,
       submitted: false,
+      missed: false,        // 当前题是否已经记过一次错
+      badTimer: 0,
+      hintTimer: 0,
       timer: 0,
       levelKey: lv.level_key
     };
@@ -574,8 +631,10 @@
     if (el.q) el.q.textContent = (n === 1 ? 'π' : n + 'π') + ' = ?';
     if (el.progress) el.progress.textContent = '第 ' + (p.idx + 1) + ' / ' + p.order.length + ' 题';
     if (el.progFill) el.progFill.style.width = (p.idx / p.order.length * 100).toFixed(1) + '%';
-    if (el.hint) el.hint.textContent = '输入答案，自动判断对错';
     p.typed = '';
+    p.missed = false;
+    if (el.input) el.input.classList.remove('bad', 'good');
+    if (el.hint) { el.hint.classList.remove('on'); el.hint.textContent = '输入答案，点「确认」提交'; }
     renderInput();
   }
 
@@ -589,6 +648,7 @@
   function press(k) {
     var p = st.play;
     if (!p || !p.running || p.submitted) return;
+    if (k === 'ok') { judgeConfirm(); return; }
     sound('tap');
 
     if (k === 'del') {
@@ -607,20 +667,38 @@
       return;
     }
     renderInput();
-    judge();
   }
 
-  function judge() {
+  /* 点「确认」才判题：对就翻下一题，错只提示、不清空输入 */
+  function judgeConfirm() {
     var p = st.play;
+    if (!p || !p.running || p.submitted) return;
+    if (!p.typed) {
+      sound('oops');
+      flashHint('先按数字输入答案，再点「确认」');
+      return;
+    }
     var n = p.order[p.idx];
     if (!n) return;
     var expect = Math.round(n * PI * 100) / 100;
     var v = parseFloat(p.typed);
     if (isNaN(v)) return;
-
     if (Math.abs(v - expect) < 0.005) { hit(); return; }
-    // 只能往后加数字，一旦比正确答案大了就不可能再对
-    if (v > expect + 0.004) miss();
+    miss();
+  }
+
+  function flashHint(text) {
+    var p = st.play;
+    if (!el.hint) return;
+    el.hint.textContent = text;
+    el.hint.classList.add('on');
+    if (p) clearTimeout(p.hintTimer);
+    var t = setTimeout(function () {
+      if (!el.hint) return;
+      el.hint.classList.remove('on');
+      el.hint.textContent = '输入答案，点「确认」提交';
+    }, 1800);
+    if (p) p.hintTimer = t;
   }
 
   function hit() {
@@ -642,20 +720,20 @@
 
   function miss() {
     var p = st.play;
-    p.wrong++;
-    p.typed = '';
-    renderInput();
+    if (!p) return;
+    // 同一题反复按错只记一次，避免错误数被点爆
+    if (!p.missed) { p.wrong++; p.missed = true; }
     sound('oops');
     if (el.input) {
+      el.input.classList.remove('bad');
+      void el.input.offsetWidth;          // 强制回流，连续按错也能重新抖一次
       el.input.classList.add('bad');
-      setTimeout(function () { if (el.input) el.input.classList.remove('bad'); }, 320);
+      clearTimeout(p.badTimer);
+      p.badTimer = setTimeout(function () {
+        if (el.input && st.play === p) el.input.classList.remove('bad');
+      }, 1000);
     }
-    if (el.hint) {
-      el.hint.textContent = '大了，再算算';
-      setTimeout(function () {
-        if (el.hint && st.play === p) el.hint.textContent = '输入答案，自动判断对错';
-      }, 1400);
-    }
+    flashHint('答错了，再算算（π 取 3.14）');
   }
 
   function finish(done, usedMs) {
@@ -701,6 +779,7 @@
         if (d && d.reason === 'cooldown') {
           setCooldown(d.remain_sec || 0);
           showResultCooldown(d, p, used, done);
+          st.pending = null;
           return;
         }
         showError(d && d.reason);
@@ -712,6 +791,7 @@
         try { D.onReward(d); } catch (e) {}
       }
       showResult(d, p, used);
+      st.pending = null;          // 已经记上了，换人时不必再提醒
     }).catch(function () {
       p.submitting = false;
       showError('network');
@@ -755,6 +835,7 @@
     var levelKey = d.level_key || p.levelKey;
     if (el.resBtns) {
       el.resBtns.innerHTML =
+        '<button type="button" class="btn btn-primary" data-rbtn="next">换下一位同学</button>' +
         '<button type="button" class="btn btn-warn" data-rbtn="close">返回挑战页</button>' +
         '<button type="button" class="btn btn-ghost" data-rbtn="again" data-level="' + D.esc(levelKey) + '"' +
         (remainSec() > 0 ? ' disabled' : '') + '>' + (remainSec() > 0 ? '休息 ' + fmtClock(remainSec()) : '再挑战一次') + '</button>';
@@ -768,7 +849,9 @@
     if (el.resStats) el.resStats.textContent = '刚才已经挑战过了，' + fmtClock(d.remain_sec || 0) + ' 后可以再来';
     if (el.resReward) el.resReward.hidden = true;
     if (el.resNote) { el.resNote.textContent = '让后面的同学也玩一局吧'; el.resNote.removeAttribute('data-cd'); }
-    if (el.resBtns) el.resBtns.innerHTML = '<button type="button" class="btn btn-warn" data-rbtn="close">返回挑战页</button>';
+    if (el.resBtns) el.resBtns.innerHTML =
+      '<button type="button" class="btn btn-primary" data-rbtn="next">换下一位同学</button>' +
+      '<button type="button" class="btn btn-warn" data-rbtn="close">返回挑战页</button>';
   }
 
   function showError(reason) {
@@ -782,7 +865,120 @@
     if (el.resNote) { el.resNote.textContent = '刚才这一次的成绩还在，网络好了可以再试一次'; el.resNote.removeAttribute('data-cd'); }
     if (el.resBtns) el.resBtns.innerHTML =
       '<button type="button" class="btn btn-warn" data-rbtn="retry">再试一次</button>' +
+      '<button type="button" class="btn btn-ghost" data-rbtn="next">换下一位同学</button>' +
       '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>';
+  }
+
+  /* ---------------- 换人：座位图 ---------------- */
+  function openSwitch() {
+    if (!el.swMask) return;
+    renderSwitchBoard();
+    el.swMask.hidden = false;
+    document.body.classList.add('pi-lock');
+    sound('tap');
+  }
+
+  function closeSwitch() {
+    if (el.swMask) el.swMask.hidden = true;
+    if (!isPlaying()) document.body.classList.remove('pi-lock');
+  }
+
+  function renderSwitchBoard() {
+    if (!el.swBoard) return;
+    var d = (typeof D.getSeats === 'function' && D.getSeats()) || {};
+    var names = (d.roster || []).filter(Boolean);
+    var me = String(d.me || who0().name || '').trim();
+    if (el.swWho) el.swWho.textContent = me || '—';
+    if (!names.length) {
+      el.swBoard.innerHTML = '<div class="ch-empty" style="grid-column:1/-1">还没读到同学名单，先回班级墙刷新一下</div>';
+      if (el.swPool) { el.swPool.hidden = true; el.swPool.innerHTML = ''; }
+      return;
+    }
+    var seatMap = d.seatMap || {};
+    var slot2name = Object.create(null);
+    Object.keys(seatMap).forEach(function (n) {
+      var s = Number(seatMap[n]);
+      if (isFinite(s) && s >= 0) slot2name[s] = n;
+    });
+    var hasSeat = Object.keys(slot2name).length > 0;
+    var maxSlot = 0;
+    Object.keys(slot2name).forEach(function (k) { maxSlot = Math.max(maxSlot, Number(k)); });
+    var cols = 6;
+    var rows = hasSeat
+      ? Math.max(4, Math.floor(maxSlot / cols) + 1)
+      : Math.max(4, Math.ceil(names.length / cols));
+    var placed = Object.create(null);
+    var html = '';
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var nm = hasSeat ? slot2name[r * cols + c] : names[r * cols + c];
+        if (!nm) { html += '<div class="ch-sw-seat empty">·</div>'; continue; }
+        placed[nm] = 1;
+        var mine = nm === me;
+        html += '<button type="button" class="ch-sw-seat' + (mine ? ' me' : '') + '" data-sw="' + D.esc(nm) + '">' +
+          (mine ? '<em>我</em>' : '') + D.esc(nm) + '</button>';
+      }
+    }
+    el.swBoard.innerHTML = html;
+
+    var rest = names.filter(function (n) { return !placed[n]; });
+    if (el.swPool) {
+      if (rest.length) {
+        el.swPool.hidden = false;
+        el.swPool.innerHTML = '<div class="ch-sw-pool-tip">未排座位（' + rest.length + ' 人）</div>' +
+          rest.map(function (n) {
+            return '<button type="button" class="ch-sw-chip' + (n === me ? ' me' : '') +
+              '" data-sw="' + D.esc(n) + '">' + D.esc(n) + '</button>';
+          }).join('');
+      } else {
+        el.swPool.hidden = true;
+        el.swPool.innerHTML = '';
+      }
+    }
+  }
+
+  function onSeatPick(name) {
+    var nm = String(name || '').trim();
+    var me = String(who0().name || '').trim();
+    if (!nm) return;
+    if (nm === me) {
+      closeSwitch();
+      sound('tap');
+      D.toast('现在就是 ' + nm + '，直接开始挑战吧');
+      return;
+    }
+    // 上一位同学的成绩还没记上就换人 → 先确认，别把成绩弄丢
+    if (st.pending && !window.confirm('上一位同学这次的成绩还没记上，换人就会丢掉这次成绩。确定换人吗？')) return;
+    sound('tap');
+    doSwitch(nm);
+  }
+
+  function doSwitch(name) {
+    closeSwitch();
+    // 把上一位同学的一局状态整体清空，避免数据串到下一个同学
+    clearTimeout(st.readyTimer);
+    st.readyTimer = 0;
+    if (st.play && st.play.timer) clearInterval(st.play.timer);
+    st.play = null;
+    st.pending = null;
+    st.dirty = false;
+    st.rankCache = {};
+    st.rankLevel = '';
+    if (el.result) el.result.hidden = true;
+    if (el.game) el.game.hidden = true;
+    if (el.ready) el.ready.hidden = true;
+    document.body.classList.remove('pi-lock');
+    if (el.whoName) el.whoName.textContent = name;
+    setLoading();
+
+    var go = function () {
+      D.toast('已换成 ' + name);
+      if (st.open) load();
+    };
+    try {
+      if (typeof D.switchTo === 'function') Promise.resolve(D.switchTo(name)).then(go, go);
+      else go();
+    } catch (e) { go(); }
   }
 
   function onQuit() {
@@ -834,6 +1030,8 @@
     isOpen: isOpen,
     isPlaying: isPlaying,
     handleBack: handleBack,
+    openSwitch: openSwitch,
+    closeSwitch: closeSwitch,
     refresh: function () { if (st.open) load(); }
   };
 })();

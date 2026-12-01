@@ -2087,6 +2087,26 @@ function bindEvents() {
       toast: msg => toast(msg),
       sfx,
       esc: s => esc(s),
+      // v217：挑战中途换人 —— 座位图数据与身份切换（走 pickName，与班级墙换人同一条路）
+      getSeats: () => ({
+        cls: (els.inpClass.value || '').trim(),
+        me: (els.inpName.value || '').trim(),
+        roster: (state.roster || []).map(r => r.student_name).filter(Boolean),
+        seatMap: state.seatMap || {}
+      }),
+      switchTo: name => {
+        const nm = String(name || '').trim();
+        if (!nm) return;
+        pickerClass = state.currentClass || pickerClass;   // 保证换到同一个班
+        pickName(nm);
+      },
+      goWall: () => { closeChallenge(); showWall(); },
+      onBalance: (bal, xp) => {
+        state.wallet.balance = Number(bal) || 0;
+        const row = currentRosterRow();
+        if (row && xp != null) row.xp = Number(xp) || 0;
+        renderIdentityLevel();
+      },
       onReward: d => {
         if (d && d.balance != null) state.wallet.balance = Number(d.balance) || 0;
         const row = currentRosterRow();
