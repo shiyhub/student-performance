@@ -458,7 +458,44 @@ $$;
 revoke execute on function public.challenge_recalc_report() from public, anon;
 grant  execute on function public.challenge_recalc_report() to authenticated;
 
-select jsonb_pretty(public.challenge_recalc_report()) as 重算摘要;
+-- ------------------------------------------------------------
+-- 5.1 结果摘要（本次执行显示的就是这一条，横排，不用点格子）
+--     · 涉及学生 / 收回 / 补发：这次到底改了多少
+--     · 仍不一致档位、同档多发档位：正常都应为 0
+--     · 备注为空说明确有修正；写着「没有需要修正」说明已经是新口径
+-- ------------------------------------------------------------
+select
+  t."执行时间", t."改动记录数", t."涉及学生", t."扣减人数", t."补发人数",
+  t."星光净变化", t."收回合计", t."补发合计",
+  (x.r ->> '仍与应发不一致的档位')::int as "仍不一致档位",
+  (x.r ->> '同一档发过多次的档位')::int  as "同档多发档位",
+  coalesce(t."备注",
+           case when x.r ? 'error' then '报告没算出来：' || (x.r ->> 'error') end,
+           '') as "备注"
+  from (select public.challenge_recalc_report() as r) x
+  cross join lateral jsonb_to_record(x.r -> '本次重算')
+    as t("执行时间" text, "改动记录数" int, "涉及学生" int, "扣减人数" int,
+         "补发人数" int, "星光净变化" int, "收回合计" int, "补发合计" int, "备注" text);
+
+-- ------------------------------------------------------------
+-- 5.2 想逐人核对时，单独选中下面任意一段执行
+-- ------------------------------------------------------------
+-- 星光值与流水差额 Top5（谁对不上账）
+-- select e.item ->> '班级' as 班级, e.item ->> '学生' as 学生,
+--        (e.item ->> '星光值')::int as 星光值,
+--        (e.item ->> '流水合计')::int as 流水合计,
+--        (e.item ->> '差额')::int as 差额
+--   from jsonb_array_elements(public.challenge_recalc_report() -> '星光值与流水差额Top5') as e(item);
+
+-- 本次每名学生的前后对照
+-- select l.student_name as 学生, l.xp_before as 修正前, l.xp_after as 修正后,
+--        l.delta as 变化, jsonb_pretty(l.detail) as 各档明细
+--   from public.challenge_recalc_log l
+--  where l.run_id = (select run_id from public.challenge_recalc_run
+--                     order by run_at desc limit 1)
+--  order by l.delta asc, l.student_name;
+
+-- 想看原始 JSON：select jsonb_pretty(public.challenge_recalc_report());
 
 -- ------------------------------------------------------------
 -- 6. 回滚说明（仅在需要撤销本次修正时使用）
