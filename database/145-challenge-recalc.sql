@@ -31,7 +31,22 @@
 -- ============================================================
 
 -- ------------------------------------------------------------
--- 0. 审计表（每次重算按学生一行，记录 before / after，可回滚）
+-- 0. 前置检查：本脚本依赖修订版 144 号里的两个函数
+-- ------------------------------------------------------------
+do $$
+begin
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                  where n.nspname = 'public' and p.proname = 'challenge_speed_tier') then
+    raise exception '缺少 public.challenge_speed_tier()，请先执行修订版 144-star-once-and-xplog.sql';
+  end if;
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                  where n.nspname = 'public' and p.proname = 'xplog_ref_uuid') then
+    raise exception '缺少 public.xplog_ref_uuid()，请先执行修订版 144-star-once-and-xplog.sql';
+  end if;
+end $$;
+
+-- ------------------------------------------------------------
+-- 0.1 审计表（每次重算按学生一行，记录 before / after，可回滚）
 -- ------------------------------------------------------------
 create table if not exists public.challenge_recalc_log (
   id           bigserial primary key,
