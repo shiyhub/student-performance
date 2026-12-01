@@ -124,21 +124,44 @@ grant  execute on function public.admin_add_avatar(text, text, int, text) to aut
 --    comic8  白袍兽人 · comic9  独眼星帽 · comic10 铁面医师
 --    comic11 鸭舌帽猴 · comic12 雪团小鸟
 --    素材：assets/avatars/comicN.webp（512）+ comicN-s.webp（256）
+--
+--    分类名不写死：直接沿用线上 comic7 所在的那个分类
+--    （139 号没跑过时，线上分类名可能是在控制台手填的），
+--    找不到 comic7 才退回「漫画头像」，确保不会因为名字不一致而出现新分类。
 -- ------------------------------------------------------------
-insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled)
-values
-  ('comic8',  'avatar', '白袍兽人', 36, '漫画头像', 1347, true),
-  ('comic9',  'avatar', '独眼星帽', 36, '漫画头像', 1348, true),
-  ('comic10', 'avatar', '铁面医师', 36, '漫画头像', 1349, true),
-  ('comic11', 'avatar', '鸭舌帽猴', 36, '漫画头像', 1350, true),
-  ('comic12', 'avatar', '雪团小鸟', 36, '漫画头像', 1351, true)
-on conflict (item_key) do update
-  set name = excluded.name,
-      price = excluded.price,
-      group_name = excluded.group_name,
-      sort_order = excluded.sort_order,
-      enabled = true,
-      updated_at = now();
+do $$
+declare
+  v_group text;
+begin
+  select nullif(btrim(group_name), '') into v_group
+    from public.shop_item
+   where item_key = 'comic7' and item_type = 'avatar';
+
+  if v_group is null then
+    select nullif(btrim(group_name), '') into v_group
+      from public.shop_item
+     where item_type = 'avatar' and group_name like '%漫画%'
+     order by sort_order
+     limit 1;
+  end if;
+  if v_group is null then v_group := '漫画头像'; end if;
+
+  insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled)
+  values
+    ('comic8',  'avatar', '白袍兽人', 36, v_group, 1347, true),
+    ('comic9',  'avatar', '独眼星帽', 36, v_group, 1348, true),
+    ('comic10', 'avatar', '铁面医师', 36, v_group, 1349, true),
+    ('comic11', 'avatar', '鸭舌帽猴', 36, v_group, 1350, true),
+    ('comic12', 'avatar', '雪团小鸟', 36, v_group, 1351, true)
+  on conflict (item_key) do update
+    set name = excluded.name,
+        price = excluded.price,
+        group_name = excluded.group_name,
+        sort_order = excluded.sort_order,
+        enabled = true,
+        updated_at = now();
+end;
+$$;
 
 -- ------------------------------------------------------------
 -- 4. 自检（本次执行显示的就是这一条）
@@ -158,9 +181,16 @@ select jsonb_pretty(jsonb_build_object(
       join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname = 'admin_add_avatar'
   ),
-  '漫画头像分类-在架数量', (
-    select count(*)::int from public.shop_item
-     where item_type = 'avatar' and group_name = '漫画头像' and enabled
+  '新 5 张所在分类', (
+    select coalesce(string_agg(distinct s.group_name, ' / '), '（无）')
+      from public.shop_item s
+     where s.item_key in ('comic8','comic9','comic10','comic11','comic12') and s.enabled
+  ),
+  '该分类在架数量', (
+    select count(*)::int
+      from public.shop_item s
+     where s.item_type = 'avatar' and s.enabled
+       and s.group_name = (select group_name from public.shop_item where item_key = 'comic7')
   ),
   '本次 5 张是否在架', (
     select coalesce(jsonb_agg(jsonb_build_object(
