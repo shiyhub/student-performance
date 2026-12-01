@@ -1857,9 +1857,10 @@ function buildCheckTag(t) {
   const chip = document.createElement('button');
   chip.type = 'button';
   chip.className = 'chip' + (t.category === 'negative' ? ' chip-neg' : '') + (wholeDone ? ' done' : '');
-  chip.textContent = wholeDone ? t.label + ' ' : t.label;
+  chip.textContent = wholeDone ? t.label + ' ✓' : t.label;
   if (wholeDone) {
     chip.disabled = true;
+    chip.title = '这一项已经记过一次，不可重复';
   } else {
     chip.addEventListener('click', () => toggleCheckTag(t, chip, wrap));
   }
@@ -1883,7 +1884,7 @@ function buildCheckTag(t) {
       if (t.history_unique !== false && optDone) {
         b.classList.add('done');
         b.disabled = true;
-        b.textContent = opt + ' ';
+        b.textContent = opt + ' ✓';
       }
       b.addEventListener('click', () => {
         sfx.sub();

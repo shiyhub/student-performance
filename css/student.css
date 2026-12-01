@@ -2868,3 +2868,10 @@ body.pi-lock { overflow: hidden; }
   .pi-input { min-height: 60px; font-size: 28px; }
   .ch-lv-dot { width: 38px; height: 38px; font-size: 11.5px; }
 }
+/* v217：一级标签「不可重复」已评后的禁用态 —— 此前 .chip.done 没有任何样式，
+   看起来和正常标签完全一样、点了没反应，学生/家长会以为标签坏了 */
+.chip.done, .chip:disabled {
+  background: #eef1f0 !important; border-color: #dfe5e2 !important;
+  color: #9aa8a3 !important; text-decoration: line-through; cursor: not-allowed;
+}
+.chip.done:active, .chip:disabled:active { transform: none; }
