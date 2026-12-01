@@ -841,3 +841,28 @@ html[data-device="pc"] #tabSeat { max-width: none; }
 .ck-w { display: inline-flex; align-items: center; gap: 6px; }
 .ck-w-lab { width: 18px; text-align: center; font-weight: 700; font-size: 14px; }
 .ck-w .ck-w-in { width: 68px; padding: 5px 7px; font-size: 13px; text-align: center; }
+
+/* ============ v216：星光挑战管理 ============ */
+.sg-row { display: flex; flex-wrap: wrap; }
+.sg-row .sg-name { flex: 0 0 124px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sg-row .sg-name b { font-size: 13.5px; color: #3a2f28; }
+.sg-row .sg-name em { font-style: normal; font-size: 11px; color: #a89a8e; }
+.sg-f { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #8a7a6e; white-space: nowrap; }
+.sg-f .input { width: 62px; padding: 5px 4px; text-align: center; font-size: 13px; }
+.sg-f i { font-style: normal; font-size: 11px; color: #a89a8e; }
+.sg-stat { font-size: 11.5px; color: #8a7a6e; white-space: nowrap; }
+.sg-row .sg-save { margin-left: auto; }
+
+.sg-log-row {
+  display: grid; align-items: center; gap: 8px;
+  grid-template-columns: 132px 64px 104px 52px 1fr;
+  padding: 7px 4px; border-bottom: 1px dashed #eee5dc; font-size: 13px;
+}
+.sg-log-row:last-child { border-bottom: none; }
+.sg-log-row.no { color: #9a8d83; }
+.sg-log-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-log-lv { color: #8a7a6e; }
+.sg-log-res { color: #2f7d5f; font-weight: 700; }
+.sg-log-row.no .sg-log-res { color: #b08a4a; font-weight: 600; }
+.sg-log-reward { color: #b8781a; font-weight: 700; }
+.sg-log-time { color: #a89a8e; font-size: 12px; text-align: right; white-space: nowrap; justify-self: end; }

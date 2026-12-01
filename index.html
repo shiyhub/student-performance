@@ -125,6 +125,7 @@ addEventListener('DOMContentLoaded', function () {
     </div>
     <div class="identity-star">
       <div class="is-row">
+        <button type="button" class="is-game-btn" id="btnOpenChallenge"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 星光挑战</button>
         <span class="is-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg></span>
         <b id="identityStar">0</b>
         <span class="is-unit">星光值</span>
@@ -358,6 +359,107 @@ addEventListener('DOMContentLoaded', function () {
   </section>
 </div>
 
+<!-- ================= 视图七：星光挑战（速算游戏） ================= -->
+<div class="container student-view" id="challengeView" hidden>
+
+  <button class="wall-back" id="btnChallengeBack" aria-label="返回个人主页" title="返回个人主页"><span class="back-tri">‹</span></button>
+
+  <header class="s-header">
+    <div class="s-mascot"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg></div>
+    <h1 class="s-title">星光挑战</h1>
+    <div class="s-date" id="chWalletLabel">我的星光值：0</div>
+  </header>
+
+  <div id="challengeBanner" class="banner banner-error" hidden>
+    尚未连接数据库，请联系老师。
+  </div>
+
+  <section class="card ch-card">
+    <div class="card-title red-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 选择游戏</div>
+    <div class="ch-games" id="chGames"></div>
+  </section>
+
+  <section class="card ch-card">
+    <div class="ch-head">
+      <div class="card-title red-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-target"/></svg> 选择难度</div>
+      <div class="ch-cd" id="chCooldown" hidden></div>
+    </div>
+    <div class="ch-levels" id="chLevels"></div>
+    <div class="ch-foot-tip" id="chTip">每挑战一次要休息 5 分钟，让后面的同学也有机会</div>
+  </section>
+
+  <div class="ch-two">
+    <section class="card ch-card ch-rank-card">
+      <div class="ch-head">
+        <div class="card-title red-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg> 挑战排名</div>
+        <div class="ch-tabs" id="chRankTabs">
+          <button type="button" class="ch-tab on" data-rl="basic">基础</button>
+          <button type="button" class="ch-tab" data-rl="challenge">挑战</button>
+          <button type="button" class="ch-tab" data-rl="master">最高</button>
+        </div>
+      </div>
+      <div class="ch-rank-body" id="chRankBody"></div>
+    </section>
+
+    <section class="card ch-card">
+      <div class="card-title red-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-clock"/></svg> 我的挑战记录</div>
+      <div class="ch-mine" id="chMineBody"></div>
+    </section>
+  </div>
+</div>
+
+<!-- ================= 速算游戏 · 全屏挑战区 ================= -->
+<div class="pi-mask" id="piGame" hidden>
+  <div class="pi-shell" role="dialog" aria-modal="true" aria-label="圆周率速算">
+
+    <div class="pi-top">
+      <button type="button" class="pi-quit" id="piQuit">退出</button>
+      <div class="pi-level" id="piLevelName">基础</div>
+      <div class="pi-timer" id="piTimer">02:00</div>
+    </div>
+    <div class="pi-prog"><div class="pi-prog-fill" id="piProgFill"></div></div>
+    <div class="pi-count"><span id="piProgress">第 1 / 10 题</span></div>
+
+    <div class="pi-qbox">
+      <div class="pi-q" id="piQ">3π = ?</div>
+      <div class="pi-qsub">π 取 3.14</div>
+    </div>
+
+    <div class="pi-input" id="piInput">
+      <span class="pi-val" id="piVal"></span><span class="pi-caret" aria-hidden="true"></span>
+    </div>
+    <div class="pi-hint" id="piHint">输入答案，自动判断对错</div>
+
+    <div class="pi-keys" id="piKeys">
+      <button type="button" class="pi-key" data-k="1">1</button>
+      <button type="button" class="pi-key" data-k="2">2</button>
+      <button type="button" class="pi-key" data-k="3">3</button>
+      <button type="button" class="pi-key" data-k="4">4</button>
+      <button type="button" class="pi-key" data-k="5">5</button>
+      <button type="button" class="pi-key" data-k="6">6</button>
+      <button type="button" class="pi-key" data-k="7">7</button>
+      <button type="button" class="pi-key" data-k="8">8</button>
+      <button type="button" class="pi-key" data-k="9">9</button>
+      <button type="button" class="pi-key" data-k=".">.</button>
+      <button type="button" class="pi-key" data-k="0">0</button>
+      <button type="button" class="pi-key pi-key-del" data-k="del" aria-label="删除">⌫</button>
+    </div>
+
+    <div class="pi-ready" id="piReady" hidden><span id="piReadyNum">3</span><em>准备好，马上开始</em></div>
+
+    <div class="pi-result" id="piResult" hidden>
+      <div class="pi-res-card">
+        <div class="pi-res-icon" id="piResIcon"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg></div>
+        <h3 class="pi-res-title" id="piResTitle">挑战完成</h3>
+        <div class="pi-res-stats" id="piResStats"></div>
+        <div class="pi-res-reward" id="piResReward" hidden></div>
+        <div class="pi-res-note" id="piResNote"></div>
+        <div class="pi-res-btns" id="piResBtns"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ================= 抽奖结果弹窗 ================= -->
 <div class="modal-mask" id="prizeModal">
   <div class="modal prize-modal">
@@ -499,6 +601,7 @@ addEventListener('DOMContentLoaded', function () {
 <script src="js/offline.js"></script>
 <script src="js/precache.js"></script>
 <script src="js/sound.js"></script>
+<script src="js/challenge.js"></script>
 <script src="js/student.js"></script>
 <script>document.addEventListener("contextmenu",function(e){e.preventDefault();});</script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{});});}</script>

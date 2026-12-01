@@ -50,6 +50,8 @@ function NavBack() {
   if (els.successOverlay.classList.contains('show')) { els.successOverlay.classList.remove('show'); return true; }
   if (els.prizeModal && els.prizeModal.classList.contains('show')) { els.prizeModal.classList.remove('show'); return true; }
   // v167：商店 / 转盘 / 头像框页 → 回个人主页
+  if (window.StarChallenge && StarChallenge.handleBack()) return true;
+  if (els.challengeView && !els.challengeView.hidden) { closeChallenge(); return true; }
   if (els.frameView && !els.frameView.hidden) { closeFramePage(); return true; }
   if (els.shopView && !els.shopView.hidden) { closeShop(); return true; }
   if (els.lotteryView && !els.lotteryView.hidden) { closeLottery(); return true; }
@@ -523,6 +525,11 @@ const els = {
   identityStar: $('#identityStar'),
   identityXpText: $('#identityXpText'),
   btnOpenShop: $('#btnOpenShop'),
+  // v216：星光挑战
+  btnOpenChallenge: $('#btnOpenChallenge'),
+  challengeView: $('#challengeView'),
+  btnChallengeBack: $('#btnChallengeBack'),
+  challengeBanner: $('#challengeBanner'),
   // v167：星光商店
   shopView: $('#shopView'),
   btnShopBack: $('#btnShopBack'),
@@ -2062,6 +2069,34 @@ function bindEvents() {
 
   // v167：星光商店 / 班级转盘
   if (els.btnOpenShop) els.btnOpenShop.addEventListener('click', openShop);
+  // v216：星光挑战（速算游戏）
+  if (window.StarChallenge) {
+    StarChallenge.init({
+      rpc: async (fn, args) => {
+        if (!ready) throw new Error('offline');
+        const r = await withTimeout(supabase.rpc(fn, args), DATA_TIMEOUT);
+        if (r.error) throw r.error;
+        return r.data;
+      },
+      getWho: () => ({
+        cls: (els.inpClass.value || '').trim(),
+        name: (els.inpName.value || '').trim()
+      }),
+      online: () => !!ready,
+      toast: msg => toast(msg),
+      sfx,
+      esc: s => esc(s),
+      onReward: d => {
+        if (d && d.balance != null) state.wallet.balance = Number(d.balance) || 0;
+        const row = currentRosterRow();
+        if (row && d && d.xp != null) row.xp = d.xp;
+        renderIdentityLevel();
+        if (els.chWalletLabel) els.chWalletLabel.textContent = `我的星光值：${state.wallet.balance}`;
+      }
+    });
+  }
+  if (els.btnOpenChallenge) els.btnOpenChallenge.addEventListener('click', openChallenge);
+  if (els.btnChallengeBack) els.btnChallengeBack.addEventListener('click', closeChallenge);
   if (els.btnShopBack) els.btnShopBack.addEventListener('click', closeShop);
   if (els.shopTabs) els.shopTabs.addEventListener('click', e => {
     const b = e.target.closest('[data-shop-tab]');
@@ -2480,6 +2515,7 @@ async function openFramePage() {
   sfx.tap();
   if (els.wallView) els.wallView.hidden = true;
   if (els.formView) els.formView.hidden = true;
+  if (els.challengeView) els.challengeView.hidden = true;
   if (els.frameView) els.frameView.hidden = false;
   window.scrollTo(0, 0);
   if (els.frameConfigBanner) els.frameConfigBanner.hidden = !!ready;
@@ -2834,6 +2870,7 @@ async function openShop() {
   if (els.formView) els.formView.hidden = true;
   if (els.frameView) els.frameView.hidden = true;
   if (els.lotteryView) els.lotteryView.hidden = true;
+  if (els.challengeView) els.challengeView.hidden = true;
   if (els.shopView) els.shopView.hidden = false;
   if (els.shopConfigBanner) els.shopConfigBanner.hidden = !!ready;
   window.scrollTo(0, 0);
@@ -3141,6 +3178,35 @@ async function doChooseCardTheme(key) {
   toast(val ? `已换上「${cardThemeName(val)}」，到星光墙就能看到` : '已取下卡片主题');
 }
 
+/* ---------------- 星光挑战（v216） ---------------- */
+async function openChallenge() {
+  const cls = (els.inpClass.value || '').trim();
+  const name = (els.inpName.value || '').trim();
+  if (!cls || !name) return needIdentity(openChallenge);
+  sfx.tap();
+  if (els.wallView) els.wallView.hidden = true;
+  if (els.formView) els.formView.hidden = true;
+  if (els.shopView) els.shopView.hidden = true;
+  if (els.frameView) els.frameView.hidden = true;
+  if (els.lotteryView) els.lotteryView.hidden = true;
+  if (els.challengeView) els.challengeView.hidden = false;
+  if (els.challengeBanner) els.challengeBanner.hidden = !!ready;
+  window.scrollTo(0, 0);
+  if (els.chWalletLabel) els.chWalletLabel.textContent = `我的星光值：${state.wallet.balance || 0}`;
+  if (window.StarChallenge) await StarChallenge.open();
+  if (typeof Nav !== 'undefined' && Nav.push) Nav.push('challenge');
+}
+
+function closeChallenge() {
+  sfx.back();
+  if (window.StarChallenge) StarChallenge.close();
+  if (els.challengeView) els.challengeView.hidden = true;
+  if (els.formView) els.formView.hidden = false;
+  window.scrollTo(0, 0);
+  renderIdentityLevel();
+  if (typeof Nav !== 'undefined' && Nav.pop) Nav.pop();
+}
+
 /* ---------------- 班级转盘抽奖 ---------------- */
 async function openLottery() {
   const cls = state.currentClass || (els.inpClass.value || '').trim();
@@ -3150,6 +3216,7 @@ async function openLottery() {
   if (els.formView) els.formView.hidden = true;
   if (els.shopView) els.shopView.hidden = true;
   if (els.frameView) els.frameView.hidden = true;
+  if (els.challengeView) els.challengeView.hidden = true;
   if (els.lotteryView) els.lotteryView.hidden = false;
   if (els.lotteryConfigBanner) els.lotteryConfigBanner.hidden = !!ready;
   window.scrollTo(0, 0);

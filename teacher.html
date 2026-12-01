@@ -150,6 +150,7 @@ addEventListener('DOMContentLoaded', function () {
       <button class="tab-btn" data-tab="tools"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-beaker"/></svg> 测试工具</button>
       <button class="tab-btn" data-tab="seat"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seat"/></svg> 座位编排</button>
       <button class="tab-btn" data-tab="checkin"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-checklist"/></svg> 打卡管理</button>
+      <button class="tab-btn" data-tab="stargame"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 星光挑战</button>
     </nav>
 
     <div class="side-foot">
@@ -1319,6 +1320,33 @@ addEventListener('DOMContentLoaded', function () {
         <p class="text-muted" style="margin:0 0 10px;">雷达图按「个人分 ÷ 班级同维度平均分」画，60 分代表刚好到班均。权重放大或缩小某一维，默认都是 1。</p>
         <div id="dimWeightBox" class="ck-weight"></div>
         <button class="btn btn-primary" id="btnDimWeightSave" type="button" style="margin-top:10px;">保存权重</button>
+      </div>
+    </section>
+
+    <section id="tabStarGame" hidden>
+      <h2><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 星光挑战</h2>
+      <p class="text-muted">学生端个人主页的「星光挑战」入口。题量、限时、奖励星光值、挑战后的冷却时间都在这里改，改完点这一行的「保存」，学生端下次打开就生效。</p>
+
+      <div class="ck-bar">
+        <label>班级</label><select class="input" id="sgClass" style="max-width:200px;"></select>
+        <label>最近</label>
+        <select class="input" id="sgDays" style="max-width:130px;">
+          <option value="7">7 天</option>
+          <option value="30">30 天</option>
+        </select>
+        <button class="btn btn-primary" id="btnSgRefresh" type="button"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg> 刷新记录</button>
+        <button class="btn btn-ghost" id="btnSgClearCd" type="button">解除全班冷却</button>
+      </div>
+
+      <div class="card" style="margin-bottom:12px;">
+        <h3 style="margin:0 0 4px;">难度与奖励</h3>
+        <p class="text-muted" style="margin:0 0 10px;">「题量」既是 π 到几 π，也是一局的题目数；「限时」按秒填，120 = 2 分钟；「冷却」是每次挑战后要等的秒数。</p>
+        <div id="sgLevelBox" class="ck-list"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 8px;">最近挑战 <span id="sgSummary" class="text-muted"></span></h3>
+        <div id="sgLogBox"></div>
       </div>
     </section>
   </main>

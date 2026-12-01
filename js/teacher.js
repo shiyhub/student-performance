@@ -685,7 +685,7 @@ function switchTab(name) {
     personal: 'tabPersonal', challenge: 'tabChallenge',
     exam: 'tabExam', task: 'tabTask', batch: 'tabBatch', stats: 'tabStats', xpLog: 'tabXpLog',
     star: 'tabStar', shop: 'tabShop', tools: 'tabTools', seat: 'tabSeat',
-    checkin: 'tabCheckin'
+    checkin: 'tabCheckin', stargame: 'tabStarGame'
   };
   // ① 先处理显示与清空：非当前页双重隐藏（hidden + 内联 display 兜底）+ 清空动态内容容器，
   //    彻底防止旧模块 DOM 残留叠加到新页面上方；当前页解除隐藏
@@ -727,6 +727,7 @@ function switchTab(name) {
   if (name === 'shop') activateShopTab();
   if (name === 'seat') activateSeatTab();
   if (name === 'checkin') activateCheckinTab();
+  if (name === 'stargame') activateStarGameTab();
 }
 
 /* 各页 JS 动态渲染的内容容器（切走时清空，防止旧 DOM 残留；静态骨架表单保留不动）。
@@ -747,7 +748,8 @@ const PANE_DYNAMIC = {
   shop: ['shopOrderBox', 'shopOrderSummary', 'shopOrderPager', 'shopAuditBox', 'shopFilterChips'],
   tools: [],
   seat: ['seatBoard', 'seatPool'],
-  checkin: ['checkinItemList', 'checkinDayBox', 'dimWeightBox']
+  checkin: ['checkinItemList', 'checkinDayBox', 'dimWeightBox'],
+  stargame: ['sgLevelBox', 'sgLogBox', 'sgSummary']
 };
 function clearPaneDynamics(key) {
   (PANE_DYNAMIC[key] || []).forEach(id => {
@@ -5634,3 +5636,154 @@ if (els.btnShopRefundConfirm) els.btnShopRefundConfirm.addEventListener('click',
 if (els.shopRefundModal) els.shopRefundModal.addEventListener('click', e => {
   if (e.target === els.shopRefundModal) closeShopRefund();
 });
+
+/* ---------------- v216：星光挑战管理 ----------------
+   学生端「星光挑战」的档位配置与挑战记录。
+   档位在 challenge_level（题量 / 限时 / 奖励星光 / 冷却），
+   记录在 challenge_attempt；全部走 RPC，RPC 内部用 shop_admin_guard 校验教师身份。 */
+const sgState = { levels: [], games: [], bound: false, log: null };
+
+async function activateStarGameTab() {
+  const sel = document.getElementById('sgClass');
+  if (sel && !sel.options.length) {
+    const { data } = await supabase.from('student_info').select('class').order('class');
+    const cls = [...new Set((data || []).map(s => s.class).filter(Boolean))];
+    sel.innerHTML = cls.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  }
+  bindStarGameAdmin();
+  await loadStarGameConfig();
+  await loadStarGameLog();
+}
+
+function bindStarGameAdmin() {
+  if (sgState.bound) return;
+  sgState.bound = true;
+  const refresh = document.getElementById('btnSgRefresh');
+  if (refresh) refresh.addEventListener('click', loadStarGameLog);
+  const days = document.getElementById('sgDays');
+  if (days) days.addEventListener('change', loadStarGameLog);
+  const cls = document.getElementById('sgClass');
+  if (cls) cls.addEventListener('change', loadStarGameLog);
+  const clear = document.getElementById('btnSgClearCd');
+  if (clear) clear.addEventListener('click', clearStarGameCooldown);
+  const box = document.getElementById('sgLevelBox');
+  if (box) box.addEventListener('click', e => {
+    const b = e.target.closest('.sg-save');
+    if (b) saveStarLevel(b.closest('.sg-row'));
+  });
+}
+
+async function loadStarGameConfig() {
+  const box = document.getElementById('sgLevelBox');
+  const { data, error } = await supabase.rpc('get_challenge_admin_config');
+  if (error || !data || data.ok === false) {
+    if (box) {
+      box.innerHTML = '<p class="text-muted">挑战功能还没启用：请先在 Supabase 执行 database/143-star-challenge.sql。</p>';
+    }
+    return;
+  }
+  sgState.levels = data.levels || [];
+  sgState.games = data.games || [];
+  renderStarLevels();
+}
+
+function renderStarLevels() {
+  const box = document.getElementById('sgLevelBox');
+  if (!box) return;
+  if (!sgState.levels.length) {
+    box.innerHTML = '<p class="text-muted">还没有难度档位，请先执行 143 号脚本。</p>';
+    return;
+  }
+  box.innerHTML = sgState.levels.map(l => `
+    <div class="ck-row sg-row${l.enabled ? '' : ' off'}" data-id="${esc(l.id)}" data-game="${esc(l.game_key)}" data-key="${esc(l.level_key)}">
+      <div class="sg-name"><b>${esc(l.name)}</b><em>${esc(l.game_key)} / ${esc(l.level_key)}</em></div>
+      <label class="sg-f"><span>题量</span><input class="input" type="number" data-f="max_n" value="${Number(l.max_n) || 0}" min="2" max="200" title="题量：π 到几 π"></label>
+      <label class="sg-f"><span>限时</span><input class="input" type="number" data-f="seconds" value="${Number(l.seconds) || 0}" min="20" max="3600" title="限时（秒）"><i>秒</i></label>
+      <label class="sg-f"><span>奖励</span><input class="input" type="number" data-f="reward" value="${Number(l.reward) || 0}" min="0" max="50" title="完成奖励星光值"><i>星光</i></label>
+      <label class="sg-f"><span>冷却</span><input class="input" type="number" data-f="cooldown_sec" value="${Number(l.cooldown_sec) || 0}" min="0" max="86400" title="挑战后冷却（秒）"><i>秒</i></label>
+      <label class="ck-en"><input type="checkbox" data-f="enabled"${l.enabled ? ' checked' : ''}>启用</label>
+      <span class="sg-stat" title="已完成 / 总次数">完成 ${Number(l.ok_count) || 0} / ${Number(l.try_count) || 0}</span>
+      <button type="button" class="btn btn-primary sg-save">保存</button>
+    </div>`).join('') + `
+    <p class="text-muted" style="margin:6px 0 0;font-size:12px;">改完点这一行的「保存」。停用的难度学生端会显示「未开放」，历史成绩仍然保留。</p>`;
+}
+
+async function saveStarLevel(row) {
+  if (!row) return;
+  const q = f => row.querySelector(`[data-f="${f}"]`);
+  const nameEl = row.querySelector('.sg-name b');
+  const item = {
+    id: row.dataset.id,
+    game_key: row.dataset.game,
+    level_key: row.dataset.key,
+    name: nameEl ? nameEl.textContent.trim() : '',
+    max_n: Number(q('max_n').value),
+    seconds: Number(q('seconds').value),
+    reward: Number(q('reward').value),
+    cooldown_sec: Number(q('cooldown_sec').value),
+    enabled: !!(q('enabled') && q('enabled').checked)
+  };
+  const { data, error } = await supabase.rpc('save_challenge_level', { p_item: item });
+  if (error || !data || data.ok === false) {
+    toast('保存失败：' + (error ? error.message : ((data && data.reason) || '未知原因')));
+    return;
+  }
+  toast('已保存「' + item.name + '」');
+  await loadStarGameConfig();
+}
+
+async function loadStarGameLog() {
+  const clsEl = document.getElementById('sgClass');
+  const cls = clsEl ? clsEl.value : '';
+  const box = document.getElementById('sgLogBox');
+  const sum = document.getElementById('sgSummary');
+  if (!cls) {
+    if (box) box.innerHTML = '<p class="text-muted">先选一个班级。</p>';
+    if (sum) sum.textContent = '';
+    return;
+  }
+  const days = Number((document.getElementById('sgDays') || {}).value || 7);
+  const { data, error } = await supabase.rpc('get_challenge_log', { p_class: cls, p_days: days, p_limit: 150 });
+  if (error || !data || data.ok === false) {
+    if (box) box.innerHTML = '<p class="text-muted">挑战记录没读出来，请确认已执行 database/143-star-challenge.sql。</p>';
+    if (sum) sum.textContent = '';
+    return;
+  }
+  const s = data.summary || {};
+  if (sum) sum.textContent = `${s.players || 0} 人参与 · ${s.attempts || 0} 次挑战 · 完成 ${s.done || 0} 次 · 发出 ${s.reward || 0} 星光`;
+  const rows = data.rows || [];
+  if (!box) return;
+  if (!rows.length) {
+    box.innerHTML = '<p class="text-muted">这段时间还没有人挑战。</p>';
+    return;
+  }
+  box.innerHTML = rows.map(r => `
+    <div class="sg-log-row${r.done ? '' : ' no'}">
+      <span class="sg-log-name">${esc(r.student_name)}</span>
+      <span class="sg-log-lv">${esc(r.level_name || '')}</span>
+      <span class="sg-log-res">${r.done ? sgFmtMs(r.used_ms) : ((r.correct || 0) + '/' + (r.total || 0) + ' 题')}</span>
+      <span class="sg-log-reward">${r.reward ? '+' + r.reward : ''}</span>
+      <span class="sg-log-time">${fmtTime(r.created_at)}</span>
+    </div>`).join('');
+}
+
+function sgFmtMs(ms) {
+  const n = Number(ms) || 0;
+  if (n < 60000) return (Math.round(n / 100) / 10).toFixed(1) + ' 秒';
+  const s = Math.round(n / 1000);
+  return Math.floor(s / 60) + ' 分 ' + String(s % 60).padStart(2, '0') + ' 秒';
+}
+
+async function clearStarGameCooldown() {
+  const clsEl = document.getElementById('sgClass');
+  const cls = clsEl ? clsEl.value : '';
+  if (!cls) return toast('先选一个班级');
+  if (!window.confirm(`解除「${cls}」全班的挑战冷却？解除后学生可以立刻再挑战。`)) return;
+  const { data, error } = await supabase.rpc('clear_challenge_cooldown', { p_class: cls, p_student: null });
+  if (error || !data || data.ok === false) {
+    toast('操作失败：' + (error ? error.message : '请确认已执行 143 号脚本'));
+    return;
+  }
+  toast(`已解除 ${data.cleared || 0} 人的冷却`);
+  await loadStarGameLog();
+}
