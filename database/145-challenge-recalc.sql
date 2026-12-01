@@ -17,7 +17,9 @@
 --      星光值集中记在成绩最好的那条记录上，其余记录 reward 归零
 --   3. 与历史已发合计比对，差额（正补 / 负扣）修正到 student_info.xp，
 --      并同步钱包累计、班级经验、xp_log 流水，让「星光值 = 流水合计」继续成立
---   4. 全过程写审计日志（challenge_recalc_log），可查、可回滚
+--   4. 全过程写审计日志（challenge_recalc_log），可查、可回滚；
+--      每次执行另记一行运行记录（challenge_recalc_run），
+--      表尾那份「重算摘要」只认最新一次，重跑不会显示上一次的统计
 --
 -- 口径说明（重要）
 --   · 基准时间 = 该档位配置的限时 seconds，基础分 = 该档位配置的 reward
@@ -28,6 +30,7 @@
 -- 执行位置：Supabase → SQL Editor → 整段粘贴 → Run
 -- 前置：143-starchallenge 与 144-star-once-and-xplog（修订版）已执行
 -- 可以重复执行：第二次跑差额为 0，不会再动任何数据
+-- 已用本地 PostgreSQL 真实建库跑通：含空库、预览模式、重复执行、回滚语句
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -67,6 +70,27 @@ drop policy if exists "recalc log teacher all" on public.challenge_recalc_log;
 create policy "recalc log teacher all" on public.challenge_recalc_log
   for all to authenticated using (true) with check (true);
 
+-- 0.2 运行记录：每次执行一行，报告只认最新这一次
+--     没有这张表的话，重跑一次（差异已为 0、不写学生行）会看到上一次的统计，
+--     容易误以为「又改了一次」。
+-- ------------------------------------------------------------
+create table if not exists public.challenge_recalc_run (
+  run_id     uuid primary key,
+  run_at     timestamptz not null default now(),
+  changed    int not null default 0,   -- 有差异的挑战记录条数
+  students   int not null default 0,   -- 涉及学生数
+  up_cnt     int not null default 0,
+  down_cnt   int not null default 0,
+  delta_xp   int not null default 0,
+  reclaimed  int not null default 0,
+  granted    int not null default 0
+);
+
+alter table public.challenge_recalc_run enable row level security;
+drop policy if exists "recalc run teacher all" on public.challenge_recalc_run;
+create policy "recalc run teacher all" on public.challenge_recalc_run
+  for all to authenticated using (true) with check (true);
+
 -- ------------------------------------------------------------
 -- 1. 重算函数
 --    p_apply = false：只算不改，返回将要发生的变化（预览）
@@ -93,6 +117,7 @@ declare
   v_xp_before int;
   v_xp_after  int;
   v_real      int;
+  v_rate      int := 1;      -- 星光值兑换班级经验的倍率（与 109 触发器同口径）
   v_detail    jsonb;
 begin
   -- 1.1 逐条记录算新应得（只进临时表，不动业务表）
@@ -271,8 +296,12 @@ begin
              updated_at   = now()
        where class = v_rec.class and student_name = v_rec.student_name;
 
-      -- 班级经验对称回退，等级按新经验重算（已发的抽奖机会不回退）
-      perform public.class_add_xp(v_rec.class, v_real);
+      -- 班级经验对称回退（倍率与触发器一致），等级按新经验重算；已发的抽奖机会不回退
+      select coalesce(value, 1)::int into v_rate
+        from public.star_config where key = 'star_to_class_xp';
+      if coalesce(v_rate, 0) > 0 then
+        perform public.class_add_xp(v_rec.class, v_real * v_rate);
+      end if;
       update public.class_progress
          set level = public.class_level_of(xp),
              updated_at = now()
@@ -303,6 +332,13 @@ begin
     from public.challenge_attempt a
     left join public.challenge_game g on g.key = a.game_key
    where coalesce(a.reward, 0) > 0;
+
+  -- 2.4 记一行运行记录：报告据此认定「本次」
+  insert into public.challenge_recalc_run(
+    run_id, changed, students, up_cnt, down_cnt, delta_xp, reclaimed, granted
+  ) values (
+    v_run, v_changed, v_students, v_up, v_down, v_delta, v_reclaimed, v_granted
+  );
 
   return jsonb_build_object(
     'ok', true, 'applied', true, 'run_id', v_run,
@@ -336,61 +372,93 @@ select public.challenge_recalc(true) as 修正结果;
 --        l.xp_before as 修正前星光, l.xp_after as 修正后星光, l.delta as 变化,
 --        jsonb_pretty(l.detail) as 各档位明细
 --   from public.challenge_recalc_log l
---  where l.run_id = (select max(run_id) from public.challenge_recalc_log)
+--   where l.run_id = (select run_id from public.challenge_recalc_run
+--                      order by run_at desc limit 1)
 --  order by l.delta asc, l.student_name;
 
 -- ------------------------------------------------------------
--- 5. 结果摘要（本次执行显示的就是这一条）
---    · 本次重算：改了多少人、收回多少、补发多少
---    · 仍不一致的档位：正常应为 0
---    · 星光值与流水差额：应基本为 0（剩余差额来自其它来源，不是挑战）
+-- 5. 结果摘要
+--    单独做成函数，且自带异常保护：万一统计出错，也不会把
+--    第 3 步已经改好的数据一起回滚掉。
 -- ------------------------------------------------------------
-select jsonb_pretty(jsonb_build_object(
-  '本次重算', (
+create or replace function public.challenge_recalc_report()
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_out jsonb;
+begin
+  begin
     select jsonb_build_object(
-      'run_id',        l.run_id,
-      '涉及学生',      count(*),
-      '扣减人数',      count(*) filter (where l.delta < 0),
-      '补发人数',      count(*) filter (where l.delta > 0),
-      '星光净变化',    coalesce(sum(l.delta), 0),
-      '明细表',        'challenge_recalc_log'
-    )
-      from public.challenge_recalc_log l
-     where l.run_id = (select max(run_id) from public.challenge_recalc_log)
-  ),
-  '仍与应发不一致的档位', (
-    select count(*)::int from (
-      select a.class, a.student_name, a.level_key
-        from public.challenge_attempt a
-       group by a.class, a.student_name, a.level_key
-      having max(a.score) <> sum(a.reward)
-    ) t
-  ),
-  '同一档发过多次的档位', (
-    select count(*)::int from (
-      select a.class, a.student_name, a.level_key
-        from public.challenge_attempt a
-       where coalesce(a.reward, 0) > 0
-       group by a.class, a.student_name, a.level_key
-      having count(*) > 1
-    ) t
-  ),
-  '星光值与流水差额Top5', (
-    select coalesce(jsonb_agg(jsonb_build_object(
-             '学生', t.student_name, '星光值', t.xp, '流水合计', t.logged, '差额', t.diff
-           ) order by abs(t.diff) desc), '[]'::jsonb)
-      from (
-        select s.student_name, s.xp,
-               coalesce(sum(l.xp), 0)::int as logged,
-               (s.xp - coalesce(sum(l.xp), 0))::int as diff
-          from public.student_info s
-          left join public.xp_log l on l.class = s.class and l.student_name = s.student_name
-         group by s.student_name, s.xp
-         order by abs(s.xp - coalesce(sum(l.xp), 0)) desc
-         limit 5
-      ) t
-  )
-)) as 重算摘要;
+      '本次重算', coalesce((
+        select jsonb_build_object(
+          'run_id',     r.run_id,
+          '执行时间',   to_char(r.run_at at time zone 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS'),
+          '改动记录数', r.changed,
+          '涉及学生',   r.students,
+          '扣减人数',   r.down_cnt,
+          '补发人数',   r.up_cnt,
+          '星光净变化', r.delta_xp,
+          '收回合计',   r.reclaimed,
+          '补发合计',   r.granted,
+          '审计明细表', 'challenge_recalc_log',
+          '备注',       case when r.students = 0
+                             then '本次没有需要修正的差异，数据已经是新口径'
+                             else '' end
+        )
+          from public.challenge_recalc_run r
+         order by r.run_at desc, r.run_id desc
+         limit 1
+      ), jsonb_build_object('提示', '这一份库里还没有执行过修正')),
+      '仍与应发不一致的档位', (
+        select count(*)::int from (
+          select 1 from public.challenge_attempt a
+           group by a.class, a.student_name, a.game_key, a.level_key
+          having max(a.score) <> sum(a.reward)
+        ) t
+      ),
+      '同一档发过多次的档位', (
+        select count(*)::int from (
+          select 1 from public.challenge_attempt a
+           where coalesce(a.reward, 0) > 0
+           group by a.class, a.student_name, a.game_key, a.level_key
+          having count(*) > 1
+        ) t
+      ),
+      '星光值与流水差额Top5', (
+        select coalesce(jsonb_agg(jsonb_build_object(
+                 '班级', t.class, '学生', t.student_name,
+                 '星光值', t.xp, '流水合计', t.logged, '差额', t.diff
+               ) order by abs(t.diff) desc), '[]'::jsonb)
+          from (
+            select s.class, s.student_name, s.xp,
+                   coalesce(sum(l.xp), 0)::int as logged,
+                   (s.xp - coalesce(sum(l.xp), 0))::int as diff
+              from public.student_info s
+              left join public.xp_log l on l.class = s.class and l.student_name = s.student_name
+             group by s.class, s.student_name, s.xp
+             order by abs(s.xp - coalesce(sum(l.xp), 0)) desc
+             limit 5
+          ) t
+      )
+    ) into v_out;
+  exception when others then
+    return jsonb_build_object(
+      'ok', false, 'error', sqlerrm,
+      'hint', '星光值修正已完成，只是这份报告没算出来；可单独执行 select public.challenge_recalc_report();'
+    );
+  end;
+
+  return coalesce(v_out, '{}'::jsonb);
+end;
+$$;
+
+revoke execute on function public.challenge_recalc_report() from public, anon;
+grant  execute on function public.challenge_recalc_report() to authenticated;
+
+select jsonb_pretty(public.challenge_recalc_report()) as 重算摘要;
 
 -- ------------------------------------------------------------
 -- 6. 回滚说明（仅在需要撤销本次修正时使用）
