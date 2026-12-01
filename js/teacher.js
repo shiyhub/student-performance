@@ -4738,6 +4738,7 @@ document.getElementById('btnChallengeDelBatch')?.addEventListener('click', async
 async function activateStarTab() {
   await fillStarClasses();
   await Promise.all([loadStarProgress(), loadShopAdmin(), loadArchiveBatches(), loadTodayCoupons()]);
+  if (auEl.group) auLoadGroups();   // v221：头像上传的分类下拉
 }
 
 async function fillStarClasses() {
@@ -4851,6 +4852,386 @@ async function saveShopPrice() {
   if (els.shopAdminMsg) els.shopAdminMsg.textContent = `已更新价格：${key}  ${Math.round(price)} 星光值`;
   toast('价格已更新');
   loadShopAdmin();
+}
+
+/* ============================================================
+   v221：头像上传
+   ------------------------------------------------------------
+   · 只能归入已有分类：分类下拉的选项来自 shop_item 里现有的 group_name，
+     服务端 admin_add_avatar 再校验一次，选不到 / 传空都会拒绝，不会新建分类
+   · 硬限制：一次最多 5 张、JPG/PNG/WEBP、单张 ≤ 8MB，并且校验文件头，
+     改后缀的假图片会被拦下
+   · 压缩：浏览器端统一裁成方形，输出 512(主图) + 256(缩略图) 两个 WebP，
+     和仓库里已有头像的规格一致
+   · 去重：键名 = up + 原图 SHA-256 前 10 位，同一张图重复上传会得到同一个键，
+     本批内重复 / 库里已有都直接跳过
+   · 失败处理：每张图独立状态，入库失败会把已上传的文件删掉，不留半成品
+   ============================================================ */
+const AU = {
+  max: 5,                    // 一次最多 5 张
+  maxBytes: 8 * 1024 * 1024, // 单张 8MB
+  bucket: 'avatars',
+  items: [],
+  groups: [],
+  busy: false
+};
+const auEl = {
+  group: $('#auGroup'), price: $('#auPrice'), pick: $('#auPick'), file: $('#auFile'),
+  drop: $('#auDrop'), list: $('#auList'), start: $('#auStart'), clear: $('#auClear'),
+  msg: $('#auMsg'), count: $('#auCount')
+};
+
+function auSetMsg(t, bad) {
+  if (!auEl.msg) return;
+  auEl.msg.textContent = t || '';
+  auEl.msg.style.color = bad ? '#c0392b' : '';
+}
+function auFmtSize(n) {
+  const b = Number(n) || 0;
+  if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+  return Math.max(1, Math.round(b / 1024)) + ' KB';
+}
+function auBaseName(name) {
+  const s = String(name || '').replace(/\.[^.]+$/, '').trim();
+  return (s || '新头像').slice(0, 12);
+}
+
+/* 分类下拉：只列现有分类，选中项尽量保持 */
+async function auLoadGroups() {
+  if (!auEl.group) return;
+  const cur = auEl.group.value;
+  let rows = [];
+  try {
+    const r = await supabase.from('shop_item')
+      .select('group_name').eq('item_type', 'avatar').eq('enabled', true);
+    if (!r.error) rows = r.data || [];
+  } catch (e) {}
+  const cnt = new Map();
+  rows.forEach(x => {
+    const g = String(x.group_name || '').trim();
+    if (!g) return;
+    cnt.set(g, (cnt.get(g) || 0) + 1);
+  });
+  AU.groups = Array.from(cnt.keys()).sort((a, b) => a.localeCompare(b, 'zh'));
+  if (!AU.groups.length) {
+    auEl.group.innerHTML = '<option value="">（没有读到现有分类）</option>';
+    auSetMsg('没有读到现有头像分类，请确认已执行 146 号 SQL', true);
+    return;
+  }
+  auEl.group.innerHTML = AU.groups.map(g =>
+    `<option value="${esc(g)}">${esc(g)} · ${cnt.get(g)} 款</option>`).join('');
+  if (cur && AU.groups.includes(cur)) auEl.group.value = cur;
+  auSetMsg('');
+}
+
+/* 校验：格式（后缀 + MIME + 文件头）/ 大小 / 空文件 */
+async function auSniff(file) {
+  try {
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const hex = Array.from(head).map(b => b.toString(16).padStart(2, '0')).join('');
+    if (hex.startsWith('ffd8ff')) return 'jpg';
+    if (hex.startsWith('89504e47')) return 'png';
+    if (hex.startsWith('52494646') && hex.slice(16, 24) === '57454250') return 'webp';
+  } catch (e) {}
+  return '';
+}
+async function auCheck(item) {
+  const f = item.file;
+  const ext = String(f.name.split('.').pop() || '').toLowerCase();
+  const mime = String(f.type || '').toLowerCase();
+  const extOk = ['jpg', 'jpeg', 'png', 'webp'].includes(ext);
+  const mimeOk = ['image/jpeg', 'image/png', 'image/webp'].includes(mime);
+  if (!extOk && !mimeOk) return '格式不支持，只用 JPG / PNG / WEBP';
+  if (!f.size) return '文件是空的';
+  if (f.size > AU.maxBytes) return `超过 ${AU.maxBytes / 1048576} MB，请先压缩`;
+  if (!(await auSniff(f))) return '不是有效图片（可能只是改了后缀）';
+  return '';
+}
+
+/* 加入待传列表（选文件 / 拖放共用） */
+async function auAddFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (AU.busy) { toast('正在上传，等这一批结束再选'); return; }
+  if (files.length > AU.max) {
+    auSetMsg(`一次最多 ${AU.max} 张，这次选了 ${files.length} 张，请分批`, true);
+    toast(`一次最多 ${AU.max} 张`);
+    return;
+  }
+  const room = AU.max - AU.items.length;
+  if (room <= 0) { toast(`列表已满（${AU.max} 张），请先移除或清空`); return; }
+  const take = files.slice(0, room);
+  if (take.length < files.length) toast(`列表已满，只收下前 ${take.length} 张`);
+  for (const f of take) {
+    const item = {
+      file: f, name: auBaseName(f.name), size: f.size, key: '',
+      state: 'ready', pct: 0, note: '待上传',
+      thumb: URL.createObjectURL(f)
+    };
+    const bad = await auCheck(item);
+    if (bad) { item.state = 'bad'; item.note = bad; }
+    AU.items.push(item);
+  }
+  auRender();
+}
+
+function auRender() {
+  if (!auEl.list) return;
+  if (auEl.count) auEl.count.textContent = `已选 ${AU.items.length} / ${AU.max}`;
+  if (auEl.start) auEl.start.disabled = AU.busy || !AU.items.some(i => i.state === 'ready');
+  if (auEl.clear) auEl.clear.disabled = AU.busy || !AU.items.length;
+  if (!AU.items.length) { auEl.list.innerHTML = ''; return; }
+  auEl.list.innerHTML = AU.items.map((it, i) => {
+    const cls = it.state === 'ok' ? 'is-ok'
+      : it.state === 'bad' ? 'is-bad'
+      : it.state === 'skip' ? 'is-skip'
+      : it.state === 'run' ? 'is-run' : '';
+    return `<div class="au-item ${cls}">
+      <img class="au-thumb" src="${it.thumb}" alt="">
+      <div class="au-main">
+        <div class="au-name">${esc(it.name)}<em>${auFmtSize(it.size)}</em></div>
+        <div class="au-bar"><i style="width:${Math.max(0, Math.min(100, it.pct))}%"></i></div>
+        <div class="au-note">${esc(it.note)}</div>
+      </div>
+      <button class="au-x" type="button" data-i="${i}" title="移除" ${AU.busy ? 'disabled' : ''}>×</button>
+    </div>`;
+  }).join('');
+}
+
+function auRemove(i) {
+  if (AU.busy) return;
+  const it = AU.items[i];
+  if (!it) return;
+  if (it.thumb) { try { URL.revokeObjectURL(it.thumb); } catch (e) {} }
+  AU.items.splice(i, 1);
+  auRender();
+}
+function auClear() {
+  if (AU.busy) return;
+  AU.items.forEach(it => { if (it.thumb) { try { URL.revokeObjectURL(it.thumb); } catch (e) {} } });
+  AU.items = [];
+  auSetMsg('');
+  auRender();
+}
+
+/* 解码 → 居中方形裁切 → WebP */
+async function auDecode(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file); } catch (e) {}
+  }
+  return await new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片无法解码，换一张试试')); };
+    img.src = url;
+  });
+}
+function auCanvas(src, size) {
+  const w = src.width || src.naturalWidth;
+  const h = src.height || src.naturalHeight;
+  const s = Math.min(w, h);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, size, size);
+  return c;
+}
+function auToWebp(canvas, q) {
+  return new Promise(resolve => {
+    if (!canvas.toBlob) return resolve(null);
+    canvas.toBlob(b => resolve(b && b.type === 'image/webp' ? b : null), 'image/webp', q);
+  });
+}
+async function auHash(file) {
+  try {
+    const buf = await file.arrayBuffer();
+    const d = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 10);
+  } catch (e) {
+    let s = '';
+    for (let i = 0; i < 10; i++) s += '0123456789abcdef'[Math.floor(Math.random() * 16)];
+    return s;
+  }
+}
+
+/* 库里是否已经有这个键（重复上传） */
+async function auExists(key) {
+  try {
+    const r = await supabase.from('shop_item').select('item_key').eq('item_key', key).limit(1);
+    return !r.error && Array.isArray(r.data) && r.data.length > 0;
+  } catch (e) { return false; }
+}
+
+/* 直传 storage：用 XHR 才能拿到真实字节进度（supabase-js 不暴露上传进度） */
+function auPut(token, path, blob, onp) {
+  return new Promise((resolve, reject) => {
+    const base = String(SUPABASE_CFG.url || '').replace(/\/+$/, '');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', base + '/storage/v1/object/' + AU.bucket + '/' + encodeURIComponent(path), true);
+    xhr.setRequestHeader('apikey', SUPABASE_CFG.anonKey);
+    xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.setRequestHeader('cache-control', 'max-age=31536000');
+    xhr.setRequestHeader('Content-Type', 'image/webp');
+    xhr.timeout = 60000;
+    xhr.upload.onprogress = e => { if (e.lengthComputable && onp) onp(e.loaded / e.total); };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let m = '上传失败（HTTP ' + xhr.status + '）';
+      try {
+        const j = JSON.parse(xhr.responseText || '{}');
+        if (j && j.message) m = j.message;
+      } catch (e2) {}
+      const err = new Error(m);
+      err.status = xhr.status;
+      reject(err);
+    };
+    xhr.onerror = () => reject(new Error('网络中断，上传失败'));
+    xhr.ontimeout = () => reject(new Error('上传超时，请检查网络'));
+    xhr.send(blob);
+  });
+}
+
+function auRpcErr(e) {
+  const m = String((e && e.message) || '').trim();
+  if (/row-level security|permission denied/i.test(m)) return '没有写权限，请先执行 146 号 SQL';
+  if (/does not exist/i.test(m) && /function|admin_add_avatar/i.test(m)) return '缺少入库函数，请先执行 146 号 SQL';
+  if (/分类/.test(m)) return m;
+  return m || '写入商店失败';
+}
+
+async function auStart() {
+  if (AU.busy) return;
+  const group = auEl.group ? auEl.group.value : '';
+  const price = Math.round(Number(auEl.price ? auEl.price.value : 0));
+  if (!group) { toast('请先选择归入的分类'); return; }
+  if (!AU.groups.includes(group)) { toast('这个分类不在现有分类里，请重新选择'); return; }
+  if (!Number.isFinite(price) || price < 0 || price > 200) { toast('价格需在 0~200 之间'); return; }
+  const todo = AU.items.filter(i => i.state === 'ready');
+  if (!todo.length) { toast('没有可上传的图片'); return; }
+
+  let token = '';
+  try {
+    const s = await supabase.auth.getSession();
+    token = s && s.data && s.data.session && s.data.session.access_token;
+  } catch (e) {}
+  if (!token) { toast('登录已过期，请重新登录教师账号再传'); return; }
+
+  AU.busy = true;
+  auRender();
+  let ok = 0, skip = 0, fail = 0;
+  const seen = new Set();
+
+  for (const it of todo) {
+    it.state = 'run'; it.pct = 4; it.note = '正在压缩…';
+    auRender();
+    let wroteBig = false, wroteSm = false;
+    try {
+      const src = await auDecode(it.file);
+      const big = await auToWebp(auCanvas(src, 512), 0.88);
+      const sm = await auToWebp(auCanvas(src, 256), 0.86);
+      if (!big || !sm) throw new Error('浏览器不支持 WebP 压缩，请用 Edge / Chrome');
+      if (big.size > 400 * 1024) throw new Error('压缩后仍超过 400KB，请换一张更清晰的图');
+
+      const key = 'up' + (await auHash(it.file));
+      it.key = key;
+      if (seen.has(key)) {
+        it.state = 'skip'; it.pct = 100; it.note = '与本批另一张重复，已跳过';
+        skip++; auRender(); continue;
+      }
+      seen.add(key);
+      if (await auExists(key)) {
+        it.state = 'skip'; it.pct = 100; it.note = '这张图之前已经传过，跳过';
+        skip++; auRender(); continue;
+      }
+
+      it.pct = 10; it.note = '上传主图 0%'; auRender();
+      await auPut(token, key + '.webp', big, p => {
+        it.pct = 10 + Math.round(p * 42);
+        it.note = '上传主图 ' + Math.round(p * 100) + '%';
+        auRender();
+      });
+      wroteBig = true;
+
+      it.note = '上传缩略图 0%'; auRender();
+      await auPut(token, key + '-s.webp', sm, p => {
+        it.pct = 52 + Math.round(p * 30);
+        it.note = '上传缩略图 ' + Math.round(p * 100) + '%';
+        auRender();
+      });
+      wroteSm = true;
+
+      it.pct = 86; it.note = '写入商店…'; auRender();
+      const r = await supabase.rpc('admin_add_avatar', {
+        p_item_key: key, p_name: it.name, p_price: price, p_group: group
+      });
+      if (r.error) throw new Error(auRpcErr(r.error));
+
+      it.pct = 100; it.state = 'ok';
+      it.note = `已上架到「${group}」`;
+      ok++; auRender();
+    } catch (e) {
+      fail++;
+      it.state = 'bad'; it.pct = 0;
+      const dup = e && e.status === 409;
+      if (dup) {
+        fail--; skip++;
+        it.state = 'skip'; it.pct = 100; it.note = '文件在存储里已存在，跳过';
+      } else {
+        it.note = (e && e.message) ? e.message : '上传失败';
+      }
+      // 清掉本次已写进去的文件，避免留下半成品
+      if (it.key && (wroteBig || wroteSm)) {
+        const rm = [];
+        if (wroteBig) rm.push(it.key + '.webp');
+        if (wroteSm) rm.push(it.key + '-s.webp');
+        if (rm.length) { try { await supabase.storage.from(AU.bucket).remove(rm); } catch (e2) {} }
+      }
+      auRender();
+    }
+  }
+
+  AU.busy = false;
+  auRender();
+  const bits = [`成功 ${ok} 张`];
+  if (skip) bits.push(`跳过 ${skip} 张`);
+  if (fail) bits.push(`失败 ${fail} 张`);
+  const line = bits.join(' · ');
+  auSetMsg(line + (fail ? '（失败原因见列表）' : ''), fail > 0);
+  toast(line);
+  if (ok) { auLoadGroups(); loadShopAdmin(); }
+}
+
+if (auEl.pick) auEl.pick.addEventListener('click', () => { if (auEl.file) auEl.file.click(); });
+if (auEl.file) auEl.file.addEventListener('change', async e => {
+  const fs = e.target.files;
+  e.target.value = '';
+  await auAddFiles(fs);
+});
+if (auEl.start) auEl.start.addEventListener('click', auStart);
+if (auEl.clear) auEl.clear.addEventListener('click', auClear);
+if (auEl.list) auEl.list.addEventListener('click', e => {
+  const btn = e.target.closest ? e.target.closest('.au-x') : null;
+  if (btn) auRemove(Number(btn.dataset.i));
+});
+if (auEl.drop) {
+  auEl.drop.addEventListener('click', () => {
+    if (!AU.busy && auEl.file) auEl.file.click();   // 整块都能点，手机上更好按
+  });
+  ['dragenter', 'dragover'].forEach(t => auEl.drop.addEventListener(t, e => {
+    e.preventDefault(); auEl.drop.classList.add('over');
+  }));
+  ['dragleave', 'dragend'].forEach(t => auEl.drop.addEventListener(t, e => {
+    e.preventDefault(); auEl.drop.classList.remove('over');
+  }));
+  auEl.drop.addEventListener('drop', e => {
+    e.preventDefault(); auEl.drop.classList.remove('over');
+    const fs = e.dataTransfer && e.dataTransfer.files;
+    if (fs && fs.length) auAddFiles(fs);
+  });
 }
 
 async function loadArchiveBatches() {

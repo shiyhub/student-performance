@@ -150,11 +150,31 @@ const AVATAR_SM_KEYS = new Set([
   /* v203：两张横向插画裁出的头像，512 主图 + 128 缩略图成对 */
   'portrait1','portrait2',
   /* v205：7 张漫画头像，512 主图 + 256 缩略图成对 */
-  'comic1','comic2','comic3','comic4','comic5','comic6','comic7'
+  'comic1','comic2','comic3','comic4','comic5','comic6','comic7',
+  /* v221：5 张拟人漫画头像（白袍兽人 / 独眼星帽 / 铁面医师 / 鸭舌帽猴 / 雪团小鸟） */
+  'comic8','comic9','comic10','comic11','comic12'
 ]);
 function avatarFile(key, sm) {
   if (sm && AVATAR_SM_KEYS.has(key)) return key + '-s.webp';
   return key + (SVG_AVATAR_KEYS.has(key) ? '.svg' : '.webp');
+}
+/* v221：教师后台上传的头像。
+   仓库里放不下浏览器直传的图片，所以这类头像走 Supabase Storage 公开桶：
+   键名 up + 10 位十六进制（原图 SHA-256 前 10 位），
+   文件名固定 {key}.webp（512）与 {key}-s.webp（256），
+   拼出公网地址即可，不需要额外的映射表。 */
+const UP_KEY_RE = /^up[0-9a-f]{8,16}$/;
+function isUpKey(k) {
+  return UP_KEY_RE.test(String(k || ''));
+}
+function storageAvatarUrl(key, sm) {
+  const base = String((window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.url) || '').replace(/\/+$/, '');
+  return base + '/storage/v1/object/public/avatars/' + key + (sm ? '-s' : '') + '.webp';
+}
+/* 统一入口：本地素材拼相对路径，上传头像拼公网地址 */
+function avatarSrc(key, sm) {
+  if (isUpKey(key)) return storageAvatarUrl(key, sm);
+  return AVATAR_BASE + avatarFile(key, sm);
 }
 /* v196：学生等级体系停用——头像、头像框一律「已兑换即可佩戴」，
    原 CAMPUS_UNLOCK_LEVEL / NEW_LEVEL_MAP / LEGEND / CHIBI / MOE 等级档位常量已移除。 */
@@ -352,10 +372,10 @@ const SOLO_AVATAR_KEYS = ['bunny','doll','flower','gothic','horn','lotus','twin'
 /* v197：补上 game18（像素·勇者）与 poster1-10（海报头像）——
    这两批是 129/130 号脚本后来上架的，正则没跟上，导致 isImgKey 判假、
    avatarForName 回退成按姓名哈希分配的小动物头像（像素勇者会显示成海豚/小狗）。 */
-const IMG_KEY_RE = /^(girl[1-8]|boy[1-8]|neutral[1-8]|animal([1-9]|1[0-9]|2[0-4])|sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|1[0-9])|comic[1-7]|bunny|doll|flower|gothic|horn|lotus|twin)$/;
+const IMG_KEY_RE = /^(girl[1-8]|boy[1-8]|neutral[1-8]|animal([1-9]|1[0-9]|2[0-4])|sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|1[0-9])|comic([1-9]|1[0-2])|up[0-9a-f]{8,16}|bunny|doll|flower|gothic|horn|lotus|twin)$/;
 function isImgKey(k) { return IMG_KEY_RE.test(String(k || '')); }
 function isAnimalKey(k) { return /^animal([1-9]|1[0-9]|2[0-4])$/.test(String(k || '')); }
-function isNewKey(k) { return /^(sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|1[0-9])|comic[1-7])$/.test(String(k || '')); }
+function isNewKey(k) { return /^(sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|1[0-9])|comic([1-9]|1[0-2])|up[0-9a-f]{8,16})$/.test(String(k || '')); }
 
 /* v140：旧 Q 版头像（cyber/mecha/rider/ultra×8）已删除，历史已选学生自动迁移到对应新款写实头像 */
 const LEGACY_AVATAR_MAP = {
@@ -1600,7 +1620,7 @@ function avatarForName(name, saved, sm) {
   let key = saved && String(saved).trim() ? String(saved).trim() : '';
   key = migrateLegacyAvatar(key);   // v140：旧 Q 版头像 key 自动迁移到新写实款
   if (isImgKey(key)) {
-    return { kind: 'img', key, src: AVATAR_BASE + avatarFile(key, sm), bg: '#ffffff' };
+    return { kind: 'img', key, src: avatarSrc(key, sm), bg: '#ffffff' };
   }
   // 未保存过头像：按姓名稳定分配一个小动物
   const animal = AVATARS[mod(AVATARS.length)];
@@ -2267,8 +2287,8 @@ function buildImgChoice(key, selectedKey, owned, price) {
     + (key === selectedKey ? ' selected' : '')
     + (owned ? '' : ' locked');
   b.innerHTML = owned
-    ? `<img src="${AVATAR_BASE}${avatarFile(key)}" alt="" loading="lazy">`
-    : `<img src="${AVATAR_BASE}${avatarFile(key)}" alt="" loading="lazy"><span class="avatar-lock">${I.lock()}<em>${I.star()}${price || 0}</em></span>`;
+    ? `<img src="${avatarSrc(key)}" alt="" loading="lazy">`
+    : `<img src="${avatarSrc(key)}" alt="" loading="lazy"><span class="avatar-lock">${I.lock()}<em>${I.star()}${price || 0}</em></span>`;
   b.addEventListener('click', () => {
     if (!owned) {
       sfx.oops();
@@ -2940,7 +2960,7 @@ function shopItemTile(it) {
   const afford = state.wallet.balance >= pay;
   let thumb;
   if (it.item_type === 'avatar') {
-    thumb = `<span class="shop-thumb is-img"><img src="${AVATAR_BASE}${avatarFile(it.item_key)}" alt="" loading="lazy"></span>`;
+    thumb = `<span class="shop-thumb is-img"><img src="${avatarSrc(it.item_key)}" alt="" loading="lazy"></span>`;
   } else if (it.item_type === 'daily') {
     thumb = `<span class="shop-thumb daily-thumb">${I.ticket('ico-2x')}</span>`;
   } else if (it.item_type === 'theme') {
@@ -3026,7 +3046,7 @@ function renderShop() {
     html += shopGroupHTML('avatar:__free__',
       `${I.paw()} 免费头像<span class="shop-group-tip">默认拥有，可随意更换</span>`,
       AVATARS.map(k => `<div class="shop-item owned">
-        <span class="shop-thumb is-img"><img src="${AVATAR_BASE}${avatarFile(k)}" alt="" loading="lazy"></span>
+        <span class="shop-thumb is-img"><img src="${avatarSrc(k)}" alt="" loading="lazy"></span>
         <div class="shop-name">小动物</div>
         <button type="button" class="shop-btn use" data-use="avatar:${k}">使用</button>
       </div>`).join(''));

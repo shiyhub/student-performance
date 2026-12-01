@@ -783,6 +783,48 @@ addEventListener('DOMContentLoaded', function () {
         <div id="shopAdminMsg" class="text-muted" style="margin-top:8px;"></div>
       </div>
 
+      <!-- v221：头像上传（只能归入已有分类，不新建分类） -->
+      <div class="card">
+        <div class="card-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg> 头像上传</div>
+        <p class="text-muted" style="margin-bottom:10px;">
+          一次最多 <b>5 张</b>，支持 JPG / PNG / WEBP，单张不超过 <b>8 MB</b>。
+          图片会自动压缩成 512 与 256 两种尺寸，存进 Supabase 存储桶后直接上架到所选分类；
+          <b>只能选已有分类，不会新建</b>。同一张图重复上传会自动跳过。
+        </p>
+        <div class="exam-form-grid">
+          <div class="field">
+            <label for="auGroup">归入分类（现有）</label>
+            <select class="input" id="auGroup"></select>
+          </div>
+          <div class="field">
+            <label for="auPrice">价格（星光值）</label>
+            <input class="input" id="auPrice" type="number" min="0" max="200" step="1" value="36">
+          </div>
+          <div class="field">
+            <label for="auPrice">价格（星光值）</label>
+            <input class="input" id="auPrice" type="number" min="0" max="200" step="1" value="36">
+          </div>
+        </div>
+        <div class="filter-actions" style="margin-top:10px;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-ghost" id="auPick" type="button">
+            <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-image"/></svg> 选择图片
+          </button>
+          <span class="text-muted">一次最多 5 张 · JPG / PNG / WEBP · 单张 ≤ 8 MB</span>
+          <input type="file" id="auFile" accept="image/jpeg,image/png,image/webp" multiple hidden>
+        </div>
+        <div class="au-drop" id="auDrop">
+          <svg class="ico ico-lg" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg>
+          <span>把图片拖到这里，或点「选择图片」</span>
+          <em id="auCount">已选 0 / 5</em>
+        </div>
+        <div class="au-list" id="auList"></div>
+        <div class="filter-actions" style="margin-top:10px;flex-wrap:wrap;gap:8px;">
+          <button class="btn btn-primary" id="auStart" type="button" disabled>开始上传</button>
+          <button class="btn btn-ghost" id="auClear" type="button">清空</button>
+          <span id="auMsg" class="text-muted"></span>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-ticket"/></svg> 今日免作业卡</div>
         <div class="filter-actions" style="margin-bottom:10px;">

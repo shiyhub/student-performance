@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v123';
+const CACHE = 'sp-cache-v124';
 const ASSETS = [
   './',
   './index.html',
@@ -370,6 +370,16 @@ const ASSETS = [
   './assets/avatars/comic6-s.webp',
   './assets/avatars/comic7.webp',
   './assets/avatars/comic7-s.webp',
+  './assets/avatars/comic8.webp',
+  './assets/avatars/comic8-s.webp',
+  './assets/avatars/comic9.webp',
+  './assets/avatars/comic9-s.webp',
+  './assets/avatars/comic10.webp',
+  './assets/avatars/comic10-s.webp',
+  './assets/avatars/comic11.webp',
+  './assets/avatars/comic11-s.webp',
+  './assets/avatars/comic12.webp',
+  './assets/avatars/comic12-s.webp',
 ];
 
 /* v170：预缓存分层 + 限并发
