@@ -2688,6 +2688,8 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .ch-lv-best { font-size: 11px; color: #b4741f; margin-top: 3px; }
 .ch-lv-right { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .ch-lv-reward { font-size: 11px; font-weight: 800; color: #b8781a; white-space: nowrap; }
+/* v218：本档奖励已领过（每档只发一次），改为灰色「已领过」 */
+.ch-lv-reward.claimed { color: #9aa8a3; font-weight: 700; }
 .ch-lv-btn {
   min-width: 74px; padding: 7px 10px; border-radius: 999px; border: none;
   font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; color: #fff;

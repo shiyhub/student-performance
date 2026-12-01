@@ -395,7 +395,8 @@
           '<div class="ch-lv-best">' + (Number(l.ok_count) ? D.esc(best) : '还没挑战过') + '</div>' +
         '</div>' +
         '<div class="ch-lv-right">' +
-          '<span class="ch-lv-reward">+' + (Number(l.reward) || 0) + ' 星光</span>' +
+          '<span class="ch-lv-reward' + (l.claimed ? ' claimed' : '') + '">' +
+            (l.claimed ? '已领过' : '+' + (Number(l.reward) || 0) + ' 星光') + '</span>' +
           btn +
         '</div>' +
       '</div>';
@@ -820,7 +821,10 @@
       }
     }
     if (el.resNote) {
-      if (remainSec() > 0) {
+      if (ok && Number(d.reward) === 0 && d.reward_claimed) {
+        el.resNote.removeAttribute('data-cd');
+        el.resNote.textContent = '这一档的星光值之前已经领过了，这次只记成绩和排名';
+      } else if (remainSec() > 0) {
         el.resNote.setAttribute('data-cd', '1');
         el.resNote.textContent = ok
           ? '最好成绩 ' + fmtMs(d.best_ms || d.used_ms) + ' · 休息 ' + fmtClock(remainSec()) + ' 后可以再挑战'

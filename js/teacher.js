@@ -3298,7 +3298,7 @@ async function injectXpLog() {
 }
 
 // v152.7：星光记录查询
-const XP_LOG_SRC = { daily: '日常表现', task: '每日任务', personal: '个人任务', challenge: '挑战任务', manual: '手动任务', exam: '考试成绩', adjust: '教师调整' };
+const XP_LOG_SRC = { daily: '日常表现', task: '每日任务', personal: '个人任务', challenge: '挑战任务', manual: '手动任务', exam: '考试成绩', adjust: '教师调整', checkin: '班级打卡', star_game: '星光挑战', auto: '自动奖励' };
 const XP_LOG_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
 async function fillXpLogClasses() {
   if (!els.xpLogClass) return;
