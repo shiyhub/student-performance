@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>违纪展示板</title>
+<script src="js/config.js"></script>
+<link rel="stylesheet" href="css/discipline.css">
+<script src="js/vendor/supabase.js"></script>
+</head>
+<body class="bd-body">
+
+  <div class="bd-head">
+    <span class="bd-title">🛡️ 纪律提醒板</span>
+    <span class="bd-class" id="bdClass">—</span>
+    <span class="bd-clock" id="bdClock">--:--</span>
+  </div>
+  <div class="bd-sub" id="bdSub">
+    未归档违纪 <b id="bdTotal">0</b> 人次 · <span id="bdPeople">0</span> 位同学 · 每 30 秒自动刷新 · 学生改过后归档即不再显示
+  </div>
+
+  <div id="bdError" class="bd-error" hidden></div>
+  <div id="bdGrid" class="bd-grid"></div>
+  <div id="bdEmpty" class="bd-empty" hidden>👍 本班暂无未归档违纪记录</div>
+
+  <div class="bd-foot" id="bdFoot">数据来自违纪记录插件 · 打开本页面的班级以网址参数为准（?class=班级名）</div>
+
+<script src="js/discipline-board.js"></script>
+</body>
+</html>

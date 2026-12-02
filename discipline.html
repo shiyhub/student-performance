@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>违纪记录 · 纪律委员</title>
+<script src="js/config.js"></script>
+<link rel="stylesheet" href="css/common.css">
+<link rel="stylesheet" href="css/icons.css">
+<link rel="stylesheet" href="css/discipline.css">
+<script src="js/icons.js"></script>
+<script src="js/vendor/supabase.js"></script>
+</head>
+<body>
+<div class="container">
+
+  <header class="p-header" style="text-align:center;padding:10px 0 4px;">
+    <h1 style="font-size:22px;">🛡️ 违纪记录 · 纪律委员</h1>
+    <p class="text-muted" style="margin-top:4px;">如实记录 · 学生改过后可归档</p>
+  </header>
+
+  <div id="configBanner" class="banner banner-error" hidden>
+    尚未连接数据库，请联系老师
+  </div>
+
+  <!-- 班级 / 记录人 -->
+  <section class="card">
+    <div class="d-ctrl">
+      <div class="field">
+        <label for="inpClass">班级</label>
+        <select class="input" id="inpClass"></select>
+      </div>
+      <div class="field">
+        <label for="inpMe">记录人（委员姓名）</label>
+        <input class="input" id="inpMe" maxlength="20" placeholder="你的名字" autocomplete="off">
+      </div>
+    </div>
+  </section>
+
+  <!-- 页签 -->
+  <div class="d-tabs" role="tablist">
+    <button class="d-tab on" data-tab="add">录入</button>
+    <button class="d-tab" data-tab="list">记录<span class="d-n" id="nActive" hidden>0</span></button>
+    <button class="d-tab" data-tab="stat">统计</button>
+    <button class="d-tab" data-tab="arch">归档库</button>
+  </div>
+
+  <!-- ========== 录入 ========== -->
+  <section class="card" id="tabAdd">
+    <div class="field">
+      <label for="inpStudent">学生姓名</label>
+      <input class="input" id="inpStudent" list="rosterList" maxlength="20" placeholder="点选或输入姓名" autocomplete="off">
+      <datalist id="rosterList"></datalist>
+      <p class="field-hint">只记违纪事实，不写侮辱性词语；同一次违纪只录一条。</p>
+    </div>
+    <div class="field">
+      <label>违纪类型</label>
+      <div class="d-type-grid" id="typeChips"></div>
+    </div>
+    <div class="field">
+      <label for="inpTime">发生时间</label>
+      <input class="input" id="inpTime" type="datetime-local">
+    </div>
+    <div class="field">
+      <label for="inpNote">备注（选填）</label>
+      <textarea class="input" id="inpNote" maxlength="200" rows="2" placeholder="如：第三节数学课，和同桌讲话提醒两次不改"></textarea>
+      <div class="d-count"><span id="noteN">0</span>/200</div>
+    </div>
+    <button class="btn btn-primary" id="btnSubmit">＋ 记录一条违纪</button>
+    <button class="btn btn-ghost" id="btnNext" style="margin-top:10px;" hidden>换下一位同学（保留类型）</button>
+  </section>
+
+  <!-- ========== 记录列表 ========== -->
+  <section class="card" id="tabList" hidden>
+    <div class="card-title">未归档记录
+      <button class="btn btn-sm btn-ghost" id="btnReloadList" style="margin-left:auto;">刷新</button>
+    </div>
+    <div class="field">
+      <label for="filterStudent">只看某位同学</label>
+      <select class="input" id="filterStudent"><option value="">全部同学</option></select>
+    </div>
+    <div id="recList"></div>
+  </section>
+
+  <!-- ========== 统计 ========== -->
+  <section class="card" id="tabStat" hidden>
+    <div class="card-title">按学生统计（未归档）</div>
+    <div class="field">
+      <div class="d-seg" id="statRange">
+        <button type="button" class="seg-btn on" data-days="0">全部</button>
+        <button type="button" class="seg-btn" data-days="7">近7天</button>
+        <button type="button" class="seg-btn" data-days="30">近30天</button>
+      </div>
+    </div>
+    <div id="statList"></div>
+    <div class="card-title" style="margin-top:18px;">全班各类型合计</div>
+    <div id="typeSummary"></div>
+  </section>
+
+  <!-- ========== 归档库 ========== -->
+  <section class="card" id="tabArch" hidden>
+    <div class="card-title">归档库（已改过）</div>
+    <div class="field">
+      <label for="archStudent">学生姓名（选填）</label>
+      <input class="input" id="archStudent" list="rosterList" maxlength="20" placeholder="留空查全班" autocomplete="off">
+    </div>
+    <div class="field" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div>
+        <label for="archFrom">发生日期从</label>
+        <input class="input" id="archFrom" type="date">
+      </div>
+      <div>
+        <label for="archTo">到</label>
+        <input class="input" id="archTo" type="date">
+      </div>
+    </div>
+    <button class="btn btn-ghost" id="btnArchQuery">查询归档记录</button>
+    <div id="archList" style="margin-top:12px;"></div>
+  </section>
+
+  <p class="text-muted" style="text-align:center;margin-top:8px;">
+    <a href="discipline-board.html" id="boardLink" style="color:var(--primary-d);font-weight:600;">📺 打开桌面展示板</a>
+  </p>
+</div>
+
+<div id="toast"></div>
+
+<!-- 归档确认弹窗 -->
+<div class="modal-mask" id="archMask">
+  <div class="modal">
+    <h3 id="archTitle">确认归档</h3>
+    <p id="archMsg" class="text-muted" style="margin-bottom:4px;"></p>
+    <p class="field-hint">归档表示该同学已经改过。归档后不再出现在桌面展示板，但可在「归档库」里随时查到。</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="archCancel">取消</button>
+      <button class="btn btn-primary" id="archOk">确认归档</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/discipline.js"></script>
+</body>
+</html>

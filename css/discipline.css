@@ -1,0 +1,154 @@
+/* ============================================================
+   违纪记录插件样式 —— 纪律委员端 discipline.html + 桌面展示板 discipline-board.html
+   复用 common.css 的变量与基础组件（card / btn / banner / input / modal / toast）
+   ============================================================ */
+
+/* ========== 班级 / 记录人控制条 ========== */
+.d-ctrl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.d-ctrl .field { margin-bottom: 0; }
+
+/* ========== 页签 ========== */
+.d-tabs {
+  display: flex; gap: 6px; margin-bottom: 14px;
+  position: sticky; top: 0; z-index: 50;
+  background: linear-gradient(172deg, #f2f7ff 0%, #f6f3ff 60%, #eefcf8 100%);
+  padding: 10px 2px; border-radius: 14px;
+}
+.d-tab {
+  flex: 1; border-radius: 11px; padding: 9px 4px;
+  font-size: 14.5px; font-weight: 700; color: var(--ink-2);
+  background: #fff; border: 1.5px solid var(--line);
+  transition: all .15s;
+}
+.d-tab.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.d-tab .d-n {
+  display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 3px;
+  border-radius: 999px; background: var(--danger); color: #fff;
+  font-size: 11.5px; line-height: 17px; text-align: center;
+}
+.d-tab.on .d-n { background: rgba(255, 255, 255, .28); }
+
+/* ========== 违纪类型选择（录入） ========== */
+.d-type-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.d-type {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1.5px solid var(--line); background: #fff;
+  border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 600;
+  color: var(--ink); transition: all .12s;
+}
+.d-type .d-emoji { font-size: 16px; line-height: 1; }
+.d-type.on {
+  background: var(--danger-soft); border-color: var(--danger); color: #c2404e;
+}
+.d-type:active { transform: scale(.96); }
+
+/* ========== 记录行 ========== */
+.d-rec {
+  display: flex; align-items: flex-start; gap: 10px;
+  border: 1.5px solid var(--line); border-radius: 14px;
+  padding: 12px 14px; margin-bottom: 10px; background: #fff;
+}
+.d-rec-main { flex: 1; min-width: 0; }
+.d-rec-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.d-rec-name { font-weight: 700; font-size: 15.5px; }
+.d-rec-time { font-size: 12.5px; color: var(--ink-2); }
+.d-rec-note { font-size: 13.5px; color: var(--ink-2); margin-top: 4px; word-break: break-all; }
+.d-rec-by { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+.d-rec-ops { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+
+.d-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  border-radius: 999px; padding: 2px 10px;
+  font-size: 12.5px; font-weight: 600;
+  background: var(--danger-soft); color: #c2404e;
+}
+
+/* ========== 统计卡片 ========== */
+.d-stat {
+  border: 1.5px solid var(--line); border-radius: 16px;
+  padding: 14px 16px; margin-bottom: 12px; background: #fff;
+}
+.d-stat-head { display: flex; align-items: center; gap: 10px; }
+.d-stat-name { font-weight: 800; font-size: 17px; }
+.d-stat-total {
+  margin-left: auto; flex: 0 0 auto;
+  background: var(--danger); color: #fff;
+  border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700;
+}
+.d-stat-sub { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.d-stat-types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.d-stat-ops { display: flex; gap: 8px; margin-top: 10px; }
+.d-stat-ops .btn-sm { flex: 1; }
+
+/* 全班类型汇总条 */
+.d-bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13.5px; }
+.d-bar-label { flex: 0 0 9.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-bar-track { flex: 1; height: 12px; background: #eef2fb; border-radius: 999px; overflow: hidden; }
+.d-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ff8fa3, #ff6b81); min-width: 8px; }
+.d-bar-n { flex: 0 0 2.2em; text-align: right; font-weight: 700; }
+
+/* ========== 表单小件 ========== */
+.d-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.d-seg .seg-btn {
+  border: 1.5px solid var(--line); background: #fff; border-radius: 10px;
+  padding: 7px 14px; font-size: 13.5px; font-weight: 600; color: var(--ink-2);
+}
+.d-seg .seg-btn.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-d); }
+.d-count { font-size: 12px; color: var(--ink-2); text-align: right; margin-top: 4px; }
+
+/* ============================================================
+   桌面展示板 discipline-board.html
+   ============================================================ */
+.bd-body {
+  min-height: 100vh; background: linear-gradient(168deg, #16233f 0%, #1d2f56 52%, #14314b 100%);
+  color: #eaf1ff; padding: 22px 26px 30px;
+}
+.bd-head { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; margin-bottom: 6px; }
+.bd-title { font-size: 26px; font-weight: 800; letter-spacing: 1px; }
+.bd-class { font-size: 18px; color: #ffd76e; font-weight: 700; }
+.bd-clock { margin-left: auto; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; color: #cfe0ff; }
+.bd-sub { font-size: 13.5px; color: #93a7cf; margin-bottom: 18px; }
+.bd-sub b { color: #ff9fb0; }
+.bd-grid {
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.bd-card {
+  background: rgba(255, 255, 255, .07);
+  border: 1.5px solid rgba(255, 255, 255, .13);
+  border-radius: 18px; padding: 16px 18px;
+  transition: transform .15s;
+}
+.bd-card:hover { transform: translateY(-2px); }
+.bd-card-head { display: flex; align-items: center; gap: 10px; }
+.bd-name { font-size: 20px; font-weight: 800; letter-spacing: 1px; }
+.bd-total {
+  margin-left: auto; flex: 0 0 auto;
+  background: linear-gradient(135deg, #ff6b81, #ff8f5e);
+  border-radius: 999px; padding: 4px 14px;
+  font-size: 14px; font-weight: 800; color: #fff;
+}
+.bd-last { font-size: 12px; color: #93a7cf; margin-top: 3px; }
+.bd-types { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
+.bd-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 999px; padding: 4px 12px;
+  background: rgba(255, 130, 150, .16); color: #ffc3cd;
+  font-size: 13.5px; font-weight: 600; border: 1px solid rgba(255, 130, 150, .3);
+}
+.bd-chip b { font-variant-numeric: tabular-nums; }
+.bd-empty {
+  border: 1.5px dashed rgba(255, 255, 255, .22); border-radius: 20px;
+  padding: 60px 20px; text-align: center; color: #9db3dd; font-size: 17px;
+}
+.bd-error {
+  background: rgba(255, 107, 129, .16); border: 1px solid rgba(255, 107, 129, .4);
+  color: #ffc3cd; border-radius: 12px; padding: 10px 16px; margin-bottom: 14px; font-size: 14px;
+}
+.bd-foot { margin-top: 20px; text-align: center; font-size: 12px; color: #6f83ab; }
+
+@media (max-width: 720px) {
+  .bd-body { padding: 16px 14px 24px; }
+  .bd-grid { grid-template-columns: 1fr; }
+  .bd-clock { margin-left: 0; }
+}
