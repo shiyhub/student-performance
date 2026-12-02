@@ -995,13 +995,26 @@
       el.resStats.textContent = parts.join(' · ');
     }
     if (el.resReward) {
-      if (ok && Number(d.reward) > 0) {
+      var got = Number(d.reward) || 0;
+      if (ok && got > 0) {
+        var sc = Number(d.score) || got;
+        var paid = Number(d.paid) || 0;
+        var base = Number(d.base_reward) || 0;
+        var bns = Number(d.bonus) || 0;
         var tn = d.tier_name || tierName(d.tier);
+        var sub = '';
+        if (paid > 0) {                       // 刷新纪录：只补差额，写清楚账目
+          sub = '<span class="pi-res-sub">本档最好 ' + sc + ' 星（基础 ' + base + ' + 速度 ' + bns +
+                '），此前已领 ' + paid + '，本次补 ' + got + '</span>';
+        } else if (bns > 0) {
+          sub = '<span class="pi-res-sub">基础 ' + base + ' + 速度加成 ' + bns + ' = ' + sc + ' 星</span>';
+        }
         el.resReward.hidden = false;
-        el.resReward.innerHTML = '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg> 获得 ' +
-          d.reward + ' 星光值' +
-          (tn ? '<em>' + D.esc(tn) + ' +' + (Number(d.bonus) || 0) + '</em>' : '') +
-          (d.rank ? '<em>全班第 ' + d.rank + ' 名</em>' : '');
+        el.resReward.innerHTML = '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg> 本次入账 +' +
+          got + ' 星光值' +
+          (tn ? '<em>' + D.esc(tn) + '</em>' : '') +
+          (d.rank ? '<em>全班第 ' + d.rank + ' 名</em>' : '') +
+          sub;
       } else {
         el.resReward.hidden = true;
       }
@@ -1009,7 +1022,8 @@
     if (el.resNote) {
       if (ok && Number(d.reward) === 0 && d.reward_claimed) {
         el.resNote.removeAttribute('data-cd');
-        el.resNote.textContent = '这一档已经按你的最好成绩发过星光值了，这次只记成绩和排名';
+        el.resNote.textContent = '本档最好成绩 ' + (Number(d.score_best) || Number(d.score) || 0) +
+          ' 星已经领过（此前共 ' + (Number(d.paid) || 0) + '），这次只记成绩和排名；跑得更快还能补差额';
       } else if (ok && Number(d.reward) < 0) {
         el.resNote.removeAttribute('data-cd');
         el.resNote.textContent = '这一档的星光值已按最好成绩重新核对，多发的 ' + Math.abs(d.reward) + ' 点已收回';

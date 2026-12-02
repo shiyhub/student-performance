@@ -2931,11 +2931,15 @@ body.pi-lock { overflow: hidden; }
 .pi-res-reward {
   margin-top: 10px; padding: 7px 12px; border-radius: 12px;
   background: #fff6e0; color: #b4741f; font-size: 13.5px; font-weight: 800;
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-block; max-width: 100%; box-sizing: border-box;
 }
 .pi-res-reward[hidden] { display: none !important; }
-.pi-res-reward .ico { width: 16px; height: 16px; }
+.pi-res-reward .ico { width: 16px; height: 16px; vertical-align: -3px; margin-right: 2px; }
 .pi-res-reward em { font-style: normal; margin-left: 4px; padding-left: 6px; border-left: 1px solid #eed9a8; font-size: 12px; }
+.pi-res-sub {
+  display: block; margin-top: 3px;
+  font-size: 11.5px; font-weight: 600; color: #a8802c; line-height: 1.5;
+}
 .pi-res-note { margin: 10px 0 0; font-size: 11.5px; color: #9a92b8; line-height: 1.6; }
 .pi-res-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .pi-res-btns .btn { width: 100%; }
