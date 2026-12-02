@@ -2682,6 +2682,27 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .ch-tier-rule span b { color: #c2781a; font-weight: 800; }
 .ch-tier-rule em { flex: 1 1 100%; font-style: normal; font-size: 10.5px; color: #b3a184; }
 @media (min-width: 620px) { .ch-tier-rule em { flex: 0 1 auto; } }
+
+/* v222：答题模式切换（普通 / 竞速）—— 只改输入方式，成绩口径完全一致 */
+.ch-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
+.ch-mode-btn {
+  --mc: #5b6ee0;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 9px 11px; border-radius: 13px; border: 1.5px solid #e6e2f2;
+  background: #fff; font: inherit; text-align: left; cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s, transform .1s;
+}
+.ch-mode-btn[data-mode="speed"] { --mc: #e2602a; }
+.ch-mode-btn b { font-size: 13.5px; font-weight: 800; color: #4a4160; }
+.ch-mode-btn em { font-style: normal; font-size: 10.5px; color: #8f8aa6; }
+.ch-mode-btn.on {
+  border-color: color-mix(in srgb, var(--mc) 45%, #fff);
+  background: color-mix(in srgb, var(--mc) 7%, #fff);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--mc) 16%, transparent);
+}
+.ch-mode-btn.on b { color: var(--mc); }
+.ch-mode-btn.on em { color: color-mix(in srgb, var(--mc) 60%, #6b6580); }
+.ch-mode-btn:active { transform: translateY(1px); }
 .ch-lv {
   --lc: #2fae87;
   display: flex; align-items: center; gap: 11px; padding: 11px 12px;
@@ -2789,6 +2810,13 @@ body.pi-lock { overflow: hidden; }
   background: linear-gradient(90deg, #8f7ce0, #4f9dff); transition: width .22s ease;
 }
 .pi-count { margin: 6px 2px 0; text-align: center; font-size: 11.5px; color: #8a8fa3; }
+/* 竞速角标：只在竞速模式出现，普通模式不带任何视觉变化 */
+.pi-mode-tag {
+  display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; color: #fff; letter-spacing: .5px;
+  background: linear-gradient(135deg, #f2844b, #e2602a); vertical-align: 1px;
+}
+.pi-mode-tag[hidden] { display: none; }
 
 .pi-qbox {
   margin: 10px 0 12px; padding: 22px 14px; text-align: center;
@@ -2835,6 +2863,10 @@ body.pi-lock { overflow: hidden; }
 }
 .pi-key-ok:active { background: linear-gradient(135deg, #3bad7c, #29956a); box-shadow: 0 1px 0 #239167; }
 .pi-key-del .ico { width: 22px; height: 22px; }
+
+/* v222：按键不等双击判定；竞速模式收起「确认」，键盘少一整行 */
+.pi-key { touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
+.pi-keys.speed .pi-key-ok { display: none; }
 
 /* 准备倒数 / 结果 */
 .pi-ready {

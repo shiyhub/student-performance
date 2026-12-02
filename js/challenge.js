@@ -37,6 +37,7 @@
   var st = {
     open: false,
     game: 'pi',
+    mode: 'normal',      // 答题模式：normal 普通 / speed 竞速（只影响输入，不影响成绩口径）
     levels: [],
     games: [],
     home: null,
@@ -108,6 +109,35 @@
     try { if (D.sfx && D.sfx[name]) D.sfx[name](arg); } catch (e) {}
   }
 
+  /* ---------------- 答题模式（普通 / 竞速） ----------------
+   * 只改「怎么输入」，不改判题规则与成绩口径：两种模式都走同一套
+   * submit_challenge，排名、星光值、速度评级、冷却完全一致。
+   * 选择记在本机；一局开始时快照到 p.mode，跑起来就不再受切换影响。
+   */
+  var MODE_KEY = 'sp_ch_mode_v1';
+
+  function readMode() {
+    try { return localStorage.getItem(MODE_KEY) === 'speed' ? 'speed' : 'normal'; }
+    catch (e) { return 'normal'; }
+  }
+
+  function saveMode(m) {
+    try { localStorage.setItem(MODE_KEY, m === 'speed' ? 'speed' : 'normal'); } catch (e) {}
+  }
+
+  function hintDefault(mode) {
+    return mode === 'speed' ? '输完自动进入下一题' : '输入答案，点「确认」提交';
+  }
+
+  function renderMode() {
+    if (!el.mode) return;
+    Array.prototype.forEach.call(el.mode.querySelectorAll('[data-mode]'), function (b) {
+      var on = b.getAttribute('data-mode') === st.mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
   /* ---------------- 打开 / 关闭页面 ---------------- */
   function init(deps) {
     for (var k in deps) if (Object.prototype.hasOwnProperty.call(deps, k)) D[k] = deps[k];
@@ -133,6 +163,8 @@
     el.val = $('piVal');
     el.hint = $('piHint');
     el.keys = $('piKeys');
+    el.modeTag = $('piModeTag');
+    el.mode = $('chMode');
     el.quit = $('piQuit');
     el.ready = $('piReady');
     el.readyNum = $('piReadyNum');
@@ -153,6 +185,23 @@
     el.swClose = $('chSwitchClose');
     el.swCancel = $('chSwitchCancel');
     el.swWall = $('chSwitchWall');
+
+    st.mode = readMode();
+    renderMode();
+
+    if (el.mode) {
+      el.mode.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-mode]') : null;
+        if (!b) return;
+        var m = b.getAttribute('data-mode') === 'speed' ? 'speed' : 'normal';
+        if (m === st.mode) return;
+        st.mode = m;                 // 下一局生效；本局开始时就已快照，不会被改掉
+        saveMode(m);
+        sound('tap');
+        renderMode();
+        D.toast(m === 'speed' ? '竞速模式：输完自动进入下一题' : '普通模式：输完点「确认」再判');
+      });
+    }
 
     if (el.tabs) {
       el.tabs.addEventListener('click', function (e) {
@@ -567,6 +616,7 @@
 
     st.play = {
       level: lv,
+      mode: st.mode,        // 本局模式快照：中途切换不影响正在跑的这一局
       order: shuffle(nums),
       idx: 0,
       typed: '',
@@ -580,6 +630,7 @@
       missed: false,        // 当前题是否已经记过一次错
       badTimer: 0,
       hintTimer: 0,
+      judgeTimer: 0,        // 竞速模式：输入停顿后的兜底判题
       timer: 0,
       levelKey: lv.level_key
     };
@@ -588,6 +639,9 @@
     if (el.game) el.game.hidden = false;
     document.body.classList.add('pi-lock');
     if (el.levelName) el.levelName.textContent = lv.name;
+    // 竞速模式：收起「确认」键、亮出竞速角标
+    if (el.keys) el.keys.classList.toggle('speed', st.play.mode === 'speed');
+    if (el.modeTag) el.modeTag.hidden = st.play.mode !== 'speed';
     if (el.timer) { el.timer.textContent = fmtClock(lv.seconds); el.timer.classList.remove('urgent'); }
     renderQuestion();
     countdown(3);
@@ -636,13 +690,14 @@
     if (!p) return;
     var n = p.order[p.idx];
     if (!n) return;
+    clearJudge(p);
     if (el.q) el.q.textContent = (n === 1 ? 'π' : n + 'π') + ' = ?';
     if (el.progress) el.progress.textContent = '第 ' + (p.idx + 1) + ' / ' + p.order.length + ' 题';
     if (el.progFill) el.progFill.style.width = (p.idx / p.order.length * 100).toFixed(1) + '%';
     p.typed = '';
     p.missed = false;
     if (el.input) el.input.classList.remove('bad', 'good');
-    if (el.hint) { el.hint.classList.remove('on'); el.hint.textContent = '输入答案，点「确认」提交'; }
+    if (el.hint) { el.hint.classList.remove('on'); el.hint.textContent = hintDefault(p.mode); }
     renderInput();
   }
 
@@ -660,8 +715,11 @@
     sound('tap');
 
     if (k === 'del') {
+      clearJudge(p);
       p.typed = p.typed.slice(0, -1);
       renderInput();
+      // 删回到「还能补全」的状态时重新挂兜底计时，免得停在半路没有任何反馈
+      if (p.mode === 'speed') speedCheck();
       return;
     }
     if (k === '.') {
@@ -675,15 +733,63 @@
       return;
     }
     renderInput();
+    if (p.mode === 'speed') speedCheck();   // 竞速：同一帧内判完，不等确认
+  }
+
+  /* ---------------- 竞速：输入即判，零等待 ----------------
+   * 判题口径与普通模式完全一致（|输入 − n×3.14| < 0.005），只是判得更早：
+   *   1) 已经等于正确答案        → 立刻算对、翻下一题
+   *   2) 已经不可能再补成正确答案 → 立刻算错（输入保留，删了可以重答）
+   *   3) 还能继续补（9.4 → 9.42）→ 等下一个数字
+   * 只有「停在半路不动」才用 1.2 秒兜底判一次，正常连打完全不受影响。
+   */
+  function clearJudge(p) {
+    if (!p) return;
+    if (p.judgeTimer) { clearTimeout(p.judgeTimer); p.judgeTimer = 0; }
+  }
+
+  function armJudge(p) {
+    clearJudge(p);
+    if (!p || p.mode !== 'speed' || !p.running) return;
+    p.judgeTimer = setTimeout(function () {
+      p.judgeTimer = 0;
+      if (st.play !== p || !p.running || p.submitted || !p.typed) return;
+      judgeConfirm();
+    }, 1200);
+  }
+
+  // 继续输入还有没有可能变成正确答案（答案最多两位小数）
+  function canExtend(typed, expect) {
+    var forms = [expect.toFixed(2), String(expect)];
+    for (var i = 0; i < forms.length; i++) {
+      if (forms[i].indexOf(typed) === 0) return true;
+    }
+    return false;
+  }
+
+  function speedCheck() {
+    var p = st.play;
+    if (!p || p.mode !== 'speed' || !p.running || p.submitted) return;
+    var n = p.order[p.idx];
+    if (!n || !p.typed) return;
+    var expect = Math.round(n * PI * 100) / 100;
+    var v = parseFloat(p.typed);
+    if (!isNaN(v) && Math.abs(v - expect) < 0.005) { clearJudge(p); hit(); return; }
+    if (canExtend(p.typed, expect)) { armJudge(p); return; }
+    // 只按了一两个数字就判错太凶（多半是手滑），让它走兜底计时
+    if (p.typed.length < 3) { armJudge(p); return; }
+    clearJudge(p);
+    miss();
   }
 
   /* 点「确认」才判题：对就翻下一题，错只提示、不清空输入 */
   function judgeConfirm() {
     var p = st.play;
     if (!p || !p.running || p.submitted) return;
+    clearJudge(p);
     if (!p.typed) {
       sound('oops');
-      flashHint('先按数字输入答案，再点「确认」');
+      flashHint(p.mode === 'speed' ? '先按数字输入答案' : '先按数字输入答案，再点「确认」');
       return;
     }
     var n = p.order[p.idx];
@@ -701,16 +807,18 @@
     el.hint.textContent = text;
     el.hint.classList.add('on');
     if (p) clearTimeout(p.hintTimer);
+    var keep = hintDefault(p ? p.mode : st.mode);
     var t = setTimeout(function () {
       if (!el.hint) return;
       el.hint.classList.remove('on');
-      el.hint.textContent = '输入答案，点「确认」提交';
+      el.hint.textContent = keep;
     }, 1800);
     if (p) p.hintTimer = t;
   }
 
   function hit() {
     var p = st.play;
+    clearJudge(p);
     p.correct++;
     p.idx++;
     sound('star', Math.min(5, 1 + (p.correct % 5)));
@@ -749,10 +857,13 @@
     if (!p || p.submitted || p.submitting) return;
     p.running = false;
     p.submitting = true;
+    clearJudge(p);
     clearInterval(p.timer);
     p.timer = 0;
     clearTimeout(st.readyTimer);
     if (el.ready) el.ready.hidden = true;
+    // 收掉上一题的红色错误提示，别让它在结算面板下面留着
+    if (el.hint) { el.hint.classList.remove('on'); el.hint.textContent = hintDefault(p.mode); }
 
     var used = Math.max(0, Math.round(usedMs));
     if (done) sound('success'); else sound('oops');
@@ -979,6 +1090,7 @@
     clearTimeout(st.readyTimer);
     st.readyTimer = 0;
     if (st.play && st.play.timer) clearInterval(st.play.timer);
+    if (st.play) clearJudge(st.play);
     st.play = null;
     st.pending = null;
     st.dirty = false;
@@ -1016,7 +1128,7 @@
     st.readyTimer = 0;
     var p = st.play;
     if (p && p.timer) { clearInterval(p.timer); p.timer = 0; }
-    if (p) p.running = false;
+    if (p) { clearJudge(p); p.running = false; }
     if (el.result) el.result.hidden = true;
     if (el.game) el.game.hidden = true;
     if (el.ready) el.ready.hidden = true;

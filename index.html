@@ -391,6 +391,15 @@ addEventListener('DOMContentLoaded', function () {
       <div class="card-title red-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-target"/></svg> 选择难度</div>
       <div class="ch-cd" id="chCooldown" hidden></div>
     </div>
+    <!-- v222：答题模式（普通 / 竞速）。只影响输入方式，成绩口径完全一致 -->
+    <div class="ch-mode" id="chMode" role="tablist" aria-label="答题模式">
+      <button type="button" class="ch-mode-btn" data-mode="normal" role="tab" aria-selected="true">
+        <b>普通模式</b><em>输完点「确认」再判</em>
+      </button>
+      <button type="button" class="ch-mode-btn" data-mode="speed" role="tab" aria-selected="false">
+        <b>竞速模式</b><em>输完自动下一题</em>
+      </button>
+    </div>
     <div class="ch-tier-rule">
       <span class="ch-tier-t">速度评级</span>
       <span>≤50% 强者 <b>+1</b></span>
@@ -432,7 +441,7 @@ addEventListener('DOMContentLoaded', function () {
       <div class="pi-timer" id="piTimer">02:00</div>
     </div>
     <div class="pi-prog"><div class="pi-prog-fill" id="piProgFill"></div></div>
-    <div class="pi-count"><span id="piProgress">第 1 / 10 题</span></div>
+    <div class="pi-count"><span id="piProgress">第 1 / 10 题</span><span class="pi-mode-tag" id="piModeTag" hidden>竞速</span></div>
 
     <div class="pi-qbox">
       <div class="pi-q" id="piQ">3π = ?</div>
