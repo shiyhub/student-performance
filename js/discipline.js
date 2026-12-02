@@ -2,8 +2,11 @@
  * 违纪记录插件 · 纪律委员端
  * 权限口径与全站一致：anon 不碰表，只走视图/白名单 RPC
  *   - 班级/花名册：student_directory（anon 只读视图）
+ *   - 座位表：seat_grid（anon 可读，与教师端座位编排同源，7 行 × 6 列）
  *   - 类型字典：discipline_types()
  *   - 录入/归档/恢复/删除/查询：discipline_add / archive / archive_student / restore / remove / query
+ * 录入流程：座位表多选姓名 → 每人各选违纪类型（可批量套用）→ 时间选填（留空=现在）
+ *           → 一键提交，每人一条 discipline_add 记录（数据结构与单录完全一致）
  * 依赖：js/vendor/supabase.js、js/config.js、css/common.css
  */
 'use strict';
@@ -17,14 +20,17 @@ const ready = !!supabase &&
 /* ===== 常量与状态 ===== */
 const LS_CLS = 'sp_disc_class_v1';
 const LS_ME  = 'sp_disc_me_v1';
+const SEAT_ROWS = 7, SEAT_COLS = 6;   // 与教师端座位编排一致
 const S = {
   cls: '',
   me: '',
-  types: [],        // [{key,name,icon,enabled,sort_order}]
-  roster: [],       // 本班学生姓名
-  records: [],      // 当前未归档记录（class 全量，筛选在本地做）
-  statDays: 0,      // 统计范围
-  archPending: null // 待确认的归档动作 {title,msg,run}
+  types: [],          // [{key,name,icon,enabled,sort_order}]
+  roster: [],         // 本班全部学生姓名（student_directory）
+  placed: {},         // 座位 "r_c" -> name
+  sel: [],            // 已点名的学生（有序去重）
+  records: [],        // 当前未归档记录（class 全量，筛选在本地做）
+  statDays: 0,        // 统计范围
+  archPending: null   // 待确认的归档动作 {msg,run}
 };
 
 /* ===== 工具 ===== */
@@ -40,7 +46,7 @@ function toast(msg, ok) {
   t.style.background = ok === false ? 'rgba(169,59,54,.95)' : '';
   t.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  toast._t = setTimeout(() => t.classList.remove('show'), 2400);
 }
 function fmtTime(ts) {
   const d = new Date(ts);
@@ -89,47 +95,193 @@ async function init() {
   try {
     S.types = await rpc('discipline_types', {}) || [];
   } catch (e) { S.types = []; }
-  renderTypeChips();
 
   bind();
   await loadRoster();
-  resetTime();
+  await loadSeats();
+  renderSeatBoard();
+  renderEditors();
   await reloadAll();
 }
-function currentClass() { return $('inpClass').value.trim(); }
 
-/* ===== 类型选择 ===== */
-function renderTypeChips() {
-  const box = $('typeChips');
-  const list = S.types.filter(t => t.enabled);
-  box.innerHTML = list.map(t =>
-    `<button type="button" class="d-type" data-key="${esc(t.key)}">
-       <span class="d-emoji">${esc(t.icon) || '📌'}</span>${esc(t.name)}</button>`).join('');
-  box.querySelectorAll('.d-type').forEach(b => b.addEventListener('click', () => {
-    box.querySelectorAll('.d-type').forEach(x => x.classList.remove('on'));
-    b.classList.add('on');
-  }));
-}
-function currentType() {
-  const on = document.querySelector('#typeChips .d-type.on');
-  return on ? on.dataset.key : '';
+function currentClass() { return $('inpClass').value.trim(); }
+function enabledTypes() { return S.types.filter(t => t.enabled); }
+function typeName(key) {
+  const t = S.types.find(x => x.key === key);
+  return t ? t.name : key;
 }
 
 /* ===== 花名册 ===== */
 async function loadRoster() {
   const cls = currentClass();
-  const dl = $('rosterList');
-  dl.innerHTML = '';
   S.roster = [];
   if (!cls) return;
   try {
     const { data, error } = await supabase
       .from('student_directory').select('student_name').eq('class', cls).limit(500);
+    if (!error && data) S.roster = data.map(r => r.student_name).filter(Boolean);
+  } catch (e) {}
+}
+
+/* ===== 座位表（与教师端 7 行 × 6 列同源 seat_grid） ===== */
+async function loadSeats() {
+  S.placed = {};
+  const cls = currentClass();
+  if (!cls) return;
+  try {
+    const { data, error } = await supabase
+      .from('seat_grid').select('seat_row,seat_col,student_name').eq('class', cls);
     if (!error && data) {
-      S.roster = data.map(r => r.student_name).filter(Boolean);
-      dl.innerHTML = S.roster.map(n => `<option value="${esc(n)}"></option>`).join('');
+      data.forEach(s => { S.placed[s.seat_row + '_' + s.seat_col] = s.student_name; });
     }
   } catch (e) {}
+}
+function renderSeatBoard() {
+  const board = $('seatBoard');
+  let html = '';
+  for (let r = 0; r < SEAT_ROWS; r++) {
+    for (let c = 0; c < SEAT_COLS; c++) {
+      const name = S.placed[r + '_' + c];
+      if (!name) { html += '<div class="d-seat" style="border-style:dashed;opacity:.45;"></div>'; continue; }
+      const on = S.sel.includes(name);
+      html += `<div class="d-seat${on ? ' on' : ''}" data-name="${esc(name)}" title="第${r + 1}排第${c + 1}列"><span>${esc(name)}</span></div>`;
+    }
+  }
+  board.innerHTML = html;
+  // 未入座学生池
+  const placedSet = new Set(Object.values(S.placed));
+  const pool = S.roster.filter(n => !placedSet.has(n));
+  $('seatPool').innerHTML = pool.map(n => {
+    const on = S.sel.includes(n);
+    return `<div class="d-seat${on ? ' on' : ''}" data-name="${esc(n)}" style="min-height:38px;padding:5px 12px;"><span>${esc(n)}</span></div>`;
+  }).join('');
+  // 点名事件（board + pool 一起绑）
+  document.querySelectorAll('#seatBoard .d-seat[data-name], #seatPool .d-seat[data-name]')
+    .forEach(el => el.addEventListener('click', () => toggleSel(el.dataset.name)));
+  refreshSelCount();
+}
+function toggleSel(name) {
+  const i = S.sel.indexOf(name);
+  if (i >= 0) S.sel.splice(i, 1); else S.sel.push(name);
+  renderSeatBoard();
+  renderEditors(true);
+}
+function refreshSelCount() {
+  $('selCount').textContent = `已选 ${S.sel.length} 人`;
+  $('btnSubmit').textContent = `✓ 提交违纪记录（${S.sel.length} 条）`;
+}
+
+/* ===== 逐人编辑行 ===== */
+function typeOptions(selected) {
+  const list = enabledTypes();
+  const opts = ['<option value="">选择类型…</option>']
+    .concat(list.map(t => `<option value="${esc(t.key)}"${t.key === selected ? ' selected' : ''}>${esc(t.icon)} ${esc(t.name)}</option>`));
+  return opts.join('');
+}
+function renderEditors(keep) {
+  const box = $('stuEditors');
+  if (!S.sel.length) {
+    box.innerHTML = '<div class="empty">先在上面的座位表点选违纪的同学</div>';
+    refreshSelCount();
+    return;
+  }
+  // 保留已填内容（按姓名记忆）
+  S._draft = S._draft || {};
+  if (keep) {
+    box.querySelectorAll('.d-ed').forEach(row => {
+      const name = row.dataset.name;
+      S._draft[name] = {
+        type: row.querySelector('.d-ed-type').value,
+        note: row.querySelector('.d-ed-note').value,
+        time: row.querySelector('.d-ed-time').value
+      };
+    });
+  }
+  box.innerHTML = S.sel.map(name => {
+    const d = S._draft[name] || {};
+    return `<div class="d-ed" data-name="${esc(name)}">
+      <div class="d-ed-head">
+        <span class="d-ed-name">${esc(name)}</span>
+        <button class="btn btn-sm btn-danger-ghost d-ed-rm" data-rm="${esc(name)}">✕ 移除</button>
+      </div>
+      <div class="d-ed-grid">
+        <select class="input d-ed-type" data-ed="type">${typeOptions(d.type)}</select>
+        <input class="input d-ed-time" data-ed="time" type="datetime-local" value="${esc(d.time || '')}" title="发生时间（选填，留空=现在）">
+        <input class="input d-ed-note" data-ed="note" maxlength="200" placeholder="备注（选填）" value="${esc(d.note || '')}">
+      </div>
+    </div>`;
+  }).join('');
+  // 移除按钮
+  box.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
+    toggleSel(b.dataset.rm);
+  }));
+  refreshSelCount();
+}
+function collectDrafts() {
+  const rows = [];
+  document.querySelectorAll('#stuEditors .d-ed').forEach(row => {
+    rows.push({
+      name: row.dataset.name,
+      type: row.querySelector('.d-ed-type').value,
+      time: row.querySelector('.d-ed-time').value,
+      note: row.querySelector('.d-ed-note').value.trim()
+    });
+  });
+  return rows;
+}
+/* 把改好的草稿回填到编辑行（不重排 DOM，只改值） */
+function paintDrafts(rows) {
+  const map = {};
+  rows.forEach(r => { map[r.name] = r; });
+  document.querySelectorAll('#stuEditors .d-ed').forEach(row => {
+    const r = map[row.dataset.name];
+    if (!r) return;
+    row.querySelector('.d-ed-type').value = r.type;
+    if (r.time) row.querySelector('.d-ed-time').value = r.time;
+    if (r.note) row.querySelector('.d-ed-note').value = r.note;
+  });
+}
+
+/* ===== 批量提交 ===== */
+async function submitBatch() {
+  const me = S.me;
+  if (!me) { toast('请先填写记录人姓名', false); $('inpMe').focus(); return; }
+  const rows = collectDrafts();
+  if (!rows.length) { toast('请先在座位表点选同学', false); return; }
+  const bad = rows.find(r => !r.type);
+  if (bad) { toast(`${bad.name} 还没选违纪类型`, false); return; }
+
+  const btn = $('btnSubmit');
+  btn.disabled = true;
+  let ok = 0, fail = 0, failMsg = '';
+  for (const r of rows) {
+    try {
+      const args = {
+        p_class: S.cls,
+        p_student_name: r.name,
+        p_type_key: r.type,
+        p_note: r.note,
+        p_recorded_by: me
+      };
+      // 时间选填：留空时不传该参数，走服务端默认 now()
+      if (r.time) args.p_occurred_at = new Date(r.time).toISOString();
+      await rpc('discipline_add', args);
+      ok++;
+    } catch (e) {
+      fail++;
+      failMsg = r.name + '：' + e.message;
+    }
+  }
+  btn.disabled = false;
+  if (fail) toast(`成功 ${ok} 条，失败 ${fail} 条（${failMsg.slice(0, 40)}）`, false);
+  else toast(`已记录 ${ok} 条违纪`);
+  if (ok) {
+    S.sel = [];
+    S._draft = {};
+    renderSeatBoard();
+    renderEditors();
+    await reloadAll();
+  }
 }
 
 /* ===== 全量刷新 ===== */
@@ -337,41 +489,6 @@ async function loadArchive() {
   }
 }
 
-/* ===== 录入提交 ===== */
-async function submitAdd() {
-  const name = $('inpStudent').value.trim();
-  const type = currentType();
-  const time = $('inpTime').value;
-  const note = $('inpNote').value.trim();
-  const me = S.me;
-  if (!me) { toast('请先填写记录人姓名', false); $('inpMe').focus(); return; }
-  if (!name) { toast('请选择或输入学生姓名', false); $('inpStudent').focus(); return; }
-  if (!type) { toast('请选择违纪类型', false); return; }
-  const btn = $('btnSubmit');
-  btn.disabled = true;
-  try {
-    await rpc('discipline_add', {
-      p_class: S.cls,
-      p_student_name: name,
-      p_type_key: type,
-      p_occurred_at: time ? new Date(time).toISOString() : null,
-      p_note: note,
-      p_recorded_by: me
-    });
-    toast(`已记录：${name} · ${S.types.find(t => t.key === type)?.name || ''}`);
-    $('inpStudent').value = '';
-    $('inpNote').value = ''; $('noteN').textContent = '0';
-    $('btnNext').hidden = false;
-    await reloadAll();
-  } catch (e) {
-    toast('记录失败：' + e.message, false);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function resetTime() { $('inpTime').value = localDT(new Date()); }
-
 /* ===== 事件绑定 ===== */
 function bind() {
   // 页签
@@ -384,13 +501,18 @@ function bind() {
     if (t.dataset.tab === 'list') loadList();
   }));
 
-  // 班级切换
+  // 班级切换：重拉花名册/座位/数据，清空选择
   $('inpClass').addEventListener('change', async () => {
     S.cls = currentClass();
     saveClass(S.cls);
+    S.sel = [];
+    S._draft = {};
     $('boardLink').href = 'discipline-board.html?class=' + encodeURIComponent(S.cls);
     $('filterStudent').value = '';
     await loadRoster();
+    await loadSeats();
+    renderSeatBoard();
+    renderEditors();
     await reloadAll();
   });
 
@@ -400,17 +522,38 @@ function bind() {
     try { localStorage.setItem(LS_ME, S.me); } catch (e) {}
   });
 
-  // 备注计数
-  $('inpNote').addEventListener('input', () => { $('noteN').textContent = $('inpNote').value.length; });
-
-  // 提交 / 换人
-  $('btnSubmit').addEventListener('click', submitAdd);
-  $('btnNext').addEventListener('click', () => {
-    $('inpStudent').value = '';
-    $('btnNext').hidden = true;
-    resetTime();
-    $('inpStudent').focus();
+  // 点名操作
+  $('btnSelClear').addEventListener('click', () => { S.sel = []; renderSeatBoard(); renderEditors(); });
+  $('btnSelAll').addEventListener('click', () => {
+    S.sel = [...new Set(S.roster)];
+    renderSeatBoard();
+    renderEditors(true);
   });
+
+  // 批量套用（类型 / 时间）
+  $('quickType').innerHTML = '<option value="">先在这里选一种类型…</option>'
+    + enabledTypes().map(t => `<option value="${esc(t.key)}">${esc(t.icon)} ${esc(t.name)}</option>`).join('');
+  $('btnQuickApply').addEventListener('click', () => {
+    const v = $('quickType').value;
+    if (!v) { toast('先选一种类型再套用', false); return; }
+    const rows = collectDrafts();
+    if (!rows.length) { toast('先在座位表点选同学', false); return; }
+    rows.forEach(r => { r.type = v; });
+    paintDrafts(rows);
+    toast('类型已应用到全部选中同学');
+  });
+  $('btnQuickTime').addEventListener('click', () => {
+    const v = $('quickTime').value;
+    if (!v) { toast('先选好时间再套用', false); return; }
+    const rows = collectDrafts();
+    if (!rows.length) { toast('先在座位表点选同学', false); return; }
+    rows.forEach(r => { r.time = v; });
+    paintDrafts(rows);
+    toast('时间已应用到全部选中同学');
+  });
+
+  // 提交
+  $('btnSubmit').addEventListener('click', submitBatch);
 
   // 记录筛选 / 刷新
   $('filterStudent').addEventListener('change', renderList);
@@ -438,9 +581,6 @@ function bind() {
   $('archMask').addEventListener('click', e => {
     if (e.target === $('archMask')) { $('archMask').classList.remove('show'); S.archPending = null; }
   });
-
-  // 录入页回车快速提交（姓名框内）
-  $('inpStudent').addEventListener('keydown', e => { if (e.key === 'Enter') submitAdd(); });
 }
 
 init();
