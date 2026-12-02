@@ -26,8 +26,9 @@
 }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
-               "Microsoft YaHei", "Segoe UI", sans-serif;
+  /* v226 字体方案 A：英文 Segoe UI + 中文幼圆（系统自带，离线稳），去 AI 味 */
+  font-family: "Segoe UI", "幼圆", "YouYuan", "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", sans-serif;
   background: linear-gradient(172deg, #f2f7ff 0%, #f6f3ff 46%, #eefcf8 100%);
   background-attachment: fixed;
   color: var(--ink);
