@@ -400,7 +400,7 @@ addEventListener('DOMContentLoaded', function () {
         <b>竞速模式</b><em>输完自动下一题</em>
       </button>
     </div>
-    <div class="ch-tier-rule">
+    <div class="ch-tier-rule" id="chTierRule">
       <span class="ch-tier-t">速度评级</span>
       <span>≤50% 强者 <b>+1</b></span>
       <span>≤40% 优秀 <b>+3</b></span>
@@ -469,18 +469,34 @@ addEventListener('DOMContentLoaded', function () {
       <button type="button" class="pi-key pi-key-ok" data-k="ok" aria-label="确认提交">确认</button>
     </div>
 
-    <div class="pi-ready" id="piReady" hidden><span id="piReadyNum">3</span><em>准备好，马上开始</em></div>
+  </div>
+</div>
 
-    <div class="pi-result" id="piResult" hidden>
-      <div class="pi-res-card">
-        <div class="pi-res-icon" id="piResIcon"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg></div>
-        <h3 class="pi-res-title" id="piResTitle">挑战完成</h3>
-        <div class="pi-res-stats" id="piResStats"></div>
-        <div class="pi-res-reward" id="piResReward" hidden></div>
-        <div class="pi-res-note" id="piResNote"></div>
-        <div class="pi-res-btns" id="piResBtns"></div>
-      </div>
+<!-- ================= 英语挑战 · 全屏层（消消乐 / 双人PK / 单词默写） ================= -->
+<div class="pi-mask" id="enGame" hidden>
+  <div class="pi-shell" role="dialog" aria-modal="true" aria-label="英语挑战">
+    <div class="pi-top">
+      <button type="button" class="pi-quit" id="enQuit">退出</button>
+      <div class="pi-level" id="enTopName">英语挑战</div>
+      <div class="pi-timer" id="enTimer" hidden>--:--</div>
     </div>
+    <div class="pi-prog"><div class="pi-prog-fill" id="enProgFill"></div></div>
+    <div class="pi-count"><span id="enCount"></span></div>
+    <div class="en-stage" id="enStage"></div>
+  </div>
+</div>
+
+<!-- 倒数与结算：fixed 全屏覆盖层，速算 / 英语两层共用（v225 移出速算层） -->
+<div class="pi-ready" id="piReady" hidden><span id="piReadyNum">3</span><em>准备好，马上开始</em></div>
+
+<div class="pi-result" id="piResult" hidden>
+  <div class="pi-res-card">
+    <div class="pi-res-icon" id="piResIcon"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg></div>
+    <h3 class="pi-res-title" id="piResTitle">挑战完成</h3>
+    <div class="pi-res-stats" id="piResStats"></div>
+    <div class="pi-res-reward" id="piResReward" hidden></div>
+    <div class="pi-res-note" id="piResNote"></div>
+    <div class="pi-res-btns" id="piResBtns"></div>
   </div>
 </div>
 

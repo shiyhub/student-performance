@@ -19,6 +19,10 @@
 
   var PI = 3.14;
 
+  /* 英语单元词库（前端渲染副本，与 database/149 的 english_unit_word 同源）。
+     结构：{ u1: [["English","中文"], ...], ... } —— 由构建脚本自动注入 */
+  var EN_WORDS = {"u1":[["then","（指过去）当时，那时"],["learned","（learn 的过去式）学；学习"],["learn from","向（某人）学习"],["were","（be 的复数和第二人称单数的过去式）是"],["did","（do 的过去式）做，办（某事）；（用于实义动词前构成否定句和疑问句）"],["listened","（listen 的过去式）（注意地）听；倾听"],["watched","（watch 的过去式）看；观看"],["helped","（help 的过去式）有帮助；有用"],["easy","容易的；轻易的；不费力的"],["talked","（talk 的过去式）（用某种语言）讲，说"],["play","戏剧；剧本"],["riddle","谜；谜语"],["took","（take 的过去式）携带；拿走"],["take part in","参与某事"],["contest","比赛；竞赛"],["dub","配音"],["follow","跟着"],["video","视频"],["practised","（practise 的过去式）练习；实践"],["again and again","再三；反复"],["best","最好的；最出色的；最优秀的"],["quite","颇；相当；某种程度上"],["experience","经验；经历"],["English corner","英语角"],["improve","改进；改善"],["hard","艰难的；努力地"]],"u2":[["kid","小孩；年轻人"],["study","学习；研究"],["habit","习惯"],["really","事实上，真正地，真实地"],["start","开始，着手，动手（做或使用）"],["asked","（ask 的过去式）问；询问"],["answered","（answer 的过去式）回答"],["actively","认真地；积极地"],["later","后来；以后"],["read","（read 的过去式）读；阅读"],["wrote","（write 的过去式）书写；写字"],["studied","（study 的过去式）学习；攻读"],["study in groups","分组学习"],["keep it up","不松劲；继续下去"],["looked","（look 的过去式）寻找；寻求"],["look up","（在词典、参考书中或通过电脑）查阅，查检"],["carefully","仔细地；小心地；谨慎地"],["made","（make 的过去式）制造；做；制订；使发生"],["make plans","制订计划"],["take notes","记笔记"],["reviewed","（review 的过去式）复习"],["taught","（teach 的过去式）教"],["thought","（think 的过去式）认为；以为"],["key","要诀；关键"],["make use of","使用；利用"],["during","在……期间"],["find out","查明，弄清（情况）"],["answer","答案"],["anything","任何事物；任何事情"],["saw","（see 的过去式）看见；看到"],["insect","昆虫"],["scientist","科学家"],["example","典型；例子"],["problem","问题；困难"],["solved","（solve 的过去式）解开，解决"],["number","数字"],["puzzle","谜；智力游戏"],["yesterday","昨天"],["the day before yesterday","前天"],["worked","（work 的过去式）工作"],["had","（have 的过去式）有；进行"]],"u3":[["competition","比赛；竞赛"],["won","（win 的过去式）赢得；获得"],["win a prize","获奖"],["Congratulations!","祝贺你！"],["felt","（feel 的过去式）觉得；感到"],["ask for","寻求"],["gave","（give 的过去式）（为某人）提供"],["relaxed","放松的；轻松的"],["told","（tell 的过去式）讲述；说；表达"],["Never give up!","永不言弃！"],["kept","（keep 的过去式）保持；继续，重复（做某事）"],["violin","小提琴"],["performance","演出"],["MVP","（=most valuable player）最优秀选手；最有价值球员"],["ago","（与动词的一般过去时连用）以前"],["him","（he 的宾格形式）他"],["catch","接（球等）；抓，捉"],["pass","传（球等）"],["day and night","日日夜夜；夜以继日"],["against","对抗"],["shark","鲨鱼"],["fell","（fall 的过去式）跌倒；落下；进入（某状态）"],["fall onto the ground","摔倒在地上"],["hurt","（hurt 的过去式）感到疼痛"],["teammate","同队队员；队友"],["shouted","（shout 的过去式）喊叫"],["cheer up","（使）变得更高兴，振奋起来"],["stood","（stand 的过去式）站"],["stand up","站起来"],["in the end","最终；最后"],["showed","（show 的过去式）证明；表明；表现；体现"],["lead to","通向；引起"],["dish","菜肴"],["cooking show","烹饪节目"],["practice","练习"],["musical notes","音符"],["at first","最初"],["lots of","许多的"],["started","（start 的过去式）开始，着手，动手（做某事）"],["start with","从……开始"],["solution","解决办法"],["soccer","（英式）足球"]],"u4":[["writer","作家；作者"],["American","美国的"],["be born","出生"],["young","年轻的；岁数不大的"],["age","年龄"],["fall ill","生病，患病"],["hear","听见；听到"],["become","成为"],["as brave as","像（同）……一样勇敢"],["can't wait","迫不及待"],["adventure","冒险；冒险经历；奇遇"],["by","（图书、音乐、绘画等）由……创作"],["title","（书、诗歌、图画、乐曲等的）名称，标题，题目"],["author","著者；作者；作家"],["character","（书籍、戏剧或电影中的）人物，角色"],["summary","总结；概要"],["imagine","想象"],["would","（will 的过去式）将，将会"],["could","（can 的过去式）能，会，可以"],["loved ones","所爱的人"],["explore","探索"],["main","主要的"],["monster","怪兽"],["Snow White","白雪公主"],["fairy tale","童话（故事）"],["Cinderella","灰姑娘"],["dream","梦想"],["hole","洞穴"]],"u5":[["man","成年男子；男人"],["so","如此，这样"],["lived","（live 的过去式）（以某种方式）生活，过日子"],["live a hard life","过着艰难的生活"],["time","时期；时代；年代"],["inspire","激励；鼓舞"],["poor","贫穷的；不幸的；可怜的"],["care","关心；担忧"],["medicine","医学"],["help the sick","帮助病人"],["came","（come 的过去式）来"],["come back","返回"],["believed","（believe 的过去式）相信"],["narrator","叙述者"],["scene","地点，现场"],["yard","院子"],["met","（meet 的过去式）相遇；遇见"],["became","（become 的过去式）成为"],["sparrow","麻雀"],["snowfall","下雪"],["watermelon","西瓜"],["field","田；地；牧场"],["guard","守卫；保卫"],["laugh","笑；发笑"],["shore","（海洋、湖泊等大水域的）岸，滨"],["tide","潮；潮汐"],["frog","蛙；青蛙"],["dreamily","出神地；梦幻般地"],["sadly","悲伤地；伤心地"],["look away","（扭头）看别处"],["hard-working","辛苦工作的"],["cared","（care 的过去式）关心；担忧"],["care about","关心；担忧"]],"u6":[["went","（go 的过去式）去；走"],["memorial hall","纪念馆"],["think of","对……有特定看法（或想法）"],["kind-hearted","仁慈的；善良的；宽容的"],["seat","座位，坐处"],["older people","老人；上了年纪的人"],["loved","（love 的过去式）喜欢；热爱"],["chairman","主席"],["called","（call 的过去式）（公开）要求"],["call on","呼吁，号召"],["truly","真诚地，诚恳地，衷心地"],["role model","楷模；行为榜样"],["cleaned","（clean 的过去式）除去……的灰尘；使……干净；打扫"],["truck","卡车"],["lost","（lose 的过去式）丧失，失去"],["luckily","幸运地"],["deed","行为；行动"],["volunteer","自愿做；义务做"],["die","死，死亡"],["accident","（交通）事故"],["spirit","精神；心灵"],["gold","金子"],["career","职业；事业"],["saved","（save 的过去式）救；救助；挽救"],["founded","（found 的过去式）创建，创办"],["high school","中学；高中"],["physics","物理"]],"u7":[["fresh","新鲜的"],["air","空气"],["health","人的身体（或精神）状况；健康"],["agree","同意；赞成"],["true","真实的"],["smoke","烟雾"],["factory","工厂；制造厂"],["save energy","节省能源"],["reduce air pollution","减少空气污染"],["green","环保的；环境保护的"],["cycle","骑自行车"],["what's more","而且；更重要的是"],["turn off","关闭；关掉"],["in use","使用"],["turn on","打开"],["at a time","一次；每次"],["take action","采取行动"],["journey","（尤指长途）旅行，旅程"],["mobile phone","移动电话；手机"],["heating","供暖；供暖系统"],["by","通过，凭借（做某事）"],["solar","太阳的"],["power","能，能量；功率"],["business","商业机构；企业；公司；商店；工厂"],["eco-friendly","对环境无害的；环保的"],["transport","运输工具；交通车辆"],["waste","浪费；滥用；垃圾"],["make a difference","有影响；起（重要）作用"],["proposal","提议；建议"],["cut down","砍倒"],["burn","燃烧"],["trash","垃圾"],["electric","电的；用电的；电动的；发电的"],["quick","快的；迅速的"],["badly","不好地"],["happily","快乐地；高兴地"]],"u8":[["a few","有些，几个"],["threw","（throw 的过去式）投；掷；抛；扔"],["reuse paper bags","重复利用纸袋"],["as well","也"],["reduce dirty water","减少污水"],["pieces of","几件，几块"],["than","比"],["salt water","海水；咸水"],["fresh water","淡水"],["about","大约；左右"],["around","围绕；环绕"],["while","然而；在……期间"],["only","仅仅，只有"],["frozen","冷冻的；冷藏的"],["glacier","冰川"],["ice cap","（尤指北极和南极的）冰冠"],["deep","深的"],["underground","地下的；地面以下的"],["stream","小河；溪"],["make up","形成；构成"],["take a shower","洗淋浴"],["leftover","剩余的；用剩的"],["bucket","（有提梁的）桶"],["grandma","奶奶；外婆"],["rainwater","雨水"],["tap","水龙头"],["brush","（用刷子）刷"]],"u9":[["cool down","变凉；冷却下来"],["produce","生产；产生"],["prevent","阻止；阻碍；阻挠"],["disaster","灾难；灾害"],["cause","导致"],["global warming","全球（气候）变暖"],["take away","扔；带走"],["sunlight","阳光"],["wood","木头"],["Kenya","肯尼亚"],["garden","做园艺工作；种植花木"],["soil","泥土；土壤"],["used","（use 的过去式）使用；利用"],["grassland","草原；草地；草场"],["coffee","咖啡"],["drinking water","饮用水"],["poorer","（poor 的比较级）更贫穷的；更不幸的；更可怜的"],["wanted","（want 的过去式）想要"],["belt","腰带；皮带；带状区域"],["stronger","（strong 的比较级）更加坚固的；更加结实的"],["stored","（store 的过去式）贮存"],["provided","（provide 的过去式）提供；供给"],["firewood","木柴"],["success","成功"],["called","（call 的过去分词）叫；称呼"],["drank","（drink 的过去式）喝；饮"],["make money","赚钱；获利"],["flood","洪水；洪灾"],["drought","旱灾"],["sandstorm","沙暴；沙尘暴"],["landslide","塌方"],["earthquake","地震"]]};
+
   var D = {
     rpc: function () { return Promise.reject(new Error('no rpc')); },
     getWho: function () { return { cls: '', name: '' }; },
@@ -51,7 +55,14 @@
     dirty: false,
     pending: null,
     loadSeq: 0,      // 换人后丢弃上一位同学的迟到响应
-    rankSeq: 0
+    rankSeq: 0,
+    en: {            // v225 英语挑战（en_match / en_pk / en_dict）
+      unit: null,        // 当前选中单元（三个模式各自记忆，存 localStorage）
+      pk: null,          // PK 一局状态 { a, b, level, order, idx, scores:{a,b}, turn, timer, answered }
+      match: null,       // 消消乐一局状态
+      dict: null,        // 默写一局状态
+      lastLevel: ''      // 结算「再挑战一次」用
+    }
   };
 
   /* ---------------- 小工具 ---------------- */
@@ -108,6 +119,20 @@
   function sound(name, arg) {
     try { if (D.sfx && D.sfx[name]) D.sfx[name](arg); } catch (e) {}
   }
+
+  // 朗读英文单词（浏览器语音合成，正常语速；失败静默）
+  function speak(text) {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      u.rate = 1;
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  function isEn() { return String(st.game || '').indexOf('en_') === 0; }
 
   /* ---------------- 答题模式（普通 / 竞速） ----------------
    * 只改「怎么输入」，不改判题规则与成绩口径：两种模式都走同一套
@@ -186,6 +211,19 @@
     el.swCancel = $('chSwitchCancel');
     el.swWall = $('chSwitchWall');
 
+    // v225 英语挑战
+    el.enGame = $('enGame');
+    el.enStage = $('enStage');
+    el.enQuit = $('enQuit');
+    el.enTopName = $('enTopName');
+    el.enTimer = $('enTimer');
+    el.enProgFill = $('enProgFill');
+    el.enCount = $('enCount');
+    el.modeBox = $('chMode');
+    el.tierRule = $('chTierRule');
+    el.rankCard = document.querySelector('.ch-rank-card');
+    el.twoBox = el.rankCard ? el.rankCard.parentNode : null;
+
     st.mode = readMode();
     renderMode();
 
@@ -226,9 +264,21 @@
 
     if (el.levels) {
       el.levels.addEventListener('click', function (e) {
+        var u = e.target.closest ? e.target.closest('[data-unit]') : null;
+        if (u) {                                   // v225：单选单元
+          var key = u.getAttribute('data-unit');
+          if (key && key !== st.en.unit) {
+            st.en.unit = key;
+            enSaveUnit(st.game, key);
+            sound('tap');
+            renderEnHome();
+          }
+          return;
+        }
         var b = e.target.closest ? e.target.closest('[data-start]') : null;
         if (!b) return;
         if (b.disabled) return;
+        if (isEn()) { enStartFromCard(b.getAttribute('data-start')); return; }  // v225
         startLevel(b.getAttribute('data-start'));
       });
     }
@@ -248,12 +298,15 @@
     }
 
     if (el.quit) el.quit.addEventListener('click', onQuit);
+    if (el.enQuit) el.enQuit.addEventListener('click', enQuitConfirm);       // v225
+    if (el.enStage) el.enStage.addEventListener('click', enStageClick);      // v225
 
     if (el.result) {
       el.result.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('[data-rbtn]') : null;
         if (!b || b.disabled) return;
         var act = b.getAttribute('data-rbtn');
+        if (isEn()) { enResultAction(act, b); return; }   // v225 英语结算按钮
         if (act === 'close') { closeGame(); return; }
         if (act === 'next') { closeGame(true); openSwitch(); return; }
         if (act === 'retry') {
@@ -317,12 +370,17 @@
     st.open = false;
     closeSwitch();
     closeGame(true);
+    enClearPlay();                       // v225：英语一局状态一并清空
+    if (el.enGame) el.enGame.hidden = true;
     st.play = null;
     clearCdTimer();
   }
 
   function isOpen() { return st.open; }
-  function isPlaying() { return !!(st.play && el.game && !el.game.hidden); }
+  function isPlaying() {
+    return !!(st.play && el.game && !el.game.hidden) ||
+           !!(st.en.play && el.enGame && !el.enGame.hidden);
+  }
 
   /* ---------------- 数据 ---------------- */
   function setLoading() {
@@ -357,7 +415,7 @@
       st.cdTotal = Number(d.cooldown && d.cooldown.total_sec) || 300;
       setCooldown((d.cooldown && d.cooldown.remain_sec) || 0);
       renderAll();
-      if (st.rankLevel) return loadRank();
+      if (st.rankLevel && !isEn()) return loadRank();   // v225：英语模式不用π排名
     }).catch(function (e) {
       if (seq !== st.loadSeq) return;
       if (el.levels) el.levels.innerHTML = '<div class="ch-empty">挑战内容没加载出来，稍后再试</div>';
@@ -378,6 +436,13 @@
     if (el.whoName) el.whoName.textContent = (who0().name || '—');
     if (el.wallet) el.wallet.textContent = '我的星光值：' + ((st.home.mine && st.home.mine.balance) || 0);
     renderGames();
+    if (isEn()) { renderEnHome(); return; }
+    // 圆周率速算：显示模式切换 / 速度评级 / 排名
+    if (el.modeBox) el.modeBox.hidden = false;
+    if (el.tierRule) el.tierRule.hidden = false;
+    if (el.rankCard) el.rankCard.hidden = false;
+    if (el.twoBox) el.twoBox.classList.remove('en-single');
+    if (el.tip) el.tip.textContent = '每档星光值只算一次 · 每次挑战后要休息 ' + fmtDur(st.cdTotal) + '，让后面的同学也有机会';
     renderTabs();
     renderLevels();
     renderMine();
@@ -546,7 +611,7 @@
         el.cooldown.hidden = true;
       }
     }
-    if (el.tip) {
+    if (el.tip && !isEn()) {
       el.tip.textContent = '每档星光值只算一次 · 每次挑战后要休息 ' + fmtDur(st.cdTotal) + '，让后面的同学也有机会';
     }
     // 只重绘按钮区，不动整块（避免动画抖动）
@@ -1000,7 +1065,871 @@
       '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>';
   }
 
-  /* ---------------- 换人：座位图 ---------------- */
+  /* ================================================================
+   * v225 英语挑战（单词消消乐 / 双人PK / 单词默写）
+   * ----------------------------------------------------------------
+   * · 词库 EN_WORDS 由仓库脚本按教材词表生成（服务端 english_unit_word
+   *   是出题与计分的唯一权威词源，这里的前端副本只用于渲染棋盘/选项）。
+   * · 计分口径全部以服务端 RPC 为准：
+   *     submit_english_match  消消乐（每单元每级别首过发 2/3/5 星光，5 分钟冷却）
+   *     english_dict_fetch    默写取词（服务端管顺序与进度）
+   *     english_dict_finish   默写收尾（完成一轮得 2 星光，每天一次，5 分钟冷却）
+   *   双人PK 不发任何请求：纯娱乐，不计星光、无冷却。
+   * ================================================================ */
+
+  var EN_UNIT_KEY = 'sp_en_unit_v1';        // 各模式记住的单元选择
+  var EN_MATCH = {                          // 棋盘配置（与服务端 challenge_level 对应）
+    basic:     { cols: 7, pairs: 17 },
+    advanced:  { cols: 8, pairs: 24 },
+    challenge: { cols: 9, pairs: 36 }
+  };
+  var EN_MATCH_NAME = { basic: '基础级', advanced: '进阶级', challenge: '挑战级' };
+  var EN_PK = {                             // PK 难度（精简版：题量 / 每题秒数）
+    normal:   { name: '普通', count: 10, sec: 10 },
+    advanced: { name: '进阶', count: 15, sec: 7 },
+    hell:     { name: '地狱', count: 20, sec: 5 }
+  };
+  var EN_PK_KEYS = ['normal', 'advanced', 'hell'];
+  var EN_DECOR = ['✦', '✧', '★', '☆', '●', '◆'];
+
+  function enWordsOf(unit) {
+    return (typeof EN_WORDS === 'object' && EN_WORDS && EN_WORDS[unit]) || [];
+  }
+
+  function enUnits() {
+    return (st.home && st.home.extra && st.home.extra.units) || [];
+  }
+
+  function enUnitLabel(unit) {
+    var us = enUnits();
+    for (var i = 0; i < us.length; i++) if (us[i].key === unit) return us[i].label;
+    return unit || '';
+  }
+
+  function enLoadUnits() {
+    try { return JSON.parse(localStorage.getItem(EN_UNIT_KEY) || '{}') || {}; }
+    catch (e) { return {}; }
+  }
+
+  function enSaveUnit(game, unit) {
+    try {
+      var m = enLoadUnits();
+      m[game] = unit;
+      localStorage.setItem(EN_UNIT_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
+
+  /* ---------- 卡片文字自适应：短文本放大、长文本收缩，绝不溢出 ---------- */
+  function fitText(root) {
+    if (!root) return;
+    var nodes = root.querySelectorAll('[data-fit]');
+    Array.prototype.forEach.call(nodes, function (n) {
+      var base = parseFloat(n.getAttribute('data-fit')) || 16;
+      var min = parseFloat(n.getAttribute('data-fit-min')) || 10;
+      var zh = n.getAttribute('data-fit-lang') === 'zh';
+      var len = (n.textContent || '').length;
+      var size;
+      if (zh) {       // 中文：2 字以内放大用满卡片，长释义压缩
+        size = len <= 2 ? base + 6 : len <= 4 ? base + 2 : len <= 6 ? base - 1 : len <= 9 ? base - 3 : base - 5;
+      } else {        // 英文：单词大、长短语小
+        size = len <= 4 ? base + 4 : len <= 7 ? base + 1 : len <= 10 ? base - 1 : len <= 13 ? base - 3 : base - 5;
+      }
+      size = Math.max(min, Math.min(base + 6, size));
+      n.style.fontSize = size + 'px';
+      var guard = 14;
+      while (guard-- > 0 && size > min &&
+             (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1)) {
+        size -= 1;
+        n.style.fontSize = size + 'px';
+      }
+    });
+  }
+
+  /* ---------- 挑战页：英语首页（单元选择 + 各模式入口） ---------- */
+  function renderEnHome() {
+    if (el.modeBox) el.modeBox.hidden = true;
+    if (el.tierRule) el.tierRule.hidden = false;
+    if (el.tierRule) el.tierRule.style.display = 'none';
+    if (el.rankCard) el.rankCard.hidden = true;
+    if (el.twoBox) el.twoBox.classList.add('en-single');
+
+    var extra = (st.home && st.home.extra) || {};
+    var units = extra.units || [];
+    if (!st.en.unit || !units.some(function (u) { return u.key === st.en.unit; })) {
+      var saved = enLoadUnits()[st.game];
+      st.en.unit = (saved && units.some(function (u) { return u.key === saved; })) ? saved
+                 : (units.length ? units[0].key : '');
+    }
+
+    var html = '<div class="en-units">' + units.map(function (u) {
+      return '<button type="button" class="en-unit' + (u.key === st.en.unit ? ' on' : '') +
+        '" data-unit="' + D.esc(u.key) + '">' + D.esc(u.label) +
+        '<em>' + Number(u.cnt) + ' 词</em></button>';
+    }).join('') + '</div>';
+
+    if (st.game === 'en_match') {
+      var claimed = (extra.claimed && extra.claimed[st.en.unit]) || {};
+      var remain = remainSec();
+      html += st.levels.map(function (l) {
+        var cfg = EN_MATCH[l.level_key] || { cols: 7, pairs: 17 };
+        var has = claimed[l.level_key];
+        var btn;
+        if (!l.enabled) btn = '<button type="button" class="ch-lv-btn" disabled>未开放</button>';
+        else if (remain > 0) btn = '<button type="button" class="ch-lv-btn rest" disabled>休息 ' + fmtClock(remain) + '</button>';
+        else btn = '<button type="button" class="ch-lv-btn" data-start="' + D.esc(l.level_key) + '">开始</button>';
+        return '<div class="ch-lv" data-c="' + D.esc(l.level_key) + '">' +
+          '<div class="ch-lv-dot">' + D.esc(l.name.slice(0, 3)) + '</div>' +
+          '<div class="ch-lv-main">' +
+            '<div class="ch-lv-name">' + D.esc(l.name) + '<span class="ch-lv-num">配对 ' + cfg.pairs + '</span></div>' +
+            '<div class="ch-lv-meta">' + D.esc(l.note || '') + '</div>' +
+            '<div class="ch-lv-best">' + (Number(l.ok_count) ? '通关 ' + l.ok_count + ' 次 · 最快 ' + fmtMs(l.best_ms) : '这个单元这个级别还没通关') + '</div>' +
+          '</div>' +
+          '<div class="ch-lv-right">' +
+            '<span class="ch-lv-reward' + (has ? ' claimed' : '') + '">' + (has ? '已领过' : '+' + (Number(l.reward) || 0) + ' 星光') + '</span>' +
+            btn +
+          '</div>' +
+        '</div>';
+      }).join('');
+      if (el.tip) el.tip.textContent = '每个单元每个级别只发一次星光 · 通关后休息 ' + fmtDur(st.cdTotal) + '，让后面的同学也有机会';
+    } else if (st.game === 'en_pk') {
+      html +=
+        '<div class="ch-lv" data-c="pk">' +
+          '<div class="ch-lv-dot">PK</div>' +
+          '<div class="ch-lv-main">' +
+            '<div class="ch-lv-name">双人PK · 不计星光</div>' +
+            '<div class="ch-lv-meta">选好左右两位同学，轮流答题比高低</div>' +
+            '<div class="ch-lv-best">普通 10 题/10 秒 · 进阶 15 题/7 秒 · 地狱 20 题/5 秒</div>' +
+          '</div>' +
+          '<div class="ch-lv-right">' +
+            '<span class="ch-lv-reward">纯娱乐</span>' +
+            '<button type="button" class="ch-lv-btn" data-start="pk">开始</button>' +
+          '</div>' +
+        '</div>';
+      if (el.tip) el.tip.textContent = '双人PK只比高低，不计星光值、没有冷却，随时都能玩';
+    } else if (st.game === 'en_dict') {
+      var prog = (extra.dict && extra.dict[st.en.unit]) || null;
+      var today = !!extra.scored_today;
+      var info = prog
+        ? '第 ' + prog.round + ' 轮 · 已答 ' + Math.min(prog.pos, prog.total) + ' / ' + prog.total + ' 词' + (prog.pos >= prog.total ? '（本轮完成，待结算）' : '（中途退出过，接着答）')
+        : '第一次默写这个单元，从第 1 个词开始';
+      html +=
+        '<div class="ch-lv" data-c="dict">' +
+          '<div class="ch-lv-dot">默写</div>' +
+          '<div class="ch-lv-main">' +
+            '<div class="ch-lv-name">单词默写 · 完成一轮 +2 星光</div>' +
+            '<div class="ch-lv-meta">' + D.esc(info) + '</div>' +
+            '<div class="ch-lv-best">' + (today ? '今天已经得过默写星光值，明天再来' : '今天还没得过 · 按单元词表顺序出题，不重复') + '</div>' +
+          '</div>' +
+          '<div class="ch-lv-right">' +
+            '<span class="ch-lv-reward' + (today ? ' claimed' : '') + '">' + (today ? '今日已得' : '+2 星光') + '</span>' +
+            '<button type="button" class="ch-lv-btn" data-start="dict">开始</button>' +
+          '</div>' +
+        '</div>';
+      if (el.tip) el.tip.textContent = '完成一轮得 2 星光（每天一次）· 中途退出进度保留 · 打完一轮休息 5 分钟';
+    }
+
+    if (el.levels) el.levels.innerHTML = html || '<div class="ch-empty">老师还没有开放内容</div>';
+    renderMine();
+  }
+
+  function enStartFromCard(key) {
+    if (!D.online()) { D.toast('需要联网才能挑战'); return; }
+    if (!st.en.unit) { D.toast('先选一个单元'); return; }
+    if (key === 'pk') { startEnPk(); return; }
+    if (key === 'dict') { startEnDict(); return; }
+    if (EN_MATCH[key]) startEnMatch(key);
+  }
+
+  /* ---------- 全屏层开关 ---------- */
+  function enOpenGame(topName) {
+    st.en.play = st.en.play || { kind: 'setup' };   // 标记英语层在使用中（换人/返回键共用）
+    if (el.result) el.result.hidden = true;
+    if (el.enTopName) el.enTopName.textContent = topName || '英语挑战';
+    if (el.enTimer) el.enTimer.hidden = true;
+    if (el.enProgFill) el.enProgFill.style.width = '0%';
+    if (el.enCount) el.enCount.textContent = '';
+    if (el.enStage) el.enStage.innerHTML = '<div class="ch-empty">正在准备…</div>';
+    if (el.enGame) el.enGame.hidden = false;
+    document.body.classList.add('pi-lock');
+    sound('tap');
+  }
+
+  function enClearPlay() {
+    clearTimeout(st.readyTimer);
+    st.readyTimer = 0;
+    var p = st.en.match;
+    if (p && p.timer) { clearInterval(p.timer); p.timer = 0; }
+    var k = st.en.pk;
+    if (k && k.timer) { clearInterval(k.timer); k.timer = 0; }
+    st.en.match = null;
+    st.en.pk = null;
+    st.en.dict = null;
+    st.en.play = null;
+    st.en.pkPick = '';
+    st.pending = null;
+  }
+
+  function enCloseGame(silent) {
+    enClearPlay();
+    if (el.enGame) el.enGame.hidden = true;
+    if (el.result) el.result.hidden = true;
+    if (el.ready) el.ready.hidden = true;
+    if (!st.play) document.body.classList.remove('pi-lock');
+    if (!silent && st.dirty) {
+      st.dirty = false;
+      load();
+    }
+  }
+
+  function enQuitConfirm() {
+    var m = st.en.match, k = st.en.pk, d = st.en.dict;
+    if (m && m.running) {
+      if (!window.confirm('现在退出？这一局消消乐会记为未完成，并休息 ' + fmtDur(st.cdTotal) + '。')) return;
+      enMatchFinish(false);
+      return;
+    }
+    if (k && k.playing) {
+      if (!window.confirm('PK 还在进行，确定退出？')) return;
+      enCloseGame();
+      return;
+    }
+    if (d) {
+      if (!window.confirm('默写进度已保存，下次进来接着答。现在退出吗？')) return;
+      enCloseGame();
+      return;
+    }
+    enCloseGame();
+  }
+
+  /* ---------- 结算弹窗（共用 piResult） ---------- */
+  function enShowResult(o) {
+    if (el.result) el.result.hidden = false;
+    if (el.resIcon) el.resIcon.innerHTML = '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-' + (o.icon || 'trophy') + '"/></svg>';
+    if (el.resTitle) el.resTitle.textContent = o.title || '';
+    if (el.resStats) el.resStats.innerHTML = o.stats || '';
+    if (el.resReward) {
+      if (o.reward > 0) {
+        el.resReward.hidden = false;
+        el.resReward.innerHTML = '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg> 获得 ' + o.reward + ' 星光值';
+      } else el.resReward.hidden = true;
+    }
+    if (el.resNote) el.resNote.textContent = o.note || '';
+    if (el.resBtns) el.resBtns.innerHTML = o.btns || '';
+  }
+
+  function enResultBtns(kind) {
+    var cd = remainSec();
+    var againTxt = cd > 0 ? '休息 ' + fmtClock(cd) : '再来一次';
+    return '<button type="button" class="btn btn-primary" data-rbtn="next">换下一位同学</button>' +
+      '<button type="button" class="btn btn-warn" data-rbtn="close">返回挑战页</button>' +
+      (kind ? '<button type="button" class="btn btn-ghost" data-rbtn="again" data-enagain="' + kind + '"' +
+        (cd > 0 ? ' disabled' : '') + '>' + againTxt + '</button>' : '');
+  }
+
+  function enResultAction(act, b) {
+    if (act === 'close') { enCloseGame(); return; }
+    if (act === 'next') { enCloseGame(true); openSwitch(); return; }
+    if (act === 'again') {
+      var kind = b.getAttribute('data-enagain');
+      if (remainSec() > 0) { sound('oops'); D.toast('还在休息，' + fmtClock(remainSec()) + ' 后可以再来'); return; }
+      enCloseGame(true);
+      if (kind === 'match' && st.en.lastLevel) startEnMatch(st.en.lastLevel);
+      else if (kind === 'dict') startEnDict();
+      else if (kind === 'pk') startEnPk();
+    }
+  }
+
+  /* ---------- 倒数 3·2·1（英语层用，与速算共用倒计时浮层） ---------- */
+  function enCountdown(p, n, cb) {
+    if (!st.en.match && !st.en.pk) return;
+    if (el.ready) el.ready.hidden = false;
+    if (el.readyNum) el.readyNum.textContent = n;
+    sound('tap');
+    st.readyTimer = setTimeout(function () {
+      if (!st.en.match && !st.en.pk) return;
+      if (n > 1) { enCountdown(p, n - 1, cb); return; }
+      if (el.ready) el.ready.hidden = true;
+      cb();
+    }, 780);
+  }
+
+  /* ================================================================
+   * 单词消消乐
+   * ================================================================ */
+  function startEnMatch(levelKey) {
+    if (remainSec() > 0) { sound('oops'); D.toast('还在休息，' + fmtClock(remainSec()) + ' 后可以再挑战'); return; }
+    var cfg = EN_MATCH[levelKey];
+    if (!cfg) return;
+    var words = enWordsOf(st.en.unit);
+    if (words.length < 4) { D.toast('这个单元还没有词库'); return; }
+    var pairs = Math.min(cfg.pairs, words.length);
+    var picked = shuffle(words.slice()).slice(0, pairs);
+    var tiles = [];
+    picked.forEach(function (w, i) {
+      tiles.push({ i: i, kind: 'en', text: w[0] });
+      tiles.push({ i: i, kind: 'zh', text: w[1] });
+    });
+    shuffle(tiles);
+    var rows = Math.ceil(tiles.length / cfg.cols);
+    var decor = rows * cfg.cols - tiles.length;
+    for (var i = 0; i < decor; i++) tiles.push({ decor: true, text: EN_DECOR[i % EN_DECOR.length] });
+
+    st.en.lastLevel = levelKey;
+    st.en.match = {
+      level: levelKey, pairs: pairs, cols: cfg.cols, rows: rows,
+      tiles: tiles, sel: -1, cleared: 0, wrong: 0,
+      startAt: 0, deadline: 0, running: false,
+      seconds: (st.levels.filter(function (l) { return l.level_key === levelKey; })[0] || {}).seconds || 90,
+      timer: 0, lock: 0
+    };
+    enOpenGame(enUnitLabel(st.en.unit) + '·' + EN_MATCH_NAME[levelKey]);
+    renderEnMatchBoard();
+    enCountdown(st.en.match, 3, enMatchBegin);
+  }
+
+  function renderEnMatchBoard() {
+    var p = st.en.match;
+    if (!p || !el.enStage) return;
+    var html = '<div class="en-board" style="grid-template-columns:repeat(' + p.cols + ',1fr)">' +
+      p.tiles.map(function (t, idx) {
+        if (t.decor) return '<div class="en-tile decor" aria-hidden="true">' + t.text + '</div>';
+        return '<button type="button" class="en-tile ' + (t.kind === 'en' ? 'en' : 'zh') + '" data-mt="' + idx + '">' +
+          '<span class="en-t" data-fit="' + (t.kind === 'en' ? 15 : 14) + '" data-fit-min="9" data-fit-lang="' + (t.kind === 'en' ? 'en' : 'zh') + '">' +
+          D.esc(t.text) + '</span></button>';
+      }).join('') + '</div>';
+    el.enStage.innerHTML = html;
+    fitText(el.enStage);
+  }
+
+  function enMatchBegin() {
+    var p = st.en.match;
+    if (!p) return;
+    p.running = true;
+    p.startAt = Date.now();
+    p.deadline = p.startAt + p.seconds * 1000;
+    if (el.enTimer) el.enTimer.hidden = false;
+    p.timer = setInterval(enMatchTick, 250);
+    enMatchTick();
+  }
+
+  function enMatchTick() {
+    var p = st.en.match;
+    if (!p || !p.running) return;
+    var left = p.deadline - Date.now();
+    if (el.enTimer) {
+      el.enTimer.textContent = fmtClock(Math.ceil(left / 1000));
+      el.enTimer.classList.toggle('urgent', left <= 15000);
+    }
+    if (el.enProgFill) el.enProgFill.style.width = (p.cleared / p.pairs * 100).toFixed(1) + '%';
+    if (el.enCount) el.enCount.textContent = '已配对 ' + p.cleared + ' / ' + p.pairs + ' 对' + (p.wrong ? ' · 失配 ' + p.wrong + ' 次' : '');
+    if (left <= 0) {
+      if (el.enTimer) el.enTimer.textContent = '0:00';
+      enMatchFinish(false);
+    }
+  }
+
+  function enMatchTap(idx) {
+    var p = st.en.match;
+    if (!p || !p.running) return;
+    var t = p.tiles[idx];
+    if (!t || t.decor) return;
+    var btn = el.enStage.querySelector('[data-mt="' + idx + '"]');
+    if (!btn || btn.classList.contains('out')) return;
+
+    if (p.sel === idx) {                       // 再点一次取消选择
+      btn.classList.remove('sel');
+      p.sel = -1;
+      sound('tap');
+      return;
+    }
+    if (p.sel < 0) {                           // 选中第一张
+      p.sel = idx;
+      btn.classList.add('sel');
+      sound('tap');
+      return;
+    }
+    var a = p.tiles[p.sel];
+    var btnA = el.enStage.querySelector('[data-mt="' + p.sel + '"]');
+    if (a.i === t.i && a.kind !== t.kind) {    // 配对成功
+      p.sel = -1;
+      p.cleared++;
+      if (btnA) btnA.classList.add('out');
+      btn.classList.add('out');
+      sound('star', Math.min(5, 1 + (p.cleared % 5)));
+      if (p.cleared >= p.pairs) enMatchFinish(true);
+      else enMatchTick();
+      return;
+    }
+    // 配对失败：两张一起抖一下
+    p.wrong++;
+    p.sel = -1;
+    sound('oops');
+    if (btnA) { btnA.classList.add('bad'); setTimeout(function () { btnA.classList.remove('bad', 'sel'); }, 420); }
+    btn.classList.add('bad');
+    setTimeout(function () { btn.classList.remove('bad', 'sel'); }, 420);
+    enMatchTick();
+  }
+
+  function enMatchFinish(win) {
+    var p = st.en.match;
+    if (!p || p.submitting) return;
+    p.running = false;
+    p.submitting = true;
+    if (p.timer) { clearInterval(p.timer); p.timer = 0; }
+    var used = Math.max(0, Math.round(win ? Date.now() - p.startAt : p.seconds * 1000));
+    sound(win ? 'success' : 'oops');
+    var who = D.getWho() || {};
+    st.pending = { kind: 'match' };
+    D.rpc('submit_english_match', {
+      p_class: who.cls, p_student: who.name,
+      p_unit: st.en.unit, p_level: p.level,
+      p_done: !!win, p_used_ms: used,
+      p_correct: p.cleared, p_wrong: p.wrong, p_total: p.pairs
+    }).then(function (d) {
+      if (!d || d.ok === false) {
+        if (d && d.reason === 'cooldown') {
+          setCooldown(d.remain_sec || 0);
+          enShowResult({
+            icon: 'clock', title: '先休息一下',
+            stats: '刚才已经挑战过了，' + fmtClock(d.remain_sec || 0) + ' 后可以再来',
+            note: '让后面的同学也玩一局吧', btns: enResultBtns('')
+          });
+          st.pending = null;
+          return;
+        }
+        enShowResult({
+          icon: 'x-circle', title: '出了点小问题',
+          stats: d && d.reason === 'no_student' ? '名单里没有找到你，请先点名字' : '成绩没记上，请叫老师看看',
+          note: '这一次的成绩还在，网络好了可以再试一次',
+          btns: '<button type="button" class="btn btn-warn" data-rbtn="again" data-enagain="match">再试一次</button>' +
+                '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>'
+        });
+        return;
+      }
+      st.dirty = true;
+      st.pending = null;
+      setCooldown(d.remain_sec || 0);
+      if (Number(d.reward) > 0 && typeof D.onReward === 'function') {
+        try { D.onReward(d); } catch (e) {}
+      }
+      enShowResult({
+        icon: d.done ? 'trophy' : 'heart',
+        title: d.done ? '挑战完成！' : '时间到！',
+        stats: '配对 ' + d.correct + ' / ' + d.total + ' · 用时 ' + fmtMs(d.used_ms != null ? d.used_ms : used),
+        reward: Number(d.reward) || 0,
+        note: d.done
+          ? (d.reward > 0
+              ? '这个单元·' + EN_MATCH_NAME[p.level] + '的星光值已登记，之后通关不再重复发'
+              : '这个单元·' + EN_MATCH_NAME[p.level] + '已经领过星光值了，再通关只巩固记忆')
+          : '没在时限内消完不打紧，休息一下再来',
+        btns: enResultBtns('match')
+      });
+    }).catch(function () {
+      p.submitting = false;
+      enShowResult({
+        icon: 'x-circle', title: '网络不太顺',
+        stats: '成绩没记上，请检查网络后再试',
+        btns: '<button type="button" class="btn btn-warn" data-rbtn="again" data-enagain="match">再试一次</button>' +
+              '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>'
+      });
+    });
+  }
+
+  /* ================================================================
+   * 双人PK（纯娱乐：不发请求、不计星光、无冷却）
+   * ================================================================ */
+  function startEnPk() {
+    var words = enWordsOf(st.en.unit);
+    if (words.length < 8) { D.toast('这个单元还没有词库'); return; }
+    st.en.pk = { a: '', b: '', level: 'normal', playing: false };
+    enOpenGame('单词双人PK · ' + enUnitLabel(st.en.unit));
+    renderPkSetup();
+  }
+
+  function renderPkSetup() {
+    var k = st.en.pk;
+    if (!k || !el.enStage) return;
+    if (el.enTimer) el.enTimer.hidden = true;
+    if (el.enCount) el.enCount.textContent = '';
+    if (el.enProgFill) el.enProgFill.style.width = '0%';
+    var cfg = EN_PK[k.level];
+    el.enStage.innerHTML =
+      '<div class="en-pk-setup">' +
+        '<div class="en-pk-slots">' +
+          '<button type="button" class="en-pk-slot' + (k.a ? ' filled' : '') + '" data-pkslot="a">' +
+            '<em>左</em><b>' + (k.a ? D.esc(k.a) : '点选同学') + '</b></button>' +
+          '<span class="en-pk-vs">VS</span>' +
+          '<button type="button" class="en-pk-slot' + (k.b ? ' filled' : '') + '" data-pkslot="b">' +
+            '<em>右</em><b>' + (k.b ? D.esc(k.b) : '点选同学') + '</b></button>' +
+        '</div>' +
+        '<div class="en-pk-diffs">' + EN_PK_KEYS.map(function (key) {
+          return '<button type="button" class="en-pk-diff' + (k.level === key ? ' on' : '') + '" data-pklvl="' + key + '">' +
+            EN_PK[key].name + ' ' + EN_PK[key].count + '题/' + EN_PK[key].sec + '秒</button>';
+        }).join('') + '</div>' +
+        '<button type="button" class="btn btn-primary en-pk-go" data-pkgo' + ((k.a && k.b) ? '' : ' disabled') + '>开始 PK</button>' +
+        '<div class="en-pk-tip">' + cfg.name + '难度 · 每题 ' + cfg.sec + ' 秒，答对越多分越高，超时算错</div>' +
+      '</div>';
+  }
+
+  function openPkPicker(which) {
+    var k = st.en.pk;
+    if (!k) return;
+    k.a = k.a || ''; k.b = k.b || '';
+    st.en.pkPick = which;                    // 'pkA' / 'pkB'
+    openSwitch();
+  }
+
+  function pkBegin() {
+    var k = st.en.pk;
+    if (!k || !k.a || !k.b) return;
+    var cfg = EN_PK[k.level];
+    var words = shuffle(enWordsOf(st.en.unit).slice()).slice(0, Math.max(cfg.count, 8));
+    k.playing = true;
+    k.cfg = cfg;
+    k.qs = words.map(function (w) {
+      // 每题 4 个中文选项：正确答案 + 同单元（不足则全词库）3 个干扰项
+      var pool = enWordsOf(st.en.unit).filter(function (x) { return x[1] !== w[1]; });
+      if (pool.length < 3) pool = Object.keys(EN_WORDS).reduce(function (acc, key) {
+        return acc.concat(EN_WORDS[key]);
+      }, []).filter(function (x) { return x[1] !== w[1]; });
+      var opts = shuffle(pool.slice()).slice(0, 3).map(function (x) { return x[1]; });
+      opts.push(w[1]);
+      return { word: w[0], answer: w[1], opts: shuffle(opts) };
+    });
+    k.idx = 0;
+    k.scores = { a: 0, b: 0 };
+    k.timer = 0;
+    if (el.enTopName) el.enTopName.textContent = '双人PK · ' + enUnitLabel(st.en.unit) + ' · ' + cfg.name;
+    enCountdown(k, 3, renderPkQuestion);
+  }
+
+  function renderPkQuestion() {
+    var k = st.en.pk;
+    if (!k || !k.playing) return;
+    if (k.idx >= k.qs.length) { pkEnd(); return; }
+    var q = k.qs[k.idx];
+    var left = (k.cfg.count - k.idx);
+    var turn = (k.idx % 2 === 0) ? 'a' : 'b';
+    k.turn = turn;
+    k.answered = false;
+    k.deadline = Date.now() + k.cfg.sec * 1000;
+    if (el.enTimer) { el.enTimer.hidden = false; el.enTimer.classList.remove('urgent'); }
+    if (el.enProgFill) el.enProgFill.style.width = (k.idx / k.qs.length * 100).toFixed(1) + '%';
+    if (el.enCount) el.enCount.textContent = '第 ' + (k.idx + 1) + ' / ' + k.qs.length + ' 题 · ' +
+      (turn === 'a' ? '左' : '右') + '·' + (turn === 'a' ? k.a : k.b) + ' 作答' +
+      ' · ' + k.a + ' ' + k.scores.a + ' 分 | ' + k.b + ' ' + k.scores.b + ' 分';
+    if (el.enStage) {
+      el.enStage.innerHTML =
+        '<div class="en-pk-q">' +
+          '<div class="en-pk-turn ' + turn + '">' + (turn === 'a' ? '左 · ' + D.esc(k.a) : '右 · ' + D.esc(k.b)) + ' 作答</div>' +
+          '<div class="en-pk-word" data-fit="34" data-fit-min="20" data-fit-lang="en">' + D.esc(q.word) + '</div>' +
+          '<div class="en-pk-opts">' + q.opts.map(function (o, i) {
+            return '<button type="button" class="en-pk-opt" data-enopt="' + i + '" data-fit="15" data-fit-min="11" data-fit-lang="zh">' + D.esc(o) + '</button>';
+          }).join('') + '</div>' +
+        '</div>';
+      fitText(el.enStage);
+    }
+    if (k.timer) clearInterval(k.timer);
+    k.timer = setInterval(pkTick, 200);
+    pkTick();
+  }
+
+  function pkTick() {
+    var k = st.en.pk;
+    if (!k || !k.playing || k.answered) return;
+    var left = k.deadline - Date.now();
+    if (el.enTimer) {
+      el.enTimer.textContent = fmtClock(Math.ceil(Math.max(0, left) / 1000));
+      el.enTimer.classList.toggle('urgent', left <= 3000);
+    }
+    if (left <= 0) pkAnswer(-1);            // 超时算错
+  }
+
+  function pkAnswer(opt) {
+    var k = st.en.pk;
+    if (!k || !k.playing || k.answered) return;
+    k.answered = true;
+    if (k.timer) { clearInterval(k.timer); k.timer = 0; }
+    var q = k.qs[k.idx];
+    var ok = opt >= 0 && q.opts[opt] === q.answer;
+    if (ok) {
+      var gain = 100 + Math.max(0, Math.round((k.deadline - Date.now()) / 1000)) * 5;
+      k.scores[k.turn] += gain;
+      sound('star', 3);
+    } else sound('oops');
+    var btns = el.enStage ? el.enStage.querySelectorAll('.en-pk-opt') : [];
+    Array.prototype.forEach.call(btns, function (b, i) {
+      if (q.opts[i] === q.answer) b.classList.add('good');
+      else if (i === opt) b.classList.add('bad');
+      b.disabled = true;
+    });
+    if (el.enCount) {
+      var base = '第 ' + (k.idx + 1) + ' / ' + k.qs.length + ' 题';
+      el.enCount.textContent = base + (ok ? ' · 答对了 +' + k.scores[k.turn === 'a' ? 'a' : 'b'] : opt < 0 ? ' · 超时了' : ' · 答错了');
+    }
+    setTimeout(function () {
+      if (!st.en.pk || !st.en.pk.playing) return;
+      k.idx++;
+      renderPkQuestion();
+    }, ok ? 800 : 1100);
+  }
+
+  function pkEnd() {
+    var k = st.en.pk;
+    if (!k) return;
+    k.playing = false;
+    if (k.timer) { clearInterval(k.timer); k.timer = 0; }
+    if (el.enTimer) el.enTimer.hidden = true;
+    if (el.enProgFill) el.enProgFill.style.width = '100%';
+    sound(k.scores.a === k.scores.b ? 'tap' : 'success');
+    var title = k.scores.a === k.scores.b ? '平局！' :
+      (k.scores.a > k.scores.b ? '左 · ' + k.a + ' 获胜！' : '右 · ' + k.b + ' 获胜！');
+    enShowResult({
+      icon: k.scores.a === k.scores.b ? 'hand-heart' : 'trophy',
+      title: title,
+      stats: D.esc(k.a) + ' <b>' + k.scores.a + '</b> 分 · ' + D.esc(k.b) + ' <b>' + k.scores.b + '</b> 分',
+      reward: 0,
+      note: '双人PK只比高低，不计星光值、没有冷却，随时再来一局',
+      btns: '<button type="button" class="btn btn-primary" data-rbtn="again" data-enagain="pk">再来一局</button>' +
+            '<button type="button" class="btn btn-warn" data-rbtn="close">返回挑战页</button>'
+    });
+  }
+
+  /* ================================================================
+   * 单词默写（服务端管顺序与进度；完成一轮得 2 星光，每天一次）
+   * ================================================================ */
+  function startEnDict() {
+    enOpenGame('单词默写 · ' + enUnitLabel(st.en.unit));
+    enDictNext();
+  }
+
+  function enDictNext() {
+    var who = D.getWho() || {};
+    D.rpc('english_dict_fetch', {
+      p_class: who.cls, p_student: who.name, p_unit: st.en.unit
+    }).then(function (d) {
+      if (!d || d.ok === false) {
+        if (d && d.reason === 'cooldown') {
+          setCooldown(d.remain_sec || 0);
+          D.toast('刚完成一轮，休息 ' + fmtClock(d.remain_sec || 0) + ' 后再来');
+          enCloseGame(true);
+          load();
+          return;
+        }
+        if (d && d.reason === 'no_words') { D.toast('这个单元还没有词库'); enCloseGame(true); return; }
+        D.toast(d && d.reason === 'no_student' ? '名单里没有找到你，请先点名字' : '取词失败，请检查网络');
+        enCloseGame(true);
+        return;
+      }
+      if (d.round_done && Number(d.settle_reward) > 0) {
+        // 上一轮在别处打完但没结算成功，这里补记
+        D.toast('上一轮已完成，+' + d.settle_reward + ' 星光值');
+        st.dirty = true;
+        if (typeof D.onReward === 'function') {
+          try { D.onReward({ reward: d.settle_reward, balance: null }); } catch (e) {}
+        }
+      }
+      st.en.dict = {
+        round: d.round, idx: d.idx, total: d.total,
+        word: d.word, typed: [], wrong: 0, correct: 0, skipped: 0,
+        missed: false, startAt: Date.now(), busy: false
+      };
+      renderDictWord();
+    }).catch(function () {
+      D.toast('取词失败，请检查网络');
+      enCloseGame(true);
+    });
+  }
+
+  function renderDictWord() {
+    var d = st.en.dict;
+    if (!d || !el.enStage) return;
+    var w = d.word.english || '';
+    var len = w.length;
+    var nDis = Math.min(4, Math.max(0, 16 - len));
+    var pool = w.toLowerCase().split('');
+    var alphabet = 'abcdefghijklmnopqrstuvwxyz';
+    var guard = 40;
+    while (nDis > 0 && guard-- > 0) {
+      var c = alphabet[Math.floor(Math.random() * 26)];
+      if (pool.indexOf(c) < 0) { pool.push(c); nDis--; }
+    }
+    shuffle(pool);
+    if (el.enTimer) el.enTimer.hidden = true;
+    if (el.enProgFill) el.enProgFill.style.width = ((d.idx - 1) / d.total * 100).toFixed(1) + '%';
+    if (el.enCount) el.enCount.textContent = '第 ' + d.idx + ' / ' + d.total + ' 词 · 第 ' + d.round + ' 轮 · 对 ' + d.correct + ' 跳 ' + d.skipped;
+    el.enStage.innerHTML =
+      '<div class="en-dict">' +
+        '<div class="en-dict-meaning" data-fit="26" data-fit-min="14" data-fit-lang="zh">' + D.esc(d.word.chinese) + '</div>' +
+        '<div class="en-dict-slots">' + w.split('').map(function () {
+          return '<span class="en-slot"></span>';
+        }).join('') + '</div>' +
+        '<div class="en-dict-letters">' + pool.map(function (c, i) {
+          return '<button type="button" class="en-letter" data-dl="' + i + '">' + c + '</button>';
+        }).join('') + '</div>' +
+        '<div class="en-dict-actions">' +
+          '<button type="button" class="btn btn-ghost" data-dict-del>⌫ 删除</button>' +
+          '<button type="button" class="btn btn-ghost" data-dict-skip>跳过这个词</button>' +
+        '</div>' +
+        '<div class="pi-hint" id="enDictHint">看中文意思，点字母拼出单词</div>' +
+      '</div>';
+    fitText(el.enStage);
+  }
+
+  function dictFlashHint(text) {
+    var h = el.enStage && el.enStage.querySelector('#enDictHint');
+    if (!h) return;
+    h.textContent = text;
+    h.classList.add('on');
+    setTimeout(function () {
+      if (h.parentNode) { h.classList.remove('on'); h.textContent = '看中文意思，点字母拼出单词'; }
+    }, 1500);
+  }
+
+  function dictLetterTap(i) {
+    var d = st.en.dict;
+    if (!d || d.busy) return;
+    var btn = el.enStage.querySelector('[data-dl="' + i + '"]');
+    if (!btn || btn.disabled) return;
+    if (d.typed.length >= d.word.english.length) return;
+    // 记录学生实际点到的字母块（序号+字母）：判题只认他拼出的字母序列
+    d.typed.push({ i: i, c: btn.textContent.charAt(0).toLowerCase() });
+    btn.disabled = true;
+    btn.classList.add('used');
+    var slots = el.enStage.querySelectorAll('.en-slot');
+    var slot = slots[d.typed.length - 1];
+    if (slot) slot.textContent = d.typed[d.typed.length - 1].c;
+    if (d.typed.length === d.word.english.length) dictJudge();
+  }
+
+  function dictDel() {
+    var d = st.en.dict;
+    if (!d || d.busy || !d.typed.length) return;
+    var last = d.typed.pop();
+    var btn = el.enStage.querySelector('[data-dl="' + last.i + '"]');
+    if (btn) { btn.disabled = false; btn.classList.remove('used'); }
+    var slots = el.enStage.querySelectorAll('.en-slot');
+    if (slots[d.typed.length]) slots[d.typed.length].textContent = '';
+  }
+
+  function dictJudge() {
+    var d = st.en.dict;
+    if (!d) return;
+    var guess = d.typed.map(function (t) { return t.c; }).join('');
+    if (guess.toLowerCase() === d.word.english.toLowerCase()) {
+      d.busy = true;
+      d.correct++;
+      sound('star', 3);
+      speak(d.word.english);
+      var slots = el.enStage.querySelectorAll('.en-slot');
+      Array.prototype.forEach.call(slots, function (s) { s.classList.add('good'); });
+      if (el.enCount) el.enCount.textContent = '第 ' + d.idx + ' / ' + d.total + ' 词 · 对 ' + d.correct + ' 跳 ' + d.skipped;
+      setTimeout(function () {
+        if (!st.en.dict) return;
+        if (d.idx >= d.total) enDictFinish();
+        else enDictNext();
+      }, 900);
+    } else {
+      if (!d.missed) { d.wrong++; d.missed = true; }
+      sound('oops');
+      var slots2 = el.enStage.querySelectorAll('.en-slot');
+      Array.prototype.forEach.call(slots2, function (s) { s.classList.add('bad'); });
+      setTimeout(function () {
+        if (!st.en.dict) return;
+        Array.prototype.forEach.call(slots2, function (s) { s.classList.remove('bad'); s.textContent = ''; });
+        d.typed = [];
+        Array.prototype.forEach.call(el.enStage.querySelectorAll('.en-letter'), function (b) {
+          b.disabled = false; b.classList.remove('used');
+        });
+      }, 550);
+      dictFlashHint('再拼一次（不区分大小写）');
+    }
+  }
+
+  function dictSkip() {
+    var d = st.en.dict;
+    if (!d || d.busy) return;
+    d.busy = true;
+    d.skipped++;
+    sound('tap');
+    speak(d.word.english);
+    if (d.idx >= d.total) enDictFinish();
+    else setTimeout(function () { if (st.en.dict) enDictNext(); }, 350);
+  }
+
+  function enDictFinish() {
+    var d = st.en.dict;
+    if (!d || d.finishing) return;
+    d.finishing = true;
+    var who = D.getWho() || {};
+    D.rpc('english_dict_finish', {
+      p_class: who.cls, p_student: who.name, p_unit: st.en.unit,
+      p_correct: d.correct, p_used_ms: Math.max(0, Date.now() - d.startAt)
+    }).then(function (r) {
+      st.dirty = true;
+      if (!r || r.ok === false) {
+        enShowResult({
+          icon: 'x-circle', title: '出了点小问题',
+          stats: '进度没记上，请叫老师看看',
+          btns: '<button type="button" class="btn btn-warn" data-rbtn="again" data-enagain="dict">再试一次</button>' +
+                '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>'
+        });
+        return;
+      }
+      if (!r.round_done) {
+        // 进度没到轮末（多设备同时作答等），继续取词
+        d.finishing = false;
+        enDictNext();
+        return;
+      }
+      setCooldown(300);
+      if (Number(r.reward) > 0 && typeof D.onReward === 'function') {
+        try { D.onReward(r); } catch (e) {}
+      }
+      enShowResult({
+        icon: Number(r.reward) > 0 ? 'trophy' : 'book-open',
+        title: '这一轮默写完成！',
+        stats: '拼对 ' + d.correct + ' 词 · 跳过 ' + d.skipped + ' 词',
+        reward: Number(r.reward) || 0,
+        note: Number(r.reward) > 0
+          ? '每天首次完成一轮得 2 星光 · 下一轮已把本单元词汇随机重排，休息 ' + fmtClock(remainSec()) + ' 后继续'
+          : '今天已经得过默写星光值了，明天再来 · 下一轮已随机重排，休息后可继续巩固',
+        btns: enResultBtns('dict')
+      });
+    }).catch(function () {
+      d.finishing = false;
+      enShowResult({
+        icon: 'x-circle', title: '网络不太顺',
+        stats: '完成记录没记上，检查网络后再试',
+        btns: '<button type="button" class="btn btn-warn" data-rbtn="again" data-enagain="dict">再试一次</button>' +
+              '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>'
+      });
+    });
+  }
+
+  /* ---------- 英语全屏层事件委托 ---------- */
+  function enStageClick(e) {
+    var b = e.target.closest ? e.target.closest('[data-mt],[data-pkslot],[data-pklvl],[data-pkgo],[data-enopt],[data-dl],[data-dict-del],[data-dict-skip]') : null;
+    if (!b || b.disabled) return;
+    if (b.hasAttribute('data-mt')) { enMatchTap(Number(b.getAttribute('data-mt'))); return; }
+    if (b.hasAttribute('data-pkslot')) { sound('tap'); openPkPicker(b.getAttribute('data-pkslot') === 'a' ? 'pkA' : 'pkB'); return; }
+    if (b.hasAttribute('data-pklvl')) {
+      var k = st.en.pk;
+      if (k && !k.playing) { k.level = b.getAttribute('data-pklvl'); sound('tap'); renderPkSetup(); }
+      return;
+    }
+    if (b.hasAttribute('data-pkgo')) { if (st.en.pk && st.en.pk.a && st.en.pk.b) pkBegin(); return; }
+    if (b.hasAttribute('data-enopt')) { pkAnswer(Number(b.getAttribute('data-enopt'))); return; }
+    if (b.hasAttribute('data-dl')) { dictLetterTap(Number(b.getAttribute('data-dl'))); return; }
+    if (b.hasAttribute('data-dict-del')) { dictDel(); return; }
+    if (b.hasAttribute('data-dict-skip')) { dictSkip(); return; }
+  }
+
+  /* ---------------- 换人：座位图 ----------------
+   * 两种用途：
+   *   switch —— 换当前同学（默认）
+   *   pkA / pkB —— 双人PK 选左右两位同学（不切换当前同学）
+   */
   function openSwitch() {
     if (!el.swMask) return;
     renderSwitchBoard();
@@ -1011,6 +1940,7 @@
 
   function closeSwitch() {
     if (el.swMask) el.swMask.hidden = true;
+    if (st.en.pkPick) { st.en.pkPick = ''; return; }   // PK 选人结束不解除锁屏（PK 局还没开始）
     if (!isPlaying()) document.body.classList.remove('pi-lock');
   }
 
@@ -1018,8 +1948,13 @@
     if (!el.swBoard) return;
     var d = (typeof D.getSeats === 'function' && D.getSeats()) || {};
     var names = (d.roster || []).filter(Boolean);
-    var me = String(d.me || who0().name || '').trim();
-    if (el.swWho) el.swWho.textContent = me || '—';
+    var picking = st.en.pkPick === 'pkA' || st.en.pkPick === 'pkB';
+    var me = picking
+      ? (st.en.pkPick === 'pkA' ? (st.en.pk && st.en.pk.b) : (st.en.pk && st.en.pk.a)) || ''  // 高亮对方，提示不能重复
+      : String(d.me || who0().name || '').trim();
+    if (el.swWho) el.swWho.textContent = picking
+      ? '为' + (st.en.pkPick === 'pkA' ? '左边' : '右边') + '选同学'
+      : (me || '—');
     if (!names.length) {
       el.swBoard.innerHTML = '<div class="ch-empty" style="grid-column:1/-1">还没读到同学名单，先回班级墙刷新一下</div>';
       if (el.swPool) { el.swPool.hidden = true; el.swPool.innerHTML = ''; }
@@ -1046,8 +1981,9 @@
         if (!nm) { html += '<div class="ch-sw-seat empty">·</div>'; continue; }
         placed[nm] = 1;
         var mine = nm === me;
-        html += '<button type="button" class="ch-sw-seat' + (mine ? ' me' : '') + '" data-sw="' + D.esc(nm) + '">' +
-          (mine ? '<em>我</em>' : '') + D.esc(nm) + '</button>';
+        var seatCls = mine ? (picking ? ' other' : ' me') : '';
+        html += '<button type="button" class="ch-sw-seat' + seatCls + '" data-sw="' + D.esc(nm) + '">' +
+          (mine && !picking ? '<em>我</em>' : '') + D.esc(nm) + '</button>';
       }
     }
     el.swBoard.innerHTML = html;
@@ -1072,6 +2008,19 @@
     var nm = String(name || '').trim();
     var me = String(who0().name || '').trim();
     if (!nm) return;
+
+    // v225：双人PK 选左右同学 —— 不切当前同学，只填槽位
+    if (st.en.pkPick === 'pkA' || st.en.pkPick === 'pkB') {
+      var other = st.en.pkPick === 'pkA' ? st.en.pk.b : st.en.pk.a;
+      if (nm === other) { sound('oops'); D.toast('两位同学不能是同一个人'); return; }
+      if (st.en.pkPick === 'pkA') st.en.pk.a = nm; else st.en.pk.b = nm;
+      st.en.pkPick = '';
+      closeSwitch();
+      sound('star', 2);
+      renderPkSetup();
+      return;
+    }
+
     if (nm === me) {
       closeSwitch();
       sound('tap');
@@ -1096,8 +2045,10 @@
     st.dirty = false;
     st.rankCache = {};
     st.rankLevel = '';
+    enClearPlay();                       // v225：英语一局状态也整体清空
     if (el.result) el.result.hidden = true;
     if (el.game) el.game.hidden = true;
+    if (el.enGame) el.enGame.hidden = true;
     if (el.ready) el.ready.hidden = true;
     document.body.classList.remove('pi-lock');
     if (el.whoName) el.whoName.textContent = name;
@@ -1142,6 +2093,10 @@
 
   /* 浏览器返回键：优先收掉游戏层；返回 true 表示已处理 */
   function handleBack() {
+    if (st.en.play && el.enGame && !el.enGame.hidden) {   // v225 英语层
+      enQuitConfirm();
+      return true;
+    }
     if (isPlaying()) {
       var p = st.play;
       if (p && !p.submitted) {
@@ -1164,6 +2119,7 @@
     handleBack: handleBack,
     openSwitch: openSwitch,
     closeSwitch: closeSwitch,
+    _en: function () { return st.en; },          // 测试/排查用：只读当前英语局内状态
     refresh: function () { if (st.open) load(); }
   };
 })();

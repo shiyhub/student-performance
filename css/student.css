@@ -2997,6 +2997,8 @@ body.pi-lock { overflow: hidden; }
   position: absolute; top: -1px; right: -1px; padding: 0 4px; border-radius: 0 10px 0 8px;
   background: #4f9dff; color: #fff; font-size: 9px; font-style: normal; font-weight: 800;
 }
+/* v225：PK 选人时「另一位玩家已占用」的提示态 */
+.ch-sw-seat.other { border-color: #e0a03a; background: #fff7e8; color: #8a6a20; }
 .ch-sw-seat:active { transform: scale(.95); }
 .ch-sw-pool { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .ch-sw-pool-tip { width: 100%; font-size: 11px; color: #98a69f; }
@@ -3011,4 +3013,140 @@ body.pi-lock { overflow: hidden; }
 @media (max-width: 380px) {
   .ch-sw-seat { height: 36px; font-size: 10px; }
   .ch-who-btn { padding: 5px 9px; font-size: 11.5px; }
+}
+
+/* ============================================================
+   v225：英语挑战（单词消消乐 / 双人PK / 单词默写）
+   卡片文字一律走 [data-fit] 自适应：短文本放大、长文本收缩，
+   容器固定高度 + overflow hidden，JS 逐级降字号直到放得下。
+   ============================================================ */
+.ch-two.en-single { grid-template-columns: 1fr; }
+
+/* 单元选择（单选 chip 行） */
+.en-units { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.en-unit {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 11px; border-radius: 999px; border: 1.5px solid #e6e2f2;
+  background: #fff; font: inherit; font-size: 12px; font-weight: 700; color: #5a5570;
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.en-unit em { font-style: normal; font-size: 10px; font-weight: 600; color: #a09cb4; }
+.en-unit.on {
+  border-color: #9b8ae6; background: linear-gradient(135deg, #f7f3ff, #eef3ff); color: #4a3f8f;
+}
+.en-unit.on em { color: #7c6bd6; }
+
+/* ---------- 消消乐棋盘 ---------- */
+.en-board { display: grid; gap: 5px; margin-top: 4px; }
+.en-tile {
+  position: relative; height: 46px; padding: 2px 3px;
+  border: 1.5px solid #e2dcf2; border-radius: 10px; background: #fff;
+  display: grid; place-items: center; overflow: hidden;
+  font: inherit; cursor: pointer; user-select: none; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .12s, border-color .15s, opacity .3s, background .15s;
+}
+.en-tile.en { border-color: #cfe0f7; background: #f5f9ff; }
+.en-tile.zh { border-color: #e4dcf6; background: #faf7ff; }
+.en-tile.decor { border: 1px dashed #e6e3f0; background: transparent; color: #cdd2dc; font-size: 13px; cursor: default; }
+.en-tile .en-t {
+  display: block; width: 100%; max-height: 40px; overflow: hidden;
+  font-weight: 700; color: #2b3a35; line-height: 1.15; text-align: center;
+  word-break: break-word;
+}
+.en-tile.en .en-t { color: #2c4a77; }
+.en-tile.zh .en-t { color: #4a3a6b; }
+.en-tile.sel {
+  border-color: #7c6bd6; background: #efe9ff;
+  box-shadow: 0 0 0 2px rgba(124, 107, 214, .35); transform: scale(.96);
+}
+.en-tile.out { opacity: .15; pointer-events: none; transform: scale(.88); }
+.en-tile.bad { border-color: #e0403a; animation: piShake .34s; }
+.en-tile:not(.decor):active { transform: scale(.94); }
+
+/* ---------- 双人PK ---------- */
+.en-pk-setup { padding: 10px 4px 6px; text-align: center; }
+.en-pk-slots { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 0 18px; }
+.en-pk-slot {
+  flex: 1 1 0; max-width: 160px; min-height: 92px; padding: 14px 8px;
+  border: 2px dashed #cfc6f1; border-radius: 16px; background: #fff;
+  font: inherit; cursor: pointer; overflow: hidden;
+}
+.en-pk-slot em {
+  display: block; font-style: normal; font-size: 11px; font-weight: 800;
+  color: #7c6bd6; margin-bottom: 6px; letter-spacing: 2px;
+}
+.en-pk-slot b { display: block; font-size: 17px; font-weight: 800; color: #8a86a0; word-break: break-all; }
+.en-pk-slot.filled { border-style: solid; border-color: #4f9dff; background: #f0f6ff; }
+.en-pk-slot.filled b { color: #1f5fa8; }
+.en-pk-slot:active { transform: scale(.97); }
+.en-pk-vs { flex: 0 0 auto; font-size: 15px; font-weight: 800; color: #b4741f; letter-spacing: 1px; }
+.en-pk-diffs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 14px; }
+.en-pk-diff {
+  padding: 7px 13px; border-radius: 999px; border: 1.5px solid #e6e2f2;
+  background: #fff; font: inherit; font-size: 12px; font-weight: 700; color: #5a5570; cursor: pointer;
+}
+.en-pk-diff.on { border-color: #e2602a; background: #fff3ec; color: #c25322; }
+.en-pk-go { width: 100%; max-width: 260px; }
+.en-pk-go[disabled] { background: #eceaf3; color: #9a94ad; box-shadow: none; cursor: not-allowed; }
+.en-pk-tip { margin-top: 10px; font-size: 11.5px; color: #98a69f; }
+
+.en-pk-q { padding: 8px 4px; text-align: center; }
+.en-pk-turn {
+  display: inline-flex; padding: 4px 14px; border-radius: 999px;
+  font-size: 12px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #7c6bd6, #5a4bb8);
+}
+.en-pk-turn.b { background: linear-gradient(135deg, #4f9dff, #2f7fd6); }
+.en-pk-word {
+  margin: 12px 0 16px; padding: 24px 12px; border-radius: 20px;
+  border: 1.5px solid #e6def9; background: linear-gradient(135deg, #fff, #f7f3ff);
+  font-weight: 800; color: #3b2f6b; line-height: 1.15; overflow: hidden;
+  box-shadow: 0 10px 26px rgba(120, 100, 220, .10);
+}
+.en-pk-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.en-pk-opt {
+  min-height: 56px; padding: 8px 10px; border-radius: 13px;
+  border: 1.5px solid #e2dcf2; background: #fff; font: inherit; font-weight: 700;
+  color: #3b3f52; cursor: pointer; overflow: hidden; display: grid; place-items: center;
+  transition: border-color .15s, background .15s; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.en-pk-opt .en-t { display: block; width: 100%; }
+.en-pk-opt.good { border-color: #35b06a; background: #eafaf0; color: #1f7a46; }
+.en-pk-opt.bad { border-color: #e0403a; background: #fff5f4; color: #b03028; animation: piShake .34s; }
+.en-pk-opt:disabled { cursor: default; }
+
+/* ---------- 单词默写 ---------- */
+.en-dict { padding: 6px 4px; text-align: center; }
+.en-dict-meaning {
+  padding: 26px 14px; border-radius: 20px; overflow: hidden;
+  border: 1.5px solid #e6def9; background: linear-gradient(135deg, #fff, #f7f3ff);
+  font-weight: 800; color: #3b2f6b; line-height: 1.2;
+  box-shadow: 0 10px 26px rgba(120, 100, 220, .10);
+}
+.en-dict-slots { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 16px; }
+.en-slot {
+  width: 34px; height: 44px; border: 2px solid #cfd8ea; border-radius: 9px;
+  background: #fff; display: grid; place-items: center; overflow: hidden;
+  font-size: 19px; font-weight: 800; color: #2b3a35; text-transform: lowercase;
+}
+.en-slot.good { border-color: #35b06a; background: #eafaf0; color: #1f7a46; }
+.en-slot.bad { border-color: #e0403a; animation: piShake .34s; }
+.en-dict-letters { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin-top: 16px; }
+.en-letter {
+  width: 44px; height: 44px; border-radius: 11px; border: 1.5px solid #e2dcf2;
+  background: #fff; font: inherit; font-size: 19px; font-weight: 700; color: #3b3f52;
+  cursor: pointer; text-transform: lowercase; user-select: none; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; box-shadow: 0 3px 0 #e8e2f5;
+  transition: transform .08s, opacity .15s;
+}
+.en-letter:active { transform: translateY(2px); box-shadow: 0 1px 0 #e8e2f5; }
+.en-letter.used, .en-letter:disabled { opacity: .3; cursor: default; }
+.en-dict-actions { display: flex; justify-content: center; gap: 10px; margin-top: 16px; }
+
+@media (max-width: 400px) {
+  .en-tile { height: 42px; }
+  .en-slot { width: 30px; height: 40px; font-size: 17px; }
+  .en-letter { width: 40px; height: 40px; font-size: 17px; }
+  .en-pk-opt { min-height: 50px; }
 }
