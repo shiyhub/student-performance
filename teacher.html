@@ -152,6 +152,7 @@ addEventListener('DOMContentLoaded', function () {
       <button class="tab-btn" data-tab="checkin"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-checklist"/></svg> 打卡管理</button>
       <button class="tab-btn" data-tab="stargame"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 星光挑战</button>
       <a class="tab-btn" href="discipline.html" title="打开纪律委员违纪记录页" onclick="try{var c=document.getElementById('recClass');if(c&&c.value)this.href='discipline.html?class='+encodeURIComponent(c.value);}catch(e){}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg> 违纪记录</a>
+      <a class="tab-btn" href="#" title="把最新未归档违纪名单生成 widget_data.json，放进桌面「违纪浮窗」文件夹，重开浮窗即生效" onclick="return pushWidgetData()"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg> 推送浮窗</a>
     </nav>
 
     <div class="side-foot">
@@ -1501,6 +1502,50 @@ addEventListener('DOMContentLoaded', function () {
 <script src="js/vendor/xlsx.mini.min.js"></script>
 <script src="js/teacher.js"></script>
 <script src="js/exam.js"></script>
+<script>
+/* 推送浮窗名单：拉一次未归档汇总，生成 widget_data.json 下载，放进桌面「违纪浮窗」文件夹 */
+async function pushWidgetData() {
+  try {
+    var cfg = window.SUPABASE_CONFIG;
+    if (!cfg || !cfg.url || !cfg.anonKey) { alert('缺少接口配置（config.js 未加载）'); return false; }
+    var rc = document.getElementById('recClass'), fc = document.getElementById('filterClass');
+    var cls = (rc && rc.value) || (fc && fc.value) || '';
+    var api = cfg.url + '/rest/v1/discipline_active_summary?select=*&order=total.desc';
+    if (cls) api += '&class=eq.' + encodeURIComponent(cls);
+    var res = await fetch(api, { headers: { apikey: cfg.anonKey, Authorization: 'Bearer ' + cfg.anonKey } });
+    if (!res.ok) throw new Error('接口返回 ' + res.status);
+    var rows = await res.json();
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var d = new Date();
+    var when = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var out = {
+      class: cls || '全部班级',
+      updated_at: when,
+      note: '',
+      students: rows.map(function (r) {
+        return {
+          name: r.student_name || '',
+          total: Number(r.total || 0),
+          types: (r.types || []).map(function (t) { return { name: t.name || t.key || '', count: Number(t.count || 0) }; }),
+          last_at: r.last_at || ''
+        };
+      })
+    };
+    var blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'widget_data.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+    toast('浮窗名单已生成（' + out.students.length + ' 人）：把下载的 widget_data.json 放进桌面「违纪浮窗」文件夹，重开浮窗生效');
+  } catch (e) {
+    alert('推送失败：' + e.message + '\n若提示 404，请先在 Supabase 执行 database/148-discipline.sql');
+  }
+  return false;
+}
+</script>
 <script>document.addEventListener("contextmenu",function(e){e.preventDefault();});</script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{});});}</script>
 </body>
