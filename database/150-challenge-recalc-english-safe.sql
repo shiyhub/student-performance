@@ -331,105 +331,113 @@ create table if not exists public.challenge_restore_log (
 alter table public.challenge_restore_log enable row level security;
 revoke all on public.challenge_restore_log from anon, authenticated;
 
--- 2.2 现状快照：应发（scored 表）/ 实发（attempt）/ 清零前实发
-drop table if exists _en_fix;
-create temp table _en_fix as
-with should as (
-  select class, student_name, sum(reward)::int as r from (
-    select class, student_name, reward from public.english_match_scored
-    union all
-    select class, student_name, reward from public.english_dict_scored where reward > 0
-  ) t
-  group by class, student_name
-), has as (
-  select class, student_name, sum(coalesce(reward, 0))::int as r
-    from public.challenge_attempt
-   where game_key in ('en_match', 'en_dict')
-   group by class, student_name
-)
-select coalesce(s.class, h.class)               as class,
-       coalesce(s.student_name, h.student_name) as student_name,
-       coalesce(s.r, 0)                         as should_sum,
-       coalesce(h.r, 0)                         as before_sum,
-       0                                        as after_sum,
-       coalesce(s.r, 0) - coalesce(h.r, 0)      as delta
-  from should s
-  full join has h
-    on h.class = s.class and h.student_name = s.student_name;
-
--- 2.3 先把英语记录的 reward 归零，再按 scored 表逐档补到最早那条通关记录
---     （先清后补，保证「每档/每天恰好一条承载发奖额」，重复执行也不会叠加）
-update public.challenge_attempt
-   set reward = 0
- where game_key in ('en_match', 'en_dict')
-   and coalesce(reward, 0) <> 0;
-
--- 单词消消乐：每个 (单元, 级别) 只补一次，补到最早的通关记录
-with pick as (
-  select s.class, s.student_name, s.unit, s.level, s.reward,
-         (select a.id from public.challenge_attempt a
-           where a.class = s.class and a.student_name = s.student_name
-             and a.game_key = 'en_match'
-             and a.level_key = s.unit || ':' || s.level
-             and a.done
-           order by a.created_at asc, a.id asc
-           limit 1) as aid
-    from public.english_match_scored s
-   where s.reward > 0
-)
-update public.challenge_attempt a
-   set reward = p.reward
-  from pick p
- where a.id = p.aid;
-
--- 单词默写：每天只补一次，补到当天最早的通关记录
-with pick as (
-  select s.class, s.student_name, s.day, s.reward,
-         (select a.id from public.challenge_attempt a
-           where a.class = s.class and a.student_name = s.student_name
-             and a.game_key = 'en_dict'
-             and a.done
-             and (a.created_at at time zone 'Asia/Shanghai')::date = s.day
-           order by a.created_at asc, a.id asc
-           limit 1) as aid
-    from public.english_dict_scored s
-   where s.reward > 0
-)
-update public.challenge_attempt a
-   set reward = p.reward
-  from pick p
- where a.id = p.aid;
-
--- 2.4 补回后的实发合计
-update _en_fix f
-   set after_sum = coalesce((
-     select sum(coalesce(a.reward, 0))::int
-       from public.challenge_attempt a
-      where a.class = f.class and a.student_name = f.student_name
-        and a.game_key in ('en_match', 'en_dict')
-   ), 0);
-
--- 2.5 同步星光值：只处理「补回后与应发完全一致」的学生
---     补不上的（历史记录被删）留给自检报警，不擅自加分
+-- 2.2 整个过程放在一个 do 块里：快照 → 清零 → 逐档补回 → 同步星光值
+--     不用临时表：临时表只在当前会话当前事务里有效，SQL Editor 里
+--     分段执行 / 连接被回收时会报 relation "_en_fix" does not exist
 do $$
 declare
-  v_rec   record;
-  v_xp0   int;
-  v_xp1   int;
-  v_real  int;
-  v_rate  int := 1;
+  v_snap jsonb;
+  v_rate int := 1;
+  v_rec  record;
+  v_xp0  int;
+  v_xp1  int;
+  v_real int;
 begin
   select coalesce(value, 1)::int into v_rate
     from public.star_config where key = 'star_to_class_xp';
 
+  -- 快照：应发（scored 表）/ 补回前实发（attempt）
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'class', x.c, 'student_name', x.n,
+           'should_sum', x.sr, 'before_sum', x.hr)), '[]'::jsonb)
+    into v_snap
+    from (
+  with should as (
+    select class, student_name, sum(reward)::int as r from (
+      select class, student_name, reward from public.english_match_scored
+      union all
+      select class, student_name, reward from public.english_dict_scored where reward > 0
+    ) t
+    group by class, student_name
+  ), has as (
+    select class, student_name, sum(coalesce(reward, 0))::int as r
+      from public.challenge_attempt
+     where game_key in ('en_match', 'en_dict')
+     group by class, student_name
+  )
+  select coalesce(s.class, h.class)               as c,
+         coalesce(s.student_name, h.student_name) as n,
+         coalesce(s.r, 0)                         as sr,
+         coalesce(h.r, 0)                         as hr
+    from should s
+    full join has h
+      on h.class = s.class and h.student_name = s.student_name
+  ) x;
+
+    -- 2.3 先把英语记录的 reward 归零，再按 scored 表逐档补到最早那条通关记录
+    --     （先清后补，保证「每档/每天恰好一条承载发奖额」，重复执行也不会叠加）
+    update public.challenge_attempt
+     set reward = 0
+   where game_key in ('en_match', 'en_dict')
+     and coalesce(reward, 0) <> 0;
+
+  -- 单词消消乐：每个 (单元, 级别) 只补一次，补到最早的通关记录
+  with pick as (
+    select s.class, s.student_name, s.unit, s.level, s.reward,
+           (select a.id from public.challenge_attempt a
+             where a.class = s.class and a.student_name = s.student_name
+               and a.game_key = 'en_match'
+               and a.level_key = s.unit || ':' || s.level
+               and a.done
+             order by a.created_at asc, a.id asc
+             limit 1) as aid
+      from public.english_match_scored s
+     where s.reward > 0
+  )
+  update public.challenge_attempt a
+     set reward = p.reward
+    from pick p
+   where a.id = p.aid;
+
+  -- 单词默写：每天只补一次，补到当天最早的通关记录
+  with pick as (
+    select s.class, s.student_name, s.day, s.reward,
+           (select a.id from public.challenge_attempt a
+             where a.class = s.class and a.student_name = s.student_name
+               and a.game_key = 'en_dict'
+               and a.done
+               and (a.created_at at time zone 'Asia/Shanghai')::date = s.day
+             order by a.created_at asc, a.id asc
+             limit 1) as aid
+      from public.english_dict_scored s
+     where s.reward > 0
+  )
+  update public.challenge_attempt a
+     set reward = p.reward
+    from pick p
+   where a.id = p.aid;
+
+  -- 2.4 同步星光值：只处理「补回后与应发完全一致」的学生
+  --     补不上的（历史记录被删）留给自检报警，不擅自加分
   for v_rec in
-    select f.class, f.student_name, f.should_sum, f.before_sum, f.after_sum,
-           f.after_sum - f.before_sum as delta
-      from _en_fix f
-     where f.after_sum = f.should_sum
-       and f.after_sum <> f.before_sum
-     order by f.class, f.student_name
+    select b.class, b.student_name, b.should_sum, b.before_sum,
+           coalesce((select sum(coalesce(a.reward, 0))::int
+                       from public.challenge_attempt a
+                      where a.class = b.class
+                        and a.student_name = b.student_name
+                        and a.game_key in ('en_match', 'en_dict')), 0) as after_sum
+      from (
+        select (e ->> 'class')           as class,
+               (e ->> 'student_name')    as student_name,
+               (e ->> 'should_sum')::int as should_sum,
+               (e ->> 'before_sum')::int as before_sum
+          from jsonb_array_elements(v_snap) e
+      ) b
+     order by b.class, b.student_name
   loop
+    continue when v_rec.after_sum <> v_rec.should_sum;
+    continue when v_rec.after_sum = v_rec.before_sum;
+
     select coalesce(xp, 0) into v_xp0
       from public.student_info
      where class = v_rec.class and student_name = v_rec.student_name
@@ -438,7 +446,7 @@ begin
       continue;
     end if;
 
-    v_xp1  := greatest(0, v_xp0 + v_rec.delta);
+    v_xp1  := greatest(0, v_xp0 + (v_rec.after_sum - v_rec.before_sum));
     v_real := v_xp1 - v_xp0;
 
     update public.student_info
@@ -668,8 +676,6 @@ select
     where student_name = '谭欣龙' order by class limit 1)                   as "谭欣龙星光值",
   (select coalesce(sum(xp), 0) from public.xp_log
     where source = 'star_game' and student_name = '谭欣龙')                 as "谭欣龙挑战流水";
-
-drop table if exists _en_fix;
 
 -- ------------------------------------------------------------
 -- 5. 明细：英语挑战发奖记录（核对用，可单独选中执行）
