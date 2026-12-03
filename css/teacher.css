@@ -854,14 +854,14 @@ html[data-device="pc"] #tabSeat { max-width: none; }
 .sg-row .sg-save { margin-left: auto; }
 
 .sg-log-row {
-  display: grid; align-items: center; gap: 8px;
-  grid-template-columns: 132px 64px 104px 52px 1fr;
+  display: grid; align-items: center; gap: 6px;
+  grid-template-columns: 92px minmax(110px, 1.6fr) 88px 42px 82px;
   padding: 7px 4px; border-bottom: 1px dashed #eee5dc; font-size: 13px;
 }
 .sg-log-row:last-child { border-bottom: none; }
 .sg-log-row.no { color: #9a8d83; }
 .sg-log-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sg-log-lv { color: #8a7a6e; }
+.sg-log-lv { color: #8a7a6e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-log-res { color: #2f7d5f; font-weight: 700; }
 .sg-log-row.no .sg-log-res { color: #b08a4a; font-weight: 600; }
 .sg-log-reward { color: #b8781a; font-weight: 700; }

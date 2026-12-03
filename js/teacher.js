@@ -6075,18 +6075,26 @@ function renderStarLevels() {
     box.innerHTML = '<p class="text-muted">还没有难度档位，请先执行 143 号脚本。</p>';
     return;
   }
-  box.innerHTML = sgState.levels.map(l => `
+  box.innerHTML = sgState.levels.map(l => {
+    const isPi = l.game_key === 'pi';
+    const amtLabel = isPi ? '题量' : '数量';
+    const amtTitle = isPi ? '题量：π 到几 π' : '数量：本局要配对/默写的词数上限';
+    const rewardTitle = isPi
+      ? '完成的基础星光值；速度评级另加 1 / 3 / 5'
+      : '完成一次的固定星光值（该游戏不参与速度评级，按首次通关发放）';
+    return `
     <div class="ck-row sg-row${l.enabled ? '' : ' off'}" data-id="${esc(l.id)}" data-game="${esc(l.game_key)}" data-key="${esc(l.level_key)}">
       <div class="sg-name"><b>${esc(l.name)}</b><em>${esc(l.game_key)} / ${esc(l.level_key)}</em></div>
-      <label class="sg-f"><span>题量</span><input class="input" type="number" data-f="max_n" value="${Number(l.max_n) || 0}" min="2" max="200" title="题量：π 到几 π"></label>
+      <label class="sg-f"><span>${amtLabel}</span><input class="input" type="number" data-f="max_n" value="${Number(l.max_n) || 0}" min="2" max="200" title="${amtTitle}"></label>
       <label class="sg-f"><span>限时</span><input class="input" type="number" data-f="seconds" value="${Number(l.seconds) || 0}" min="20" max="3600" title="限时（秒）"><i>秒</i></label>
-      <label class="sg-f"><span>基础分</span><input class="input" type="number" data-f="reward" value="${Number(l.reward) || 0}" min="0" max="50" title="完成的基础星光值；速度评级另加 1 / 3 / 5"><i>星光</i></label>
+      <label class="sg-f"><span>${isPi ? '基础分' : '固定分'}</span><input class="input" type="number" data-f="reward" value="${Number(l.reward) || 0}" min="0" max="50" title="${rewardTitle}"><i>星光</i></label>
       <label class="sg-f"><span>冷却</span><input class="input" type="number" data-f="cooldown_sec" value="${Number(l.cooldown_sec) || 0}" min="0" max="86400" title="挑战后冷却（秒）"><i>秒</i></label>
       <label class="ck-en"><input type="checkbox" data-f="enabled"${l.enabled ? ' checked' : ''}>启用</label>
       <span class="sg-stat" title="已完成 / 总次数">完成 ${Number(l.ok_count) || 0} / ${Number(l.try_count) || 0}</span>
       <button type="button" class="btn btn-primary sg-save">保存</button>
-    </div>`).join('') + `
-    <p class="text-muted" style="margin:6px 0 0;font-size:12px;">改完点这一行的「保存」。停用的难度学生端会显示「未开放」，历史成绩仍然保留。</p>`;
+    </div>`;
+  }).join('') + `
+    <p class="text-muted" style="margin:6px 0 0;font-size:12px;">改完点这一行的「保存」。停用的难度学生端会显示「未开放」，历史成绩仍然保留。<br>圆周率速算：基础分 + 速度评级（≤50% 强者 +1 / ≤40% 优秀 +3 / ≤30% 驾轻就熟 +5，只取最高档），每人每档只按最好成绩发一次。英语游戏：固定分，按首次通关 / 每天一轮发放，不参与速度评级。</p>`;
 }
 
 async function saveStarLevel(row) {
@@ -6141,7 +6149,7 @@ async function loadStarGameLog() {
   box.innerHTML = rows.map(r => `
     <div class="sg-log-row${r.done ? '' : ' no'}">
       <span class="sg-log-name">${esc(r.student_name)}</span>
-      <span class="sg-log-lv">${esc(r.level_name || '')}${r.tier ? ' · ' + ({ master: '驾轻就熟', great: '优秀', good: '强者' }[r.tier] || '') : ''}</span>
+      <span class="sg-log-lv" title="${esc((r.game_name ? r.game_name + ' · ' : '') + (r.level_name || ''))}">${r.game_name ? esc(r.game_name) + ' · ' : ''}${esc(r.level_name || '')}${r.tier ? ' · ' + ({ master: '驾轻就熟', great: '优秀', good: '强者' }[r.tier] || '') : ''}</span>
       <span class="sg-log-res">${r.done ? sgFmtMs(r.used_ms) : ((r.correct || 0) + '/' + (r.total || 0) + ' 题')}</span>
       <span class="sg-log-reward">${r.reward ? '+' + r.reward : ''}</span>
       <span class="sg-log-time">${fmtTime(r.created_at)}</span>
