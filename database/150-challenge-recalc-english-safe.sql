@@ -483,6 +483,69 @@ select a.class, a.student_name, 'star_game',
  where coalesce(a.reward, 0) > 0;
 
 -- ------------------------------------------------------------
+-- 3.4 教师端档位统计：英语记录按「单元:级别」存，精确匹配永远 0/0
+--     改为：圆周率精确匹配；其它游戏按 `...:级别` 后缀匹配
+-- ------------------------------------------------------------
+create or replace function public.get_challenge_admin_config()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_g      jsonb := public.shop_admin_guard();
+  v_games  jsonb;
+  v_levels jsonb;
+begin
+  if not (v_g ->> 'ok')::boolean then
+    return jsonb_build_object('ok', false, 'reason', 'unauthorized');
+  end if;
+
+  select coalesce(jsonb_agg(x order by x_sort, x_key), '[]'::jsonb)
+    into v_games
+    from (
+      select jsonb_build_object(
+               'key', g.key, 'name', g.name,
+               'icon', coalesce(g.icon, ''), 'intro', coalesce(g.intro, ''),
+               'enabled', g.enabled, 'sort_order', g.sort_order
+             ) as x,
+             g.sort_order as x_sort, g.key as x_key
+        from public.challenge_game g
+    ) s;
+
+  select coalesce(jsonb_agg(x order by x_sort, x_key), '[]'::jsonb)
+    into v_levels
+    from (
+      select jsonb_build_object(
+               'id', l.id, 'game_key', l.game_key, 'level_key', l.level_key,
+               'name', l.name, 'max_n', l.max_n, 'seconds', l.seconds,
+               'reward', l.reward, 'cooldown_sec', l.cooldown_sec,
+               'note', coalesce(l.note, ''), 'enabled', l.enabled,
+               'sort_order', l.sort_order,
+               'try_count', (select count(*)::int from public.challenge_attempt a
+                              where a.game_key = l.game_key
+                                and (a.level_key = l.level_key
+                                     or (l.game_key <> 'pi'
+                                         and a.level_key like '%:' || l.level_key))),
+               'ok_count',  (select count(*)::int from public.challenge_attempt a
+                              where a.game_key = l.game_key and a.done
+                                and (a.level_key = l.level_key
+                                     or (l.game_key <> 'pi'
+                                         and a.level_key like '%:' || l.level_key)))
+             ) as x,
+             l.sort_order as x_sort, l.level_key as x_key
+        from public.challenge_level l
+    ) s;
+
+  return jsonb_build_object('ok', true, 'games', v_games, 'levels', v_levels);
+end;
+$$;
+
+revoke execute on function public.get_challenge_admin_config() from public;
+grant  execute on function public.get_challenge_admin_config() to authenticated;
+
+-- ------------------------------------------------------------
 -- 3.5 教师端「挑战记录」补游戏名
 --     英语三个游戏的 level_name 只写「Unit 1·进阶级」，看不出是消消乐还是默写，
 --     这里把 game_key / game_name 一并返回，前端按游戏名分组显示
