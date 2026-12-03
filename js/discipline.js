@@ -21,6 +21,7 @@ const ready = !!supabase &&
 const LS_CLS = 'sp_disc_class_v1';
 const LS_ME  = 'sp_disc_me_v1';
 const SEAT_ROWS = 7, SEAT_COLS = 6;   // 与教师端座位编排一致
+const MONITORS = ['谭欣龙', '卿泽懿', '杨雨婷', '谭雪琪'];   // 纪律委员固定四人
 const S = {
   cls: '',
   me: '',
@@ -85,7 +86,12 @@ async function init() {
   const saved = loadLS(LS_CLS);
   const pick = urlCls || saved || classes[0] || '';
   if (classes.includes(pick)) sel.value = pick;
-  $('inpMe').value = loadLS(LS_ME);
+  // 记录人：固定四人下拉，记住上次选择
+  const meSel = $('inpMe');
+  meSel.innerHTML = '<option value="">选择记录人…</option>' +
+    MONITORS.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  const savedMe = loadLS(LS_ME);
+  if (MONITORS.includes(savedMe)) meSel.value = savedMe;
   $('boardLink').href = 'discipline-board.html?class=' + encodeURIComponent(currentClass());
 
   S.me = $('inpMe').value.trim();
@@ -245,7 +251,7 @@ function paintDrafts(rows) {
 /* ===== 批量提交 ===== */
 async function submitBatch() {
   const me = S.me;
-  if (!me) { toast('请先填写记录人姓名', false); $('inpMe').focus(); return; }
+  if (!me) { toast('请先选择记录人', false); $('inpMe').focus(); return; }
   const rows = collectDrafts();
   if (!rows.length) { toast('请先在座位表点选同学', false); return; }
   const bad = rows.find(r => !r.type);
@@ -516,8 +522,8 @@ function bind() {
     await reloadAll();
   });
 
-  // 记录人
-  $('inpMe').addEventListener('input', () => {
+  // 记录人（固定四选一）
+  $('inpMe').addEventListener('change', () => {
     S.me = $('inpMe').value.trim();
     try { localStorage.setItem(LS_ME, S.me); } catch (e) {}
   });
