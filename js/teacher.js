@@ -1440,9 +1440,33 @@ async function saveRecordModal() {
     if (recState.mode === 'create') {
       payload.class = recState.cls;
       payload.student_name = recState.student;
-      const { error } = await supabase.from('daily_record').insert(payload);
-      if (error) throw error;
-      toast('已新增记录');
+      // v229：一名学生一天只应有一条日常记录（151 号已加唯一索引）。
+      // 新增前先查同日是否已有记录，有则合并进那条，避免整条重复加分。
+      const { data: exist, error: qErr } = await supabase.from('daily_record')
+        .select('id, behavior')
+        .eq('class', payload.class)
+        .eq('student_name', payload.student_name)
+        .eq('record_date', payload.record_date)
+        .maybeSingle();
+      if (qErr) throw qErr;
+      if (exist) {
+        const oldItems = (exist.behavior && Array.isArray(exist.behavior.items))
+          ? exist.behavior.items.filter(it => it && typeof it === 'object') : [];
+        const newIds = new Set((behavior.items || []).map(it => it.id));
+        const merged = oldItems.filter(it => !newIds.has(it.id)).concat(behavior.items || []);
+        const { error } = await supabase.from('daily_record').update({
+          behavior: { mood: behavior.mood, items: merged },
+          semester: payload.semester,
+          self_evaluation: payload.self_evaluation,
+          teacher_comment: payload.teacher_comment
+        }).eq('id', exist.id);
+        if (error) throw error;
+        toast('该生当天已有记录，本次已合并进去');
+      } else {
+        const { error } = await supabase.from('daily_record').insert(payload);
+        if (error) throw error;
+        toast('已新增记录');
+      }
     } else {
       const { error } = await supabase.from('daily_record').update(payload).eq('id', recState.id);
       if (error) throw error;

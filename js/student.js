@@ -4066,6 +4066,8 @@ async function onSubmit() {
         needIdentity();     // 保留已勾选的表现，换个名字就能提交
       } else if (subRes && subRes.reason === 'empty_items') {
         toast('请至少选择一项表现再提交');
+      } else if (subRes && subRes.reason === 'duplicated') {
+        toast('这些表现之前已经记录过了，不用重复提交');
       } else {
         toast('提交失败，请重试');
       }
