@@ -2957,6 +2957,7 @@ function shopItemTile(it) {
   const price = Number(it.price) || 0;
   const pay = it.pay_price == null ? price : Number(it.pay_price);
   const held = Number(it.held) || 0;
+  const cool = Number(it.cooldown_left) || 0;   // 日常卡冷却剩余天数，0 = 可购买
   const afford = state.wallet.balance >= pay;
   let thumb;
   if (it.item_type === 'avatar') {
@@ -2974,11 +2975,13 @@ function shopItemTile(it) {
   let btn;
   if (it.item_type === 'daily') {
     // 日常卡可重复购买：持有中显示「使用」，下方始终保留购买按钮
+    // v230：14 天冷却期内不给买，按钮位换成冷却提示
+    const buyBtn = price === 0
+      ? `<button type="button" class="shop-btn use" data-buy="${it.item_key}">领取</button>`
+      : `<button type="button" class="shop-btn buy${afford ? '' : ' poor'}" data-buy="${it.item_key}">${I.star()} ${priceHTML(price, pay)}</button>`;
     btn = `<div class="shop-btn-row">` +
       (held > 0 ? `<button type="button" class="shop-btn use" data-use-card="${it.item_key}">使用${held > 1 ? ` ${held}` : ''}</button>` : '') +
-      (price === 0
-        ? `<button type="button" class="shop-btn use" data-buy="${it.item_key}">领取</button>`
-        : `<button type="button" class="shop-btn buy${afford ? '' : ' poor'}" data-buy="${it.item_key}">${I.star()} ${priceHTML(price, pay)}</button>`) +
+      (cool > 0 ? `<span class="shop-btn cooling">冷却 ${cool} 天</span>` : buyBtn) +
       `</div>`;
   } else {
     btn = equipped
@@ -2992,6 +2995,7 @@ function shopItemTile(it) {
   return `<div class="shop-item${owned ? ' owned' : ''}">
       ${thumb}
       <div class="shop-name">${esc(it.name || it.item_key)}</div>
+      ${it.note ? `<div class="shop-note">${esc(it.note)}</div>` : ''}
       ${btn}
     </div>`;
 }
@@ -3105,6 +3109,7 @@ async function buyShopItem(key, btn) {
     if (!res.ok) {
       sfx.oops();
       if (res.reason === 'not_enough') toast(`还差 ${Number(res.price || 0) - Number(res.balance || 0)} 星光值`);
+      else if (res.reason === 'cooldown') toast(`冷却中，还有 ${Number(res.days_left) || 1} 天`);
       else if (res.reason === 'owned') toast('这件已经拥有啦');
       else toast('兑换失败，请稍后再试');
       if (btn) btn.disabled = false;
