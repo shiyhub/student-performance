@@ -1230,16 +1230,16 @@
         '<div class="ch-lv" data-c="dict">' +
           '<div class="ch-lv-dot">默写</div>' +
           '<div class="ch-lv-main">' +
-            '<div class="ch-lv-name">单词默写 · 完成一轮 +2 星光</div>' +
+            '<div class="ch-lv-name">单词默写 · 整轮全对 +2 星光</div>' +
             '<div class="ch-lv-meta">' + D.esc(info) + '</div>' +
-            '<div class="ch-lv-best">' + (today ? '今天已经得过默写星光值，明天再来' : '今天还没得过 · 按单元词表顺序出题，不重复') + '</div>' +
+            '<div class="ch-lv-best">' + (today ? '今天已经得过默写星光值，明天再来' : '今天还没得过 · 按单元词表顺序出题，不重复 · 跳过这个词不计分') + '</div>' +
           '</div>' +
           '<div class="ch-lv-right">' +
             '<span class="ch-lv-reward' + (today ? ' claimed' : '') + '">' + (today ? '今日已得' : '+2 星光') + '</span>' +
             '<button type="button" class="ch-lv-btn" data-start="dict">开始</button>' +
           '</div>' +
         '</div>';
-      if (el.tip) el.tip.textContent = '完成一轮得 2 星光（每天一次）· 中途退出进度保留 · 打完一轮休息 5 分钟';
+      if (el.tip) el.tip.textContent = '整轮全部拼对得 2 星光（每天一次）· 跳过或没拼对不计分 · 中途退出进度保留 · 打完一轮休息 5 分钟';
     }
 
     if (el.levels) el.levels.innerHTML = html || '<div class="ch-empty">老师还没有开放内容</div>';
@@ -1717,11 +1717,31 @@
     enDictNext();
   }
 
-  function enDictNext() {
+  // flag: 'ok' = 上一个词拼对了，'skip' = 上一个词跳过（服务端按此累计本轮成绩）
+  // 152 号脚本上线前的过渡：服务端还没有 p_ok / p_skip 参数时自动退回旧调用，别让学生玩不了
+  var enDictLegacy = false;
+  function enDictRpc(fn, base, flag) {
+    if (enDictLegacy) return D.rpc(fn, base);
+    var a = {}, k;
+    for (k in base) a[k] = base[k];
+    a.p_ok = flag === 'ok';
+    a.p_skip = flag === 'skip';
+    return D.rpc(fn, a).catch(function (e) {
+      var msg = String((e && (e.message || e.hint || e)) || '');
+      if (/p_ok|p_skip/.test(msg)) {
+        enDictLegacy = true;
+        try { D.toast('服务端规则还没更新，本局先按旧方式记录'); } catch (e2) {}
+        return D.rpc(fn, base);
+      }
+      throw e;
+    });
+  }
+
+  function enDictNext(flag) {
     var who = D.getWho() || {};
-    D.rpc('english_dict_fetch', {
+    enDictRpc('english_dict_fetch', {
       p_class: who.cls, p_student: who.name, p_unit: st.en.unit
-    }).then(function (d) {
+    }, flag).then(function (d) {
       if (!d || d.ok === false) {
         if (d && d.reason === 'cooldown') {
           setCooldown(d.remain_sec || 0);
@@ -1785,7 +1805,7 @@
           '<button type="button" class="btn btn-ghost" data-dict-del>⌫ 删除</button>' +
           '<button type="button" class="btn btn-ghost" data-dict-skip>跳过这个词</button>' +
         '</div>' +
-        '<div class="pi-hint" id="enDictHint">看中文意思，点字母拼出单词</div>' +
+        '<div class="pi-hint" id="enDictHint">看中文意思，点字母拼出单词 · 全部拼对才得星光，跳过不计分</div>' +
       '</div>';
     fitText(el.enStage);
   }
@@ -1796,7 +1816,7 @@
     h.textContent = text;
     h.classList.add('on');
     setTimeout(function () {
-      if (h.parentNode) { h.classList.remove('on'); h.textContent = '看中文意思，点字母拼出单词'; }
+      if (h.parentNode) { h.classList.remove('on'); h.textContent = '看中文意思，点字母拼出单词 · 全部拼对才得星光，跳过不计分'; }
     }, 1500);
   }
 
@@ -1840,8 +1860,8 @@
       if (el.enCount) el.enCount.textContent = '第 ' + d.idx + ' / ' + d.total + ' 词 · 对 ' + d.correct + ' 跳 ' + d.skipped;
       setTimeout(function () {
         if (!st.en.dict) return;
-        if (d.idx >= d.total) enDictFinish();
-        else enDictNext();
+        if (d.idx >= d.total) enDictFinish('ok');
+        else enDictNext('ok');
       }, 900);
     } else {
       if (!d.missed) { d.wrong++; d.missed = true; }
@@ -1867,19 +1887,20 @@
     d.skipped++;
     sound('tap');
     speak(d.word.english);
-    if (d.idx >= d.total) enDictFinish();
-    else setTimeout(function () { if (st.en.dict) enDictNext(); }, 350);
+    dictFlashHint('这个词跳过了，本轮不计星光值');
+    if (d.idx >= d.total) enDictFinish('skip');
+    else setTimeout(function () { if (st.en.dict) enDictNext('skip'); }, 350);
   }
 
-  function enDictFinish() {
+  function enDictFinish(flag) {
     var d = st.en.dict;
     if (!d || d.finishing) return;
     d.finishing = true;
     var who = D.getWho() || {};
-    D.rpc('english_dict_finish', {
+    enDictRpc('english_dict_finish', {
       p_class: who.cls, p_student: who.name, p_unit: st.en.unit,
       p_correct: d.correct, p_used_ms: Math.max(0, Date.now() - d.startAt)
-    }).then(function (r) {
+    }, flag).then(function (r) {
       st.dirty = true;
       if (!r || r.ok === false) {
         enShowResult({
@@ -1902,12 +1923,15 @@
       }
       enShowResult({
         icon: Number(r.reward) > 0 ? 'trophy' : 'book-open',
-        title: '这一轮默写完成！',
-        stats: '拼对 ' + d.correct + ' 词 · 跳过 ' + d.skipped + ' 词',
+        title: Number(r.reward) > 0 ? '这一轮默写完成！' : '这一轮没算数',
+        stats: '拼对 ' + (Number(r.correct) || 0) + ' 词 · 跳过 ' + (Number(r.skipped) || 0) + ' 词' +
+               '（共 ' + (Number(r.total) || d.total || 0) + ' 词）',
         reward: Number(r.reward) || 0,
         note: Number(r.reward) > 0
           ? '每天首次完成一轮得 2 星光 · 下一轮已把本单元词汇随机重排，休息 ' + fmtClock(remainSec()) + ' 后继续'
-          : '今天已经得过默写星光值了，明天再来 · 下一轮已随机重排，休息后可继续巩固',
+          : (r.reason === 'incomplete'
+              ? '这一轮有跳过或没拼完的词，不计星光值 · 整轮全部拼对才能得 2 星光，下一轮已随机重排，休息后可重来'
+              : '今天已经得过默写星光值了，明天再来 · 下一轮已随机重排，休息后可继续巩固'),
         btns: enResultBtns('dict')
       });
     }).catch(function () {
