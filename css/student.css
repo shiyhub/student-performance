@@ -2686,6 +2686,14 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 }
 .ch-game.soon { opacity: .5; cursor: default; border-style: dashed; }
 .ch-game.soon:hover { transform: none; box-shadow: none; }
+/* v232：纯娱乐入口（英语怪兽）—— 虚线框 + 暖色，与可计分游戏区分开 */
+.ch-game.fun { border-style: dashed; border-color: #dcd0f7; background: #fdfbff; text-decoration: none; }
+.ch-game.fun .ch-game-ico { background: #fff3e0; color: #b4741f; }
+.ch-game.fun .ch-game-txt b { color: #3a3350; }
+.ch-game.fun .ch-game-n {
+  color: #b4741f; background: #fff4dd; border: 1px solid #f3dfb6;
+  border-radius: 999px; padding: 2px 8px;
+}
 .ch-game-ico {
   flex: 0 0 auto; width: 38px; height: 38px; border-radius: 11px;
   display: grid; place-items: center; background: #f1edff; color: #6b5bd2;

@@ -1,0 +1,2206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport">
+<title>英语怪兽 · 星光挑战</title>
+<style>
+:root{
+  --page:#0b161d;
+  --ink:#101c26; --night:#12222d; --night-hi:#172b38; --hill:#0c1922; --hill2:#09141b;
+  --paper:#f2e8d2; --sand:#d8c69c; --sand-d:#b8a377;
+  --coral:#e4572e; --coral-d:#b23c1c; --mustard:#f0a92b; --mustard-d:#c9821a; --teal:#2a8c82; --teal-d:#1b5f58;
+  --ink-60:#4b5a66; --ink-40:#6b7883; --ink-30:rgba(16,28,38,.3); --ink-25:rgba(16,28,38,.25);
+  --r-ctl:4px; --r-box:6px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--page);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.7;line-break:strict;overscroll-behavior:none}
+#app{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+canvas{display:block;touch-action:none;border-radius:var(--r-ctl);box-shadow:0 0 0 2px var(--page),6px 8px 0 rgba(0,0,0,.35)}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(11,22,29,.9);overflow:auto}
+.hidden{display:none!important}
+.card{width:min(400px,100%);background:var(--paper);border:2px solid var(--ink);border-radius:var(--r-box);padding:20px;color:var(--ink);box-shadow:6px 8px 0 rgba(0,0,0,.45)}
+h1{margin:0 0 8px;font-size:26px;line-height:1.3;font-weight:700;letter-spacing:.04em}
+.sub{margin:0 0 16px;font-size:13px;color:var(--ink-60)}
+.sub:empty{display:none}
+.lbl{font-size:12px;color:var(--ink-40);margin:16px 0 8px;letter-spacing:.06em}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid var(--ink-30);background:transparent;color:var(--ink);border-radius:var(--r-ctl);padding:8px 12px;font-size:13px;line-height:1.4;cursor:pointer;user-select:none}
+.chip.on{background:var(--mustard);border-color:var(--ink);font-weight:700}
+.chip small{opacity:.6;margin-left:4px;font-weight:400}
+#pv{display:block;width:100%;height:124px;background:var(--night);border:2px solid var(--ink);border-radius:var(--r-ctl)}
+.seg{display:flex;gap:8px}
+.seg .chip{flex:1;text-align:center}
+.btn{width:100%;margin-top:16px;border:2px solid var(--ink);border-radius:var(--r-ctl);padding:12px;font-size:15px;font-weight:700;color:var(--paper);background:var(--coral);box-shadow:3px 4px 0 var(--ink);cursor:pointer}
+.btn:active{transform:translate(2px,3px);box-shadow:0 0 0 var(--ink)}
+.btn.ghost{background:transparent;color:var(--ink);margin-top:12px;box-shadow:none}
+.btn.ghost:active{transform:none}
+.stat{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed var(--ink-25);font-size:13px}
+.stat b{font-weight:700;font-variant-numeric:tabular-nums}
+.win{font-size:26px;line-height:1.3;font-weight:700;color:var(--teal-d)}
+.lose{font-size:26px;line-height:1.3;font-weight:700;color:var(--coral-d)}
+.note{margin:12px 0 0;font-size:12px;color:var(--ink-40)}
+
+/* ================= 平台外壳：进入说明 / 返回 =================
+   说明页用平台的白卡 + 紫色主色，进入游戏后回到游戏自己的剪纸风格 */
+.overlay.sys{background:rgba(9,18,24,.94);z-index:8}
+.sys-card{
+  width:min(420px,100%);background:#fff;border:1px solid #efeaf9;border-radius:18px;
+  padding:20px 20px 16px;color:#2b3a35;box-shadow:0 24px 60px rgba(0,0,0,.5);
+}
+.sys-badge{
+  display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;
+  background:#f1edff;color:#6b5bd2;font-size:11.5px;font-weight:800;letter-spacing:.04em;
+}
+.sys-card h1{margin:10px 0 4px;font-size:24px;line-height:1.3;font-weight:800;letter-spacing:.02em}
+.sys-sub{margin:0;font-size:13px;color:#8a8fa3}
+.sys-list{margin:12px 0 0;padding:0;list-style:none;font-size:13px;line-height:1.65}
+.sys-list li{position:relative;padding-left:17px;margin:8px 0}
+.sys-list li::before{
+  content:"";position:absolute;left:3px;top:9px;width:6px;height:6px;border-radius:2px;
+  background:#ddd5fb;border:1.5px solid #9b8ae6;
+}
+.sys-list b{font-weight:800;color:#2b3a35}
+.sys-warn{
+  margin:14px 0 0;padding:10px 12px;border-radius:12px;border-left:3px solid #f0a92b;
+  background:#fff8ea;font-size:12.5px;line-height:1.62;color:#7b6a4b;
+}
+.sys-warn b{color:#b4741f}
+.sys-btn{
+  width:100%;margin-top:16px;border:none;border-radius:14px;padding:13px;font:inherit;
+  font-size:15px;font-weight:800;color:#fff;cursor:pointer;
+  background:linear-gradient(135deg,#9b8ae6,#7c6bd6);box-shadow:0 8px 18px rgba(124,107,214,.35);
+}
+.sys-btn:active{transform:translateY(1px);box-shadow:0 4px 10px rgba(124,107,214,.32)}
+.sys-back{
+  display:block;margin:10px 0 0;padding:6px;text-align:center;font-size:12.5px;font-weight:700;
+  color:#8a8fa3;text-decoration:none;border-radius:10px;
+}
+.sys-back:hover{color:#6b5bd2;background:#f7f4ff}
+
+/* 菜单 / 结算里的「说明」「返回」用小号文字链，不抢开始按钮 */
+.menu-links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;margin-top:10px}
+.menu-links a{font-size:12.5px;color:var(--ink-60);text-decoration:none;border-bottom:1px dashed var(--ink-30);padding-bottom:1px}
+.menu-links a:hover{color:var(--ink);border-bottom-color:var(--ink)}
+.fun-tag{
+  display:inline-block;margin:0 0 10px;padding:2px 9px;border-radius:999px;
+  border:1.5px solid var(--teal-d);background:rgba(42,140,130,.12);
+  color:var(--teal-d);font-size:11px;font-weight:700;letter-spacing:.04em;
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="cv"></canvas>
+
+  <!-- 进入页：先讲清楚定位和玩法，再进游戏 -->
+  <div class="overlay sys" id="intro">
+    <div class="sys-card">
+      <span class="sys-badge">纯娱乐 · 不计星光值</span>
+      <h1>英语怪兽</h1>
+      <p class="sys-sub">打碎陨石，接住字母，拼出单词</p>
+      <ul class="sys-list">
+        <li><b>怎么玩：</b>战机自动开火，把天上掉下来的陨石打碎；字母球掉出来后开着战机撞上去收集。题板上的单词按顺序拼满，怪兽就被打掉一个部位。</li>
+        <li><b>怎么操作：</b>手指或鼠标拖动战机；电脑上也能用 ← ↑ → ↓ 或 W A S D。按 Esc 暂停。超时会换一个词并扣体力。</li>
+        <li><b>三个难度：</b>简单打九尾狐（3 个部位）、普通打饕餮（5 个）、困难打烛龙（7 个）；三个单元的词都会出现。</li>
+        <li><b>提示方式：</b>「中文」只给中文释义，并朗读单词（需要设备支持语音）；「中英」「英文」会把单词直接写在题板上。</li>
+      </ul>
+      <p class="sys-warn">
+        <b>这个游戏只用来放松和熟悉单词。</b>它不发放星光值，也不计入挑战奖励、进度、排行榜和任何统计，成绩不会上传。想要星光值，请回到「星光挑战」玩圆周率、英语消消乐、单词默写这些项目。
+      </p>
+      <button type="button" class="sys-btn" id="introGo">开始玩</button>
+      <a class="sys-back" href="index.html">← 返回学生主页</a>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="menu" style="z-index:2">
+    <div class="card">
+      <span class="fun-tag">纯娱乐 · 不计星光值</span>
+      <h1>英语怪兽</h1>
+      <p class="sub">打碎陨石，接住字母，拼出单词</p>
+      <canvas id="pv"></canvas>
+
+      <div class="lbl">单元</div>
+      <div class="chips" id="units"></div>
+
+      <div class="lbl">难度</div>
+      <div class="seg" id="diffs"></div>
+
+      <div class="lbl">提示</div>
+      <div class="seg" id="modes"></div>
+
+      <button class="btn" id="go">开始</button>
+      <p class="note">拖动或方向键移动 · 自动射击</p>
+      <div class="menu-links">
+        <a href="#" id="menuHelp">玩法说明</a>
+        <a href="index.html">返回学生主页</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="res">
+    <div class="card">
+      <div class="win" id="resTitle">通关</div>
+      <p class="sub" id="resSub"></p>
+      <div id="resStats"></div>
+      <button class="btn" id="again">再来一局</button>
+      <button class="btn ghost" id="back">回菜单</button>
+      <div class="menu-links">
+        <a href="index.html">返回学生主页</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>var BANK={"u1":[["then","（指过去）当时，那时"],["learned","（learn 的过去式）学；学习"],["were","（be 的复数和第二人称单数的过去式）是"],["did","（do 的过去式）做，办（某事）；（用于实义动词前构成否定句和疑问句）"],["listened","（listen 的过去式）（注意地）听；倾听"],["watched","（watch 的过去式）看；观看"],["helped","（help 的过去式）有帮助；有用"],["easy","容易的；轻易的；不费力的"],["talked","（talk 的过去式）（用某种语言）讲，说"],["play","戏剧；剧本"],["riddle","谜；谜语"],["took","（take 的过去式）携带；拿走"],["contest","比赛；竞赛"],["dub","配音"],["follow","跟着"],["video","视频"],["practised","（practise 的过去式）练习；实践"],["best","最好的；最出色的；最优秀的"],["quite","颇；相当；某种程度上"],["experience","经验；经历"],["improve","改进；改善"],["hard","艰难的；努力地"]],"u2":[["kid","小孩；年轻人"],["study","学习；研究"],["habit","习惯"],["really","事实上，真正地，真实地"],["start","开始，着手，动手（做或使用）"],["asked","（ask 的过去式）问；询问"],["answered","（answer 的过去式）回答"],["actively","认真地；积极地"],["later","后来；以后"],["read","（read 的过去式）读；阅读"],["wrote","（write 的过去式）书写；写字"],["studied","（study 的过去式）学习；攻读"],["looked","（look 的过去式）寻找；寻求"],["carefully","仔细地；小心地；谨慎地"],["made","（make 的过去式）制造；做；制订；使发生"],["reviewed","（review 的过去式）复习"],["taught","（teach 的过去式）教"],["thought","（think 的过去式）认为；以为"],["key","要诀；关键"],["during","在……期间"],["answer","答案"],["anything","任何事物；任何事情"],["saw","（see 的过去式）看见；看到"],["insect","昆虫"],["scientist","科学家"],["example","典型；例子"],["problem","问题；困难"],["solved","（solve 的过去式）解开，解决"],["number","数字"],["puzzle","谜；智力游戏"],["yesterday","昨天"],["worked","（work 的过去式）工作"],["had","（have 的过去式）有；进行"]],"u3":[["won","（win 的过去式）赢得；获得"],["felt","（feel 的过去式）觉得；感到"],["gave","（give 的过去式）（为某人）提供"],["relaxed","放松的；轻松的"],["told","（tell 的过去式）讲述；说；表达"],["kept","（keep 的过去式）保持；继续，重复（做某事）"],["violin","小提琴"],["ago","（与动词的一般过去时连用）以前"],["him","（he 的宾格形式）他"],["catch","接（球等）；抓，捉"],["pass","传（球等）"],["against","对抗"],["shark","鲨鱼"],["fell","（fall 的过去式）跌倒；落下；进入（某状态）"],["hurt","（hurt 的过去式）感到疼痛"],["teammate","同队队员；队友"],["shouted","（shout 的过去式）喊叫"],["stood","（stand 的过去式）站"],["showed","（show 的过去式）证明；表明；表现；体现"],["dish","菜肴"],["practice","练习"],["started","（start 的过去式）开始，着手，动手（做某事）"],["solution","解决办法"],["soccer","（英式）足球"]],"u4":[["writer","作家；作者"],["young","年轻的；岁数不大的"],["age","年龄"],["hear","听见；听到"],["become","成为"],["adventure","冒险；冒险经历；奇遇"],["title","（书、诗歌、图画、乐曲等的）名称，标题，题目"],["author","著者；作者；作家"],["character","（书籍、戏剧或电影中的）人物，角色"],["summary","总结；概要"],["imagine","想象"],["would","（will 的过去式）将，将会"],["could","（can 的过去式）能，会，可以"],["explore","探索"],["main","主要的"],["monster","怪兽"],["dream","梦想"],["hole","洞穴"]],"u5":[["man","成年男子；男人"],["lived","（live 的过去式）（以某种方式）生活，过日子"],["time","时期；时代；年代"],["inspire","激励；鼓舞"],["poor","贫穷的；不幸的；可怜的"],["care","关心；担忧"],["medicine","医学"],["came","（come 的过去式）来"],["believed","（believe 的过去式）相信"],["narrator","叙述者"],["scene","地点，现场"],["yard","院子"],["met","（meet 的过去式）相遇；遇见"],["became","（become 的过去式）成为"],["sparrow","麻雀"],["snowfall","下雪"],["watermelon","西瓜"],["field","田；地；牧场"],["guard","守卫；保卫"],["laugh","笑；发笑"],["shore","（海洋、湖泊等大水域的）岸，滨"],["tide","潮；潮汐"],["frog","蛙；青蛙"],["dreamily","出神地；梦幻般地"],["sadly","悲伤地；伤心地"],["cared","（care 的过去式）关心；担忧"]],"u6":[["went","（go 的过去式）去；走"],["seat","座位，坐处"],["loved","（love 的过去式）喜欢；热爱"],["chairman","主席"],["called","（call 的过去式）（公开）要求"],["truly","真诚地，诚恳地，衷心地"],["cleaned","（clean 的过去式）除去……的灰尘；使……干净；打扫"],["truck","卡车"],["lost","（lose 的过去式）丧失，失去"],["luckily","幸运地"],["deed","行为；行动"],["volunteer","自愿做；义务做"],["die","死，死亡"],["accident","（交通）事故"],["spirit","精神；心灵"],["gold","金子"],["career","职业；事业"],["saved","（save 的过去式）救；救助；挽救"],["founded","（found 的过去式）创建，创办"],["physics","物理"]],"u7":[["fresh","新鲜的"],["air","空气"],["health","人的身体（或精神）状况；健康"],["agree","同意；赞成"],["true","真实的"],["smoke","烟雾"],["factory","工厂；制造厂"],["green","环保的；环境保护的"],["cycle","骑自行车"],["journey","（尤指长途）旅行，旅程"],["heating","供暖；供暖系统"],["solar","太阳的"],["power","能，能量；功率"],["business","商业机构；企业；公司；商店；工厂"],["transport","运输工具；交通车辆"],["waste","浪费；滥用；垃圾"],["proposal","提议；建议"],["burn","燃烧"],["trash","垃圾"],["electric","电的；用电的；电动的；发电的"],["quick","快的；迅速的"],["badly","不好地"],["happily","快乐地；高兴地"]],"u8":[["threw","（throw 的过去式）投；掷；抛；扔"],["than","比"],["about","大约；左右"],["around","围绕；环绕"],["while","然而；在……期间"],["only","仅仅，只有"],["frozen","冷冻的；冷藏的"],["glacier","冰川"],["deep","深的"],["stream","小河；溪"],["leftover","剩余的；用剩的"],["bucket","（有提梁的）桶"],["grandma","奶奶；外婆"],["rainwater","雨水"],["tap","水龙头"],["brush","（用刷子）刷"]],"u9":[["produce","生产；产生"],["prevent","阻止；阻碍；阻挠"],["disaster","灾难；灾害"],["cause","导致"],["sunlight","阳光"],["wood","木头"],["garden","做园艺工作；种植花木"],["soil","泥土；土壤"],["used","（use 的过去式）使用；利用"],["grassland","草原；草地；草场"],["coffee","咖啡"],["poorer","（poor 的比较级）更贫穷的；更不幸的；更可怜的"],["wanted","（want 的过去式）想要"],["belt","腰带；皮带；带状区域"],["stronger","（strong 的比较级）更加坚固的；更加结实的"],["stored","（store 的过去式）贮存"],["provided","（provide 的过去式）提供；供给"],["firewood","木柴"],["success","成功"],["called","（call 的过去分词）叫；称呼"],["drank","（drink 的过去式）喝；饮"],["flood","洪水；洪灾"],["drought","旱灾"],["sandstorm","沙暴；沙尘暴"],["landslide","塌方"],["earthquake","地震"]]};</script>
+<script>
+(function(){
+'use strict';
+
+var W=450,H=800;
+var cvs=document.getElementById('cv');
+var ctx=cvs.getContext('2d');
+
+/* lo/hi 三档首尾相接：3-5 / 5-7 / 7-10，词库里 3 到 10 字母的词全部取得到 */
+var DIFFS={
+  easy:{key:'easy',name:'简单',n:3,lo:3,hi:5,dist:0.6,dpw:1,maxWrong:3,cap:5},
+  normal:{key:'normal',name:'普通',n:5,lo:5,hi:7,dist:0.7,dpw:2,maxWrong:4,cap:6},
+  hard:{key:'hard',name:'困难',n:7,lo:7,hi:10,dist:0.8,dpw:2,maxWrong:5,cap:7}
+};
+var UNITS=Object.keys(BANK);
+var HP_MAX=100, WORD_MS=90000;
+var DMG_WRONG=10, DMG_TIMEOUT=15, INV=700;
+var PLAYER_R=11, SHIELD_R=24;
+var PICK_R=34;
+/* 字母球之间的最小间距：两球边缘至少留 8px，避免叠在一起看不清 */
+var MIN_LET=38;
+var A={ s:{r:15,hp:1,dmg:8}, m:{r:25,hp:3,dmg:12}, l:{r:37,hp:6,dmg:16} };
+var SIZE_KEYS=['s','m','l'];
+
+function rnd(a,b){ return a+Math.random()*(b-a); }
+function pickOne(a){ return a[Math.floor(Math.random()*a.length)]; }
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function shuffle(a){ for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i];a[i]=a[j];a[j]=t; } return a; }
+function d2(ax,ay,bx,by){ var dx=ax-bx, dy=ay-by; return dx*dx+dy*dy; }
+
+/* 出题时清洗中文提示：括号里的英文词根会直接送拼写（learn 的过去式 → learned），
+   只剥词根、保留语法说明：「（learn 的过去式）学；学习」→「（过去式）学；学习」；
+   剥完只剩空括号就整段去掉。 */
+function cleanZh(s){
+  return String(s).replace(/[（(]([^（）()]*)[）)]/g,function(_,inner){
+    var t=inner
+      .replace(/[A-Za-z][A-Za-z'’\-]*/g,'')
+      .replace(/\s+/g,' ')
+      .replace(/^[\s的]+/,'')
+      .trim();
+    return t?'（'+t+'）':'';
+  }).replace(/\s{2,}/g,' ').trim();
+}
+
+var S=null;
+var stars=[];
+var shake=0, flash=0, flashCol='228,87,46';
+var drag=null, target=null, keys={};
+var lastTs=0, paused=false;
+
+function resize(){
+  var s=Math.min(window.innerWidth/W, window.innerHeight/H);
+  var cw=Math.round(W*s), ch=Math.round(H*s);
+  var dpr=Math.min(2.5, window.devicePixelRatio||1);
+  cvs.style.width=cw+'px'; cvs.style.height=ch+'px';
+  cvs.width=Math.round(cw*dpr); cvs.height=Math.round(ch*dpr);
+  ctx.setTransform(cw*dpr/W,0,0,ch*dpr/H,0,0);
+  SHX=3*cvs.width/W; SHY=4*cvs.height/H;
+  drawPreview();
+}
+window.addEventListener('resize',resize);
+
+function toLogical(e){
+  var r=cvs.getBoundingClientRect();
+  return { x:(e.clientX-r.left)/r.width*W, y:(e.clientY-r.top)/r.height*H };
+}
+
+cvs.addEventListener('pointerdown',function(e){
+  if(!S||S.over||paused) return;
+  cvs.setPointerCapture(e.pointerId);
+  var p=toLogical(e);
+  drag={ox:S.player.x-p.x, oy:S.player.y-p.y};
+  target={x:S.player.x,y:S.player.y};
+});
+cvs.addEventListener('pointermove',function(e){
+  if(!drag||!S||S.over) return;
+  var p=toLogical(e);
+  target.x=clamp(p.x+drag.ox,20,W-20);
+  target.y=clamp(p.y+drag.oy,360,H-40);
+});
+cvs.addEventListener('pointerup',function(){ drag=null; });
+cvs.addEventListener('pointercancel',function(){ drag=null; });
+
+window.addEventListener('keydown',function(e){
+  var k=e.key.toLowerCase();
+  if(k==='escape'&&S&&!S.over){
+    paused=!paused;
+    if(paused) stopSpeak();
+    else if(S.cur) speakWord(S.cur.word);
+    return;
+  }
+  if(['arrowleft','arrowright','arrowup','arrowdown','a','d','w','s',' '].indexOf(k)>=0){ e.preventDefault(); keys[k]=1; }
+});
+window.addEventListener('keyup',function(e){ delete keys[e.key.toLowerCase()]; });
+
+function initStars(){
+  stars=[];
+  for(var i=0;i<64;i++) stars.push({x:rnd(0,W),y:rnd(0,H),z:rnd(.25,1),r:rnd(.6,1.7),rot:rnd(0,1.57),vr:rnd(-0.4,0.4),c:Math.random()<0.22?MUSTARD:PAPER});
+}
+
+/* 词池：区间内的词排在前面，区间外的只用来兜底补齐。
+   旧版是"不够就整池乱抽"，导致困难档的 U8 会抽到 3 字母词。 */
+function buildPool(){
+  var all=[];
+  S.units.forEach(function(u){
+    (BANK[u]||[]).forEach(function(pair){ all.push({w:pair[0],zh:cleanZh(pair[1]),u:u}); });
+  });
+  var seen={}, uniq=[];
+  all.forEach(function(o){ if(!seen[o.w]){ seen[o.w]=1; uniq.push(o); } });
+  var d=S.diff;
+  var inb=uniq.filter(function(o){ return o.w.length>=d.lo && o.w.length<=d.hi; });
+  var out=uniq.filter(function(o){ return o.w.length<d.lo || o.w.length>d.hi; });
+  shuffle(inb); shuffle(out);
+  return inb.concat(out);
+}
+
+/* 取一个本局还没用过的词，全用完才允许重复 */
+function takeWord(){
+  for(var i=0;i<S.pool.length;i++){
+    if(!S.used[S.pool[i].w]){ S.used[S.pool[i].w]=1; return S.pool[i]; }
+  }
+  return S.pool[Math.floor(Math.random()*S.pool.length)]||null;
+}
+
+function pickWords(n){
+  var out=[];
+  for(var i=0;i<n;i++){ var o=takeWord(); if(o) out.push(o); }
+  return out;
+}
+
+function startGame(cfg){
+  S={
+    diff:DIFFS[cfg.diff], mode:cfg.mode, units:cfg.units.slice(),
+    words:[], pool:[], used:{}, idx:0, hp:HP_MAX, cols:1, errors:0, timeouts:0, over:false,
+    t0:performance.now(), waitT:0,
+    asteroids:[], bullets:[], letters:[], particles:[], debris:[], fly:[],
+    energy:[], rings:[], blasts:[], puffs:[], confetti:[],
+    beam:false, beamT:0, absorbed:0, outro:null,
+    effects:{shield:0,slow:0},
+    emitT:0, spitT:3000, fireT:0, cur:null,
+    player:{x:W/2,y:H-90,inv:0,charge:0,boost:0},
+    parts:[]
+  };
+  S.pool=buildPool();
+  S.words=pickWords(S.diff.n);
+  S.parts=S.words.map(function(){ return {dead:false,dieT:0,shakeT:0}; });
+  layoutParts();
+  document.getElementById('menu').classList.add('hidden');
+  document.getElementById('res').classList.add('hidden');
+  paused=false;
+  startWord(0);
+}
+
+function layoutParts(){
+  var L=monsterLayout(S.words.length);
+  S.parts.forEach(function(p,i){
+    p.x=L[i].x; p.y=L[i].y; p.r=L[i].r; p.kind=L[i].kind; p.rot=L[i].rot; p.len=L[i].len;
+    p.wa=L[i].wa; p.wb=L[i].wb;
+  });
+  S.monster=MONSTERS[S.words.length];
+}
+
+/* ---------- 朗读：只有中文模式读 ----------
+   中文模式只给中文释义，看不到单词，所以每个词用 0.8 倍速读两遍，把难度降下来。
+   中英 / 英文模式本来就把单词写在面板上，不读。浏览器不支持语音合成时静默跳过。 */
+var TTS_RATE=0.8, TTS_TIMES=2, ttsSeq=0;
+function stopSpeak(){
+  try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){}
+}
+function speakWord(w){
+  var syn=window.speechSynthesis, U=window.SpeechSynthesisUtterance;
+  if(!w||!S||S.mode!=='zh'||!syn||!U) return;
+  /* 序号是全局的：换局、换词都会换号，旧词的补读回调一律作废 */
+  var id=++ttsSeq, said=0;
+  function say(){
+    if(said>=TTS_TIMES||ttsSeq!==id) return;
+    if(!S||S.over||!S.cur||S.cur.word!==w) return;
+    said++;
+    try{
+      var u=new U(w);
+      u.lang='en-US'; u.rate=TTS_RATE;
+      u.onend=function(){ if(ttsSeq===id) setTimeout(say,320); };
+      syn.speak(u);
+    }catch(e){}
+  }
+  stopSpeak();
+  say();
+  /* 兜底：个别浏览器不触发 onend，2.2 秒后补读第二遍 */
+  setTimeout(function(){ if(ttsSeq===id) say(); },2200);
+}
+
+function startWord(i){
+  S.idx=i;
+  var w=S.words[i];
+  S.cur={
+    word:w.w, zh:w.zh, chars:w.w.split(''),
+    filled:w.w.split('').map(function(){return false;}),
+    left:w.w.length,
+    dist:Math.max(2, Math.round(w.w.length*S.diff.dist)),
+    t:WORD_MS, flashSlot:-1, slotFlashT:0
+  };
+  S.asteroids=[]; S.letters=[]; S.bullets=[];
+  S.emitT=600;
+  S.spitT=2600;
+  S.waitT=0;
+  speakWord(S.cur.word);
+}
+
+function isNeededLetter(ch){
+  var c=S.cur;
+  if(!c) return false;
+  for(var i=0;i<c.chars.length;i++){
+    if(!c.filled[i] && c.chars[i]===ch) return true;
+  }
+  return false;
+}
+
+/* 还缺哪些字母：按“已填/未填”实时算，把场上还没被吃掉的也扣掉。
+   因此不需要一次性队列——漏掉的、没打碎的，下一波会自动再补一颗。 */
+function needLetters(){
+  var c=S.cur, need={}, have={}, out=[];
+  for(var i=0;i<c.chars.length;i++){
+    if(!c.filled[i]){ var ch=c.chars[i]; need[ch]=(need[ch]||0)+1; }
+  }
+  S.asteroids.forEach(function(a){ if(!a.dead && a.ch) have[a.ch]=(have[a.ch]||0)+1; });
+  S.letters.forEach(function(l){ if(!l.got) have[l.ch]=(have[l.ch]||0)+1; });
+  Object.keys(need).forEach(function(ch){
+    var k=need[ch]-(have[ch]||0);
+    for(var j=0;j<k;j++) out.push(ch);
+  });
+  return shuffle(out);
+}
+
+function wrongInField(){
+  var n=0;
+  S.asteroids.forEach(function(a){ if(!a.dead && a.ch && !isNeededLetter(a.ch)) n++; });
+  S.letters.forEach(function(l){ if(!l.got && !isNeededLetter(l.ch)) n++; });
+  return n;
+}
+
+/* 场上“含字母的物件”总数（还没打碎的字母陨石 + 已经掉出来的字母球）。
+   用来卡同屏上限：字母不会越积越多，屏幕上始终只有 cap 个。 */
+function letterCount(){
+  var n=0;
+  S.asteroids.forEach(function(a){ if(!a.dead && a.ch) n++; });
+  S.letters.forEach(function(l){ if(!l.got) n++; });
+  return n;
+}
+
+/* 给回收的字母找一个最空的横向位置，别和别的字母/陨石撞在一起 */
+function topSlot(self){
+  var best=W/2, bestD=-1;
+  for(var x=42;x<=W-42;x+=14){
+    var d=1e6;
+    for(var i=0;i<S.letters.length;i++){
+      var o=S.letters[i];
+      if(o.got||o===self) continue;
+      var dd=Math.abs(o.x-x)+Math.abs(o.y-330)*0.4;
+      if(dd<d) d=dd;
+    }
+    for(var j=0;j<S.asteroids.length;j++){
+      var a=S.asteroids[j];
+      if(a.dead) continue;
+      var da=Math.abs(a.x-x)+Math.abs(a.y-330)*0.4;
+      if(da<d) d=da;
+    }
+    if(d>bestD){ bestD=d; best=x; }
+  }
+  return {x:best, d:bestD};
+}
+
+/* 字母球互相推开：只解决“两颗字母叠在一个点上”，不是吸附——
+   对所有字母一视同仁、也不会把字母往战机身上拉，因此不泄露哪个是对的。 */
+function separateLetters(){
+  var L=S.letters;
+  for(var i=0;i<L.length;i++){
+    var a=L[i];
+    if(a.got) continue;
+    for(var j=i+1;j<L.length;j++){
+      var b=L[j];
+      if(b.got) continue;
+      var dx=b.x-a.x, dy=b.y-a.y, dd=dx*dx+dy*dy;
+      if(dd>=MIN_LET*MIN_LET) continue;
+      var dist=Math.sqrt(dd), nx, ny;
+      if(dist<0.5){ nx=(Math.random()<0.5?-1:1); ny=0; dist=1; }
+      else { nx=dx/dist; ny=dy/dist; }
+      var push=(MIN_LET-dist)*0.5;
+      a.x=clamp(a.x-nx*push,16,W-16);
+      b.x=clamp(b.x+nx*push,16,W-16);
+      a.y-=ny*push; b.y+=ny*push;
+    }
+  }
+}
+
+function spawnWave(){
+  var d=S.diff, c=S.cur;
+  var pool='abcdefghijklmnopqrstuvwxyz'.split('').filter(function(ch){ return c.word.indexOf(ch)<0; });
+  var need=needLetters();
+  var items=[];
+  /* 同屏上限：正确字母优先占位（它决定学生能不能推进），干扰字母用剩下的名额 */
+  var room=Math.max(0, d.cap-letterCount());
+  var nCorr=Math.min(2, need.length, room);
+  for(var i=0;i<nCorr;i++) items.push({ch:need[i]});
+  var wrong=wrongInField(), nDist=0;
+  while(nDist<d.dpw && c.dist>0 && wrong+nDist<d.maxWrong && nCorr+nDist<room){
+    items.push({ch:pickOne(pool)}); nDist++; c.dist--;
+  }
+  if(Math.random()<0.32) items.push({ch:null, item:pickOne(['bomb','shield','slow','heal'])});
+  if(items.length<2) items.push({ch:null});
+  shuffle(items);
+  /* 按槽位铺开：一波几颗就横向等分几段，各占一段，避免挤在同一处叠成一团 */
+  var n=items.length, span=W-92, step=span/n;
+  items.forEach(function(it,i){
+    var x=46+step*i+step*rnd(0.24,0.76);
+    spawnAsteroid(it, x, 318-(i%3)*11);
+  });
+  return nCorr+nDist;
+}
+
+function spawnAsteroid(it,x,y,type){
+  var size;
+  if(it.ch) size=Math.random()<0.6?'s':(Math.random()<0.75?'m':'l');
+  else size=Math.random()<0.45?'s':(Math.random()<0.8?'m':'l');
+  var cfg=A[size];
+  var pts=[], n=9;
+  for(var i=0;i<n;i++) pts.push(rnd(0.78,1.06));
+  S.asteroids.push({
+    x:x, y:y, r:cfg.r, hp:cfg.hp, maxhp:cfg.hp, size:size, key:size,
+    vx:type==='spit'?rnd(-20,20):rnd(-12,12),
+    vy:type==='spit'?rnd(150,190):rnd(56,92)*(size==='l'?0.8:1),
+    rot:rnd(0,6.28), vr:rnd(-1.2,1.2), pts:pts, hit:0,
+    ch:it.ch, item:it.item||null, type:type||'field'
+  });
+}
+
+function breakAsteroid(a){
+  for(var i=0;i<12;i++) particle(a.x,a.y, a.type==='spit'?CORAL:SAND, rnd(40,190));
+  a.dead=true;
+  if(a.ch){
+    /* 从左石边缘甩出去，而不是从圆心原地冒出：相邻陨石同时碎也不会吐在同一个点上 */
+    var ang=rnd(0,6.283);
+    var x=clamp(a.x+Math.cos(ang)*(a.r*0.6),22,W-22);
+    var y=a.y;
+    for(var t=0;t<6;t++){
+      var clash=false;
+      for(var k=0;k<S.letters.length;k++){
+        var o=S.letters[k];
+        if(!o.got && d2(x,y,o.x,o.y)<MIN_LET*MIN_LET){ clash=true; break; }
+      }
+      if(!clash) break;
+      x=clamp(x+(x<W/2?-1:1)*24,22,W-22);
+    }
+    S.letters.push({
+      x:x, y:y, ch:a.ch,
+      vx:Math.cos(ang)*rnd(26,58), vy:rnd(78,110),
+      r:15, born:0, got:false
+    });
+  }
+  if(a.item) applyItem(a.item,a.x,a.y);
+}
+
+var ITEM_NAME={bomb:'清屏炸弹',shield:'反弹护盾',slow:'时间减速',heal:'回血包'};
+function applyItem(k,x,y){
+  if(k==='bomb'){
+    S.asteroids.forEach(function(a){ if(!a.dead) breakAsteroid(a); });
+    shake=Math.max(shake,10); flash=0.5; flashCol='242,232,210';
+  }else if(k==='shield'){ S.effects.shield=8000; }
+  else if(k==='slow'){ S.effects.slow=5000; }
+  else if(k==='heal'){ S.hp=Math.min(HP_MAX,S.hp+25); }
+  S.floats=S.floats||[];
+  S.floats.push({x:x,y:y,t:1100,text:ITEM_NAME[k]});
+}
+
+function particle(x,y,col,sp){
+  var a=rnd(0,6.283), s=rnd(sp*0.3,sp);
+  S.particles.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rnd(280,620),t:0,col:col,r:rnd(1.2,3)});
+}
+
+function hurt(n,kind){
+  if(kind!=='wrong' && S.player.inv>0) return;
+  if(kind!=='wrong') S.player.inv=INV;
+  S.hp-=n;
+  shake=Math.max(shake,7);
+  flash=Math.max(flash,0.42);
+  flashCol=kind==='wrong'?'228,87,46':'240,169,42';
+  if(S.hp<=0){ S.hp=0; gameOver(false,'体力耗尽'); }
+}
+
+function collect(l){
+  var c=S.cur;
+  if(!c||c.left<=0) return;   // 词已拼完，等待期内的残余字母不再判定
+  var idx=-1;
+  for(var i=0;i<c.chars.length;i++){
+    if(!c.filled[i] && c.chars[i]===l.ch){ idx=i; break; }
+  }
+  if(idx>=0){
+    c.filled[idx]=true; c.left--;
+    c.pending=c.pending||{}; c.pending[idx]=true;
+    S.fly.push({ch:l.ch,x:l.x,y:l.y,c:c,slot:idx,tx:slotX(idx),ty:279,t:0});
+    S.player.gulp=260;
+    if(c.left===0) partDown();
+  }else{
+    S.errors++;
+    hurt(DMG_WRONG,'wrong');
+    for(var m=0;m<8;m++) particle(l.x,l.y,CORAL,120);
+    /* 撞错：字母球被弹开 */
+    S.debris.push({fn:(function(ch){ return function(){ drawOrb(ch,13); }; })(l.ch),
+      x:l.x,y:l.y,vx:rnd(-150,150),vy:-210,rot:0,vr:0,t:0,life:560,g:900});
+  }
+}
+
+function partDown(){
+  var p=S.parts[S.idx], i;
+  var n0=S.debris.length;
+  p.dead=true; p.dieT=0;
+  spawnDebris(p);
+  /* 零件不再慢慢掉到底：它们很快化成能量，流进战机 */
+  for(i=n0;i<S.debris.length;i++){ S.debris[i].life=Math.min(S.debris[i].life,520); }
+
+  /* 爆炸本体：一颗白色爆点 + 两道冲击环 + 一圈纸屑 */
+  S.blasts.push({x:p.x,y:p.y,t:0,life:320,r:p.r*1.5+36});
+  S.rings.push({x:p.x,y:p.y,t:0,life:460,r0:p.r*0.5,r1:p.r*2.6+74,col:PAPER,w:10});
+  S.rings.push({x:p.x,y:p.y,t:-70,life:560,r0:p.r*0.4,r1:p.r*3.6+112,col:MUSTARD,w:7});
+  for(i=0;i<44;i++){
+    particle(p.x,p.y, i%3===0?PAPER:(i%3===1?MUSTARD:CORAL), rnd(120,340));
+  }
+  shake=Math.max(shake,24);
+  flash=Math.max(flash,1); flashCol='242,232,210';
+
+  clearField();
+  spawnEnergy(p);
+
+  var dead=S.parts.filter(function(q){ return q.dead; }).length;
+  S.cols=Math.min(5, 1+dead);
+  S.absorbed=dead;
+  S.player.charge=dead/S.words.length;
+  /* 吸收得越多火力越猛；只剩最后两个部位时升级成连续激光炮 */
+  S.beam = dead>=2 && (S.words.length-dead)<=2;
+  S.waitT=1500;
+}
+
+/* 爆炸清屏：场上所有陨石、字母球、子弹一起碎掉，不留残余 */
+function clearField(){
+  S.asteroids.forEach(function(a){
+    if(a.dead) return;
+    a.dead=true;
+    for(var i=0;i<8;i++) particle(a.x,a.y,a.type==='spit'?CORAL:SAND,rnd(60,200));
+  });
+  S.letters.forEach(function(l){
+    if(l.got) return;
+    l.got=true;
+    for(var j=0;j<6;j++) particle(l.x,l.y,PAPER,rnd(50,150));
+  });
+  S.bullets.length=0;
+  S.asteroids=[]; S.letters=[];
+}
+
+/* 部位化成能量：先从爆点向外散开，再加速汇入战机 */
+var ENERGY_OUT=170;
+function spawnEnergy(p){
+  var n=16;
+  for(var i=0;i<n;i++){
+    var a=rnd(0,6.283), d=rnd(8,p.r+26), sp=rnd(70,210);
+    S.energy.push({
+      x:p.x+Math.cos(a)*d, y:p.y+Math.sin(a)*d,
+      sx:0, sy:0, tx:0, ty:0,
+      vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-40,
+      t:-i*24, dur:rnd(640,820), arc:rnd(20,70)*(i%2?1:-1),
+      r:rnd(3.4,5.6), col:i%2?MUSTARD:PAPER, done:false
+    });
+  }
+}
+
+/* 单词超时：不结束整局，扣体力并换一个词重打这个部位。
+   旧版直接 gameOver，卡住一个词就整局作废，对小学生太重。 */
+function wordTimeout(){
+  S.timeouts++;
+  S.hp-=DMG_TIMEOUT;
+  shake=Math.max(shake,9);
+  flash=Math.max(flash,0.4); flashCol='240,169,42';
+  if(S.hp<=0){ S.hp=0; gameOver(false,'体力耗尽'); return; }
+  var o=takeWord();
+  if(o) S.words[S.idx]=o;
+  S.floats=S.floats||[];
+  S.floats.push({x:W/2,y:196,t:1200,text:'换一个词 · 体力 -'+DMG_TIMEOUT});
+  startWord(S.idx);
+}
+
+function gameOver(win,reason){
+  if(S.over) return;
+  S.over=true;
+  stopSpeak();
+  var used=Math.round((performance.now()-S.t0)/1000);
+  var done=S.parts.filter(function(p){return p.dead;}).length;
+  var t=document.getElementById('resTitle');
+  t.textContent=win?'通关':'挑战失败';
+  t.className=win?'win':'lose';
+  document.getElementById('resSub').textContent=win?'':reason;
+  var rows=[
+    ['打掉部位', done+' / '+S.words.length],
+    ['撞错字母', S.errors+' 次'],
+    ['超时换词', S.timeouts+' 次'],
+    ['用时', Math.floor(used/60)+' 分 '+(used%60)+' 秒'],
+    ['剩余体力', Math.max(0,Math.round(S.hp))]
+  ];
+  document.getElementById('resStats').innerHTML=rows.map(function(r){
+    return '<div class="stat"><span>'+r[0]+'</span><b>'+r[1]+'</b></div>';
+  }).join('');
+  document.getElementById('res').classList.remove('hidden');
+
+  /* 唯一的结算出口。以后接系统星光挑战，只在这里读 result，游戏内不写死星光 */
+  var result={
+    win:win, reason:reason||'',
+    parts:done, total:S.words.length,
+    errors:S.errors, timeouts:S.timeouts, seconds:used,
+    hp:Math.max(0,Math.round(S.hp)),
+    diff:S.diff.key, units:S.units.slice()
+  };
+  var fn=cfg.onEnd||API.onEnd;
+  if(fn){ try{ fn(result); }catch(e){} }
+}
+
+function update(dt){
+  if(!S) return;
+  if(S.over){ stepFx(dt); return; }
+  var slowK=S.effects.slow>0?0.5:1;
+  S.effects.shield=Math.max(0,S.effects.shield-dt);
+  S.effects.slow=Math.max(0,S.effects.slow-dt);
+  S.player.inv=Math.max(0,S.player.inv-dt);
+
+  if(S.outro){ stepOutro(dt); stepFx(dt); return; }
+
+  if(S.waitT>0){
+    S.waitT-=dt;
+    if(S.waitT<=0){
+      if(S.parts.every(function(p){return p.dead;})) startOutro();
+      else startWord(S.idx+1);
+    }
+  }else{
+    S.cur.t-=dt;
+    if(S.cur.slotFlashT>0) S.cur.slotFlashT-=dt;
+    if(S.cur.t<=0){ wordTimeout(); return; }
+  }
+  if(S.outro){ stepFx(dt); return; }
+
+  if(keys['arrowleft']||keys['a']){ S.player.x-=0.42*dt; target=null; }
+  if(keys['arrowright']||keys['d']){ S.player.x+=0.42*dt; target=null; }
+  if(keys['arrowup']||keys['w']){ S.player.y-=0.42*dt; target=null; }
+  if(keys['arrowdown']||keys['s']){ S.player.y+=0.42*dt; target=null; }
+  if(target){
+    var k=Math.min(1,dt/60);
+    S.player.x+=(target.x-S.player.x)*k;
+    S.player.y+=(target.y-S.player.y)*k;
+  }
+  S.player.x=clamp(S.player.x,20,W-20);
+  S.player.y=clamp(S.player.y,360,H-40);
+
+  if(S.beam){
+    S.beamT-=dt;
+    if(S.beamT<=0){ S.beamT=70; beamHit(); }
+  }else{
+    S.fireT-=dt;
+    if(S.fireT<=0){ S.fireT=150; fire(); }
+  }
+
+  S.bullets.forEach(function(b){ b.y+=b.vy*dt/1000; });
+  S.bullets=S.bullets.filter(function(b){ return b.y>280; });
+
+  S.asteroids.forEach(function(a){
+    a.x+=a.vx*slowK*dt/1000;
+    a.y+=a.vy*slowK*dt/1000;
+    if(a.x<20||a.x>W-20) a.vx*=-1;
+    a.rot+=a.vr*dt/1000;
+    if(a.hit>0) a.hit-=dt;
+  });
+
+  /* 字母不做吸附：只按自身速度飘落，必须飞过去撞上才拾取（否则干扰字母会被顺手吸进来）。
+     正确字母掉到底部会回到上方重新飘出，永远不丢——漏掉一颗不用重开这个词。 */
+  S.letters.forEach(function(l){
+    l.born+=dt;
+    l.x+=l.vx*slowK*dt/1000;
+    l.y+=l.vy*slowK*dt/1000;
+    if(l.x<14){ l.x=14; l.vx=Math.abs(l.vx); }
+    if(l.x>W-14){ l.x=W-14; l.vx=-Math.abs(l.vx); }
+    if(l.y>H-30 && isNeededLetter(l.ch)){
+      var slot=topSlot(l);
+      l.x=clamp(slot.x+rnd(-6,6),34,W-34);
+      l.y=330;
+      l.vx=rnd(-14,14); l.vy=rnd(40,58);
+      l.born=0;
+    }
+  });
+  separateLetters();
+
+  stepFx(dt);
+
+  if(S.waitT<=0){
+    S.emitT-=dt;
+    if(S.emitT<=0){
+      var base=S.cur.t<25000?1000:2050;
+      var n=spawnWave();
+      S.emitT = n>0 ? base*Math.max(1,n)/3 : base;
+    }
+    S.spitT-=dt;
+    if(S.spitT<=0){
+      S.spitT=rnd(3200,4800);
+      if(letterCount()<S.diff.cap){
+        var pool='abcdefghijklmnopqrstuvwxyz'.split('').filter(function(ch){ return S.cur.word.indexOf(ch)<0; });
+        spawnAsteroid({ch:pickOne(pool)}, clamp(S.player.x+rnd(-40,40),40,W-40), 200, 'spit');
+      }
+    }
+  }
+
+  collide();
+}
+
+/* 特效层：粒子、零件、飞行字母、能量、冲击环、爆点、尾烟、彩纸。
+   结算后也继续跑，所以庆祝的彩纸会在结果卡后面继续落。 */
+function stepFx(dt){
+  S.particles.forEach(function(p){ p.t+=dt; p.x+=p.vx*dt/1000; p.y+=p.vy*dt/1000; p.vy+=60*dt/1000; });
+  S.particles=S.particles.filter(function(p){ return p.t<p.life; });
+
+  S.player.gulp=Math.max(0,(S.player.gulp||0)-dt);
+  S.debris.forEach(function(d){
+    d.t+=dt; d.vy+=d.g*dt/1000;
+    d.x+=d.vx*dt/1000; d.y+=d.vy*dt/1000; d.rot+=d.vr*dt/1000;
+  });
+  S.debris=S.debris.filter(function(d){ return d.t<d.life&&d.y<H+60; });
+
+  S.fly.forEach(function(f){
+    f.t+=dt;
+    if(f.t>=FLY_IN+FLY_OUT){
+      f.done=true;
+      var c=f.c;
+      if(S.cur===c&&c.pending){ c.pending[f.slot]=false; c.flashSlot=f.slot; c.slotFlashT=420; }
+      for(var q=0;q<8;q++) particle(f.tx,f.ty,TEAL,80);
+    }
+  });
+  S.fly=S.fly.filter(function(f){ return !f.done; });
+
+  S.energy.forEach(function(e){
+    e.t+=dt;
+    if(e.t<0) return;
+    if(e.t<ENERGY_OUT){
+      e.x+=e.vx*dt/1000; e.y+=e.vy*dt/1000;
+      var damp=Math.max(0,1-3*dt/1000);
+      e.vx*=damp; e.vy*=damp;
+      e.sx=e.x; e.sy=e.y;
+    }else{
+      var k=Math.min(1,(e.t-ENERGY_OUT)/(e.dur-ENERGY_OUT)), k2=k*k;
+      e.x=e.sx+(S.player.x-e.sx)*k2;
+      e.y=e.sy+(S.player.y-e.sy)*k2-Math.sin(k*Math.PI)*e.arc;
+      if(k>=1){
+        e.done=true;
+        S.player.gulp=260;
+        S.rings.push({x:S.player.x,y:S.player.y,t:0,life:300,r0:8,r1:30,col:PAPER,w:3});
+        for(var q2=0;q2<4;q2++) particle(S.player.x,S.player.y,MUSTARD,90);
+        return;
+      }
+    }
+    if(e.tx===0&&e.ty===0){ e.tx=e.x; e.ty=e.y; }
+    e.tx+=(e.x-e.tx)*Math.min(1,dt/90);
+    e.ty+=(e.y-e.ty)*Math.min(1,dt/90);
+  });
+  S.energy=S.energy.filter(function(e){ return !e.done; });
+
+  S.rings.forEach(function(r){ r.t+=dt; });
+  S.rings=S.rings.filter(function(r){ return r.t<r.life; });
+  S.blasts.forEach(function(b){ b.t+=dt; });
+  S.blasts=S.blasts.filter(function(b){ return b.t<b.life; });
+  S.puffs.forEach(function(p){ p.t+=dt; });
+  S.puffs=S.puffs.filter(function(p){ return p.t<p.life; });
+  stepConfetti(dt);
+
+  if(S.floats) S.floats=S.floats.filter(function(f){ f.t-=dt; f.y-=18*dt/1000; return f.t>0; });
+  S.parts.forEach(function(p){ if(p.dead) p.dieT+=dt; });
+}
+
+function stepConfetti(dt){
+  if(!S.confetti.length) return;
+  S.confetti.forEach(function(c){
+    c.t+=dt;
+    c.vy+=260*dt/1000;
+    c.vx*=Math.max(0,1-1.2*dt/1000);
+    c.x+=c.vx*dt/1000; c.y+=c.vy*dt/1000;
+    c.rot+=c.vr*dt/1000; c.flip+=c.vf*dt/1000;
+  });
+  S.confetti=S.confetti.filter(function(c){ return c.y<H+30; });
+}
+
+/* ---------- 通关：战机退场 → 庆祝 ---------- */
+var EXIT_HOLD=260, PARTY_MS=2800;
+function startOutro(){
+  S.outro={t:0,stage:0};
+  S.cur=null;
+  S.asteroids=[]; S.letters=[]; S.bullets=[];
+  S.player.x0=S.player.x; S.player.y0=S.player.y;
+}
+function stepOutro(dt){
+  var o=S.outro, p=S.player;
+  o.t+=dt;
+  if(o.stage===0){
+    if(o.t<EXIT_HOLD){
+      /* 蓄力：回中、下沉、尾焰拉长 */
+      p.x+=(W/2-p.x)*Math.min(1,dt/110);
+      p.y=p.y0+Math.sin(o.t/EXIT_HOLD*Math.PI)*12;
+      p.boost=o.t/EXIT_HOLD;
+      shake=Math.max(shake,3);
+    }else{
+      /* 加速冲出画面，身后留一串尾烟 */
+      var k=o.t-EXIT_HOLD;
+      p.boost=1;
+      p.y=p.y0-k*k*0.00082;
+      shake=Math.max(shake,k<320?5:0);
+      if(p.y<-70){ o.stage=1; o.t=0; startParty(); return; }
+      if(Math.floor(k/34)!==Math.floor(Math.max(0,k-dt)/34)){
+        S.puffs.push({x:p.x+rnd(-5,5),y:p.y+20,t:0,life:480,r:rnd(5,10)});
+      }
+    }
+    return;
+  }
+  if(o.t>=PARTY_MS) gameOver(true);
+}
+
+function startParty(){
+  var cols=[PAPER,MUSTARD,CORAL,TEAL], i, a, sp;
+  /* 两侧礼花 */
+  for(i=0;i<88;i++){
+    var left=i%2===0;
+    a=left?rnd(-1.28,-0.5):rnd(-2.64,-1.86);
+    sp=rnd(430,920);
+    S.confetti.push({
+      x:left?30:W-30, y:H-26, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+      rot:rnd(0,6.283), vr:rnd(-9,9), flip:rnd(0,6.283), vf:rnd(6,14),
+      w:rnd(8,14), h:rnd(5,9), col:cols[i%4], t:0
+    });
+  }
+  /* 顶上飘落 */
+  for(i=0;i<60;i++){
+    S.confetti.push({
+      x:rnd(10,W-10), y:rnd(-300,-10), vx:rnd(-30,30), vy:rnd(70,180),
+      rot:rnd(0,6.283), vr:rnd(-7,7), flip:rnd(0,6.283), vf:rnd(5,12),
+      w:rnd(8,14), h:rnd(5,9), col:cols[i%4], t:0
+    });
+  }
+}
+
+/* 连续激光炮：光柱扫到的陨石持续掉血 */
+var BEAM_TOP=292;
+function beamHit(){
+  var p=S.player, hit=false;
+  for(var i=0;i<S.asteroids.length;i++){
+    var a=S.asteroids[i];
+    if(a.dead) continue;
+    if(a.y-a.r>p.y-18||a.y+a.r<BEAM_TOP) continue;
+    if(Math.abs(a.x-p.x)>a.r+5) continue;
+    a.hp--; a.hit=120; hit=true;
+    particle(p.x+rnd(-4,4), clamp(a.y+a.r*0.6,BEAM_TOP,p.y-22), MUSTARD, 130);
+    if(a.hp<=0) breakAsteroid(a);
+  }
+  if(hit) shake=Math.max(shake,2.5);
+}
+
+function fire(){
+  var cols=S.cols, offs;
+  if(cols===1) offs=[0];
+  else if(cols===2) offs=[-9,9];
+  else if(cols===3) offs=[-16,0,16];
+  else if(cols===4) offs=[-24,-8,8,24];
+  else offs=[-28,-14,0,14,28];
+  for(var i=0;i<offs.length;i++){
+    S.bullets.push({x:S.player.x+offs[i], y:S.player.y-16, vy:-920});
+  }
+}
+
+function collide(){
+  var p=S.player;
+  for(var i=0;i<S.bullets.length;i++){
+    var b=S.bullets[i];
+    for(var j=0;j<S.asteroids.length;j++){
+      var a=S.asteroids[j];
+      if(a.dead) continue;
+      if(d2(b.x,b.y,a.x,a.y)<(a.r+3)*(a.r+3)){
+        a.hp--; a.hit=120; b.dead=true;
+        particle(b.x,b.y,PAPER,70);
+        if(a.hp<=0) breakAsteroid(a);
+        break;
+      }
+    }
+  }
+  S.bullets=S.bullets.filter(function(b){ return !b.dead; });
+
+  for(var k=0;k<S.asteroids.length;k++){
+    var as=S.asteroids[k];
+    if(as.dead) continue;
+    if(d2(p.x,p.y,as.x,as.y)<(as.r+PLAYER_R)*(as.r+PLAYER_R)){
+      if(S.effects.shield>0){
+        breakAsteroid(as);
+        for(var q=0;q<8;q++) particle(as.x,as.y,MUSTARD,150);
+        continue;
+      }
+      hurt(A[as.key].dmg);
+      breakAsteroid(as);
+    }
+  }
+
+  for(var m=0;m<S.letters.length;m++){
+    var l=S.letters[m];
+    if(l.got) continue;
+    if(d2(p.x,p.y,l.x,l.y)<PICK_R*PICK_R){
+      l.got=true; collect(l);
+    }
+  }
+
+  S.asteroids=S.asteroids.filter(function(a){ return !a.dead&&a.y<H+60; });
+  S.letters=S.letters.filter(function(l){ return !l.got&&l.y<H+30; });
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+/* ================= 美术 =================
+   剪纸 + 丝网印。四色油墨（墨蓝 / 米纸 / 朱红 / 芥黄）加一支青绿，
+   硬投影、无渐变、无发光，最后叠一层纸颗粒。全部用 path 画，不引外部素材。 */
+function cssInk(name,fb){
+  try{
+    var v=window.getComputedStyle(document.documentElement).getPropertyValue('--'+name);
+    return (v||'').trim()||fb;
+  }catch(e){ return fb; }
+}
+var INK=cssInk('ink','#101c26'), NIGHT=cssInk('night','#12222d'), NIGHT_HI=cssInk('night-hi','#172b38');
+var HILL=cssInk('hill','#0c1922'), HILL2=cssInk('hill2','#09141b');
+var PAPER=cssInk('paper','#f2e8d2'), SAND=cssInk('sand','#d8c69c'), SAND_D=cssInk('sand-d','#b8a377');
+var CORAL=cssInk('coral','#e4572e'), CORAL_D=cssInk('coral-d','#b23c1c');
+var MUSTARD=cssInk('mustard','#f0a92b'), MUSTARD_D=cssInk('mustard-d','#c9821a'), TEAL=cssInk('teal','#2a8c82'), TEAL_D=cssInk('teal-d','#1b5f58');
+var SHADE='rgba(6,12,18,.5)';
+var FONT_ZH='"PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+var FONT_EN='"Arial Rounded MT Bold","Segoe UI",system-ui,sans-serif';
+
+/* 静态底图只画一次：夜色、网点、两层剪纸山丘 */
+var bgLayer=null;
+function buildBg(){
+  if(typeof document.createElement!=='function') return null;
+  var c=document.createElement('canvas'); c.width=W; c.height=H;
+  var g=c.getContext('2d'), x, y, r;
+  g.fillStyle=NIGHT; g.fillRect(0,0,W,H);
+  g.fillStyle=NIGHT_HI;
+  for(y=0;y<H*0.46;y+=9){
+    r=0.5+(1-y/(H*0.46))*2.6;
+    for(x=(Math.round(y/9)%2)*4.5;x<W;x+=9){ g.beginPath(); g.arc(x,y,r,0,6.283); g.fill(); }
+  }
+  g.fillStyle=HILL;
+  g.beginPath(); g.moveTo(0,H); g.lineTo(0,716);
+  g.quadraticCurveTo(90,686,190,712); g.quadraticCurveTo(300,742,450,702);
+  g.lineTo(W,H); g.closePath(); g.fill();
+  g.fillStyle=HILL2;
+  g.beginPath(); g.moveTo(0,H); g.lineTo(0,754);
+  g.quadraticCurveTo(140,728,260,754); g.quadraticCurveTo(360,774,450,746);
+  g.lineTo(W,H); g.closePath(); g.fill();
+  return c;
+}
+
+var grain=null;
+function buildGrain(){
+  if(typeof document.createElement!=='function') return null;
+  var c=document.createElement('canvas'); c.width=W; c.height=H;
+  var g=c.getContext('2d');
+  for(var i=0;i<2600;i++){
+    g.fillStyle=i%3?'rgba(242,232,210,.055)':'rgba(6,12,18,.1)';
+    g.fillRect(Math.random()*W,Math.random()*H,1.4,1.4);
+  }
+  return c;
+}
+
+function star4(x,y,r,rot){
+  ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+  ctx.beginPath();
+  for(var i=0;i<8;i++){
+    var rr=i%2?r*0.38:r, a=i*Math.PI/4;
+    if(i) ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr); else ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);
+  }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+function drawBg(dt){
+  if(!bgLayer) bgLayer=buildBg();
+  if(bgLayer) ctx.drawImage(bgLayer,0,0,W,H);
+  else { ctx.fillStyle=NIGHT; ctx.fillRect(0,0,W,H); }
+  for(var i=0;i<stars.length;i++){
+    var s=stars[i];
+    s.y+=(5+s.z*16)*dt/1000;
+    s.rot+=s.vr*dt/1000;
+    if(s.y>H+6){ s.y=-6; s.x=rnd(0,W); }
+    ctx.fillStyle=s.c;
+    if(s.z>0.7) star4(s.x,s.y,s.r*2.4,s.rot);
+    else ctx.fillRect(s.x-s.r*0.7,s.y-s.r*0.7,s.r*1.4,s.r*1.4);
+  }
+}
+
+/* ================= 三只山海经怪兽 =================
+   简单 九尾狐（3 部位：尾 / 身 / 头）
+   普通 饕餮（5 部位：左角 / 右角 / 左眼 / 右眼 / 巨口）
+   困难 烛龙（7 部位：尾 / 五节身 / 头）
+   部位按 index 顺序掉落，所以每只怪都是从外往里打：先尾巴再身子，最后才是头。
+   剪纸拼贴的层次靠 cut()：先一块带硬投影的平涂，再压一圈墨线。 */
+var MONSTERS={
+  3:{key:'fox',name:'九尾狐'},
+  5:{key:'taotie',name:'饕餮'},
+  7:{key:'zhulong',name:'烛龙'}
+};
+var SHX=3, SHY=4;   /* 硬投影偏移，单位是设备像素，resize 时按缩放重算 */
+
+function cut(pathFn,fill,lw){
+  ctx.save();
+  ctx.shadowColor=SHADE; ctx.shadowBlur=0; ctx.shadowOffsetX=SHX; ctx.shadowOffsetY=SHY;
+  pathFn(); ctx.fillStyle=fill; ctx.fill();
+  ctx.restore();
+  pathFn(); ctx.strokeStyle=INK; ctx.lineWidth=lw||2; ctx.lineJoin='round'; ctx.stroke();
+}
+function halo(pathFn,on){
+  if(!on) return;
+  pathFn(); ctx.strokeStyle=MUSTARD; ctx.lineWidth=7; ctx.lineJoin='round'; ctx.stroke();
+}
+function inkLine(lw){ ctx.strokeStyle=INK; ctx.lineWidth=lw||1.6; ctx.lineCap='round'; ctx.lineJoin='round'; }
+
+/* ---------- 九尾狐 ---------- */
+function foxTail(ang,len,wd,on){
+  ctx.save(); ctx.rotate(ang);
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.quadraticCurveTo(len*0.5,-wd,len,0);
+    ctx.quadraticCurveTo(len*0.5,wd,0,0);
+    ctx.closePath();
+  };
+  halo(p,on);
+  cut(p,PAPER,1.8);
+  ctx.beginPath();
+  ctx.moveTo(len*0.6,0);
+  ctx.quadraticCurveTo(len*0.8,-wd*0.52,len,0);
+  ctx.quadraticCurveTo(len*0.8,wd*0.52,len*0.6,0);
+  ctx.closePath(); ctx.fillStyle=CORAL; ctx.fill();
+  p(); ctx.strokeStyle=INK; ctx.lineWidth=1.8; ctx.stroke();
+  ctx.restore();
+}
+var FOX_FAN=[0,8,1,7,2,6,3,5,4];
+function foxTails(on){
+  FOX_FAN.forEach(function(k){ foxTail((-64+k*16)*Math.PI/180,60+(k%2)*8,9,on); });
+}
+function foxBody(on){
+  var leg=function(x){ return function(){ roundRect(x,8,10,26,4); }; };
+  var body=function(){
+    ctx.beginPath();
+    ctx.moveTo(-50,-6);
+    ctx.quadraticCurveTo(-56,-22,-30,-24);
+    ctx.quadraticCurveTo(10,-30,52,-16);
+    ctx.quadraticCurveTo(66,-4,58,10);
+    ctx.quadraticCurveTo(30,22,-20,20);
+    ctx.quadraticCurveTo(-48,16,-50,-6);
+    ctx.closePath();
+  };
+  [-36,-22,20,36].forEach(function(x){ cut(leg(x),PAPER,1.8); });
+  halo(body,on);
+  cut(body,PAPER,2);
+  /* 肩上一朵云纹，背上三道月牙剪口 */
+  inkLine(1.6);
+  ctx.beginPath(); ctx.arc(-24,-4,7,0.4,5.4); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-24,-4,3,0.4,5.4); ctx.stroke();
+  [2,18,34].forEach(function(x){
+    ctx.beginPath(); ctx.arc(x,-3,6,Math.PI*1.12,Math.PI*1.88); ctx.stroke();
+  });
+}
+function foxHead(on){
+  var ear2=function(){ ctx.beginPath(); ctx.moveTo(4,-22); ctx.lineTo(18,-48); ctx.lineTo(28,-18); ctx.closePath(); };
+  var head=function(){
+    ctx.beginPath();
+    ctx.moveTo(-52,4);
+    ctx.quadraticCurveTo(-36,-14,-14,-22);
+    ctx.lineTo(-6,-48);
+    ctx.lineTo(8,-24);
+    ctx.quadraticCurveTo(26,-20,30,-4);
+    ctx.quadraticCurveTo(28,14,10,18);
+    ctx.quadraticCurveTo(-20,20,-40,12);
+    ctx.closePath();
+  };
+  cut(ear2,PAPER,1.8);
+  ctx.beginPath(); ctx.moveTo(10,-26); ctx.lineTo(17,-40); ctx.lineTo(22,-24); ctx.closePath();
+  ctx.fillStyle=CORAL; ctx.fill();
+  halo(head,on);
+  cut(head,PAPER,2);
+  /* 额纹 */
+  ctx.beginPath(); ctx.moveTo(2,-18); ctx.quadraticCurveTo(7,-10,2,-3); ctx.quadraticCurveTo(-3,-10,2,-18); ctx.closePath();
+  ctx.fillStyle=CORAL; ctx.fill();
+  /* 眼 */
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.ellipse(-14,-4,5.6,3.4,-0.3,0,6.283); ctx.fill();
+  ctx.fillStyle=PAPER; ctx.beginPath(); ctx.arc(-15.6,-5,1.2,0,6.283); ctx.fill();
+  /* 鼻 */
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(-50,4,3.4,0,6.283); ctx.fill();
+  /* 须 */
+  inkLine(1.2);
+  ctx.beginPath(); ctx.moveTo(-40,10); ctx.quadraticCurveTo(-52,16,-58,24); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-36,12); ctx.quadraticCurveTo(-46,20,-50,30); ctx.stroke();
+  /* 颊毛 */
+  ctx.beginPath(); ctx.moveTo(6,17); ctx.lineTo(13,27); ctx.lineTo(17,16); ctx.lineTo(24,24); ctx.lineTo(27,9); ctx.closePath();
+  ctx.fillStyle=PAPER; ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.6; ctx.stroke();
+}
+
+/* ---------- 饕餮 ---------- */
+function taotieBase(){
+  var plate=function(){
+    ctx.beginPath();
+    ctx.moveTo(-96,-34);
+    ctx.quadraticCurveTo(-100,-58,-70,-58);
+    ctx.lineTo(70,-58);
+    ctx.quadraticCurveTo(100,-58,96,-34);
+    ctx.lineTo(88,30);
+    ctx.quadraticCurveTo(80,58,40,58);
+    ctx.lineTo(-40,58);
+    ctx.quadraticCurveTo(-80,58,-88,30);
+    ctx.closePath();
+  };
+  cut(plate,TEAL,2.2);
+  ctx.save(); plate(); ctx.clip();
+  ctx.fillStyle=TEAL_D; ctx.beginPath(); ctx.ellipse(0,64,110,26,0,0,6.283); ctx.fill();
+  ctx.restore();
+  plate(); ctx.strokeStyle=INK; ctx.lineWidth=2.2; ctx.stroke();
+  /* 额上云纹 */
+  inkLine(1.8);
+  [-30,30].forEach(function(x){
+    ctx.beginPath(); ctx.arc(x,-40,8,0.3,5.4); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x,-40,3.4,0.3,5.4); ctx.stroke();
+  });
+  /* 鼻 */
+  ctx.beginPath();
+  ctx.moveTo(-12,-14); ctx.quadraticCurveTo(0,-22,12,-14); ctx.quadraticCurveTo(8,-2,0,-2); ctx.quadraticCurveTo(-8,-2,-12,-14);
+  ctx.closePath(); ctx.fillStyle=TEAL_D; ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.8; ctx.stroke();
+  /* 颊侧锯齿纹 */
+  for(var s=-1;s<=1;s+=2){
+    for(var k=0;k<3;k++){
+      ctx.beginPath();
+      ctx.moveTo(s*(84-k*2),-12+k*16); ctx.lineTo(s*(72-k*2),-4+k*16); ctx.lineTo(s*(84-k*2),4+k*16);
+      ctx.closePath(); ctx.fillStyle=TEAL_D; ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.4; ctx.stroke();
+    }
+  }
+}
+function taotieHorn(on,flip){
+  ctx.save(); if(flip) ctx.scale(-1,1);
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(8,-16);
+    ctx.quadraticCurveTo(-30,-36,-46,-10);
+    ctx.quadraticCurveTo(-54,18,-30,30);
+    ctx.quadraticCurveTo(-16,34,-8,24);
+    ctx.quadraticCurveTo(-26,20,-24,2);
+    ctx.quadraticCurveTo(-22,-12,8,-2);
+    ctx.closePath();
+  };
+  halo(p,on);
+  cut(p,CORAL,2);
+  inkLine(1.5);
+  ctx.beginPath(); ctx.arc(-30,-4,9,2.2,4.2); ctx.stroke();
+  ctx.restore();
+}
+function taotieEye(on){
+  var p=function(){ roundRect(-18,-13,36,26,7); };
+  halo(p,on);
+  cut(p,PAPER,2);
+  ctx.fillStyle=CORAL; ctx.beginPath(); ctx.arc(0,0,7.5,0,6.283); ctx.fill();
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.ellipse(0,0,2.6,6,0,0,6.283); ctx.fill();
+  inkLine(3);
+  ctx.beginPath(); ctx.moveTo(-20,-19); ctx.quadraticCurveTo(0,-27,20,-19); ctx.stroke();
+}
+function taotieMaw(on){
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-56,-10);
+    ctx.quadraticCurveTo(0,-18,56,-10);
+    ctx.quadraticCurveTo(50,14,0,16);
+    ctx.quadraticCurveTo(-50,14,-56,-10);
+    ctx.closePath();
+  };
+  halo(p,on);
+  cut(p,INK,2);
+  ctx.fillStyle=CORAL; ctx.beginPath(); ctx.ellipse(0,8,20,6,0,0,6.283); ctx.fill();
+  ctx.fillStyle=PAPER;
+  [-36,-12,12,36].forEach(function(x){
+    ctx.beginPath(); ctx.moveTo(x-6,-11); ctx.lineTo(x+6,-11); ctx.lineTo(x,2); ctx.closePath(); ctx.fill();
+  });
+  [-24,0,24].forEach(function(x){
+    ctx.beginPath(); ctx.moveTo(x-6,13); ctx.lineTo(x+6,13); ctx.lineTo(x,1); ctx.closePath(); ctx.fill();
+  });
+  p(); ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.stroke();
+}
+
+/* ---------- 烛龙 ----------
+   身体是一节节梯形纸片，从尾到头由细到粗，接缝处留墨线；背上三片青绿鳍。 */
+function dragonTail(on,len){
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-len,-5); ctx.lineTo(len,-18); ctx.lineTo(len,18); ctx.lineTo(-len,5); ctx.closePath();
+  };
+  halo(p,on);
+  cut(p,CORAL,2);
+  ctx.save(); p(); ctx.clip();
+  ctx.fillStyle=TEAL;
+  ctx.beginPath(); ctx.moveTo(-len,2); ctx.lineTo(len,8); ctx.lineTo(len,20); ctx.lineTo(-len,8); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  p(); ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+  var f=function(){
+    ctx.beginPath();
+    ctx.moveTo(-len,0);
+    ctx.quadraticCurveTo(-len-12,-14,-len-24,-12);
+    ctx.quadraticCurveTo(-len-16,-4,-len-28,0);
+    ctx.quadraticCurveTo(-len-16,4,-len-24,12);
+    ctx.quadraticCurveTo(-len-12,14,-len,0);
+    ctx.closePath();
+  };
+  cut(f,MUSTARD,1.8);
+}
+function dragonSeg(on,len,wa,wb){
+  var body=function(){
+    ctx.beginPath();
+    ctx.moveTo(-len,-wa); ctx.lineTo(len,-wb); ctx.lineTo(len,wb); ctx.lineTo(-len,wa); ctx.closePath();
+  };
+  var fin=function(k){
+    var x=k*len*0.62, y=-(wa+(wb-wa)*(x+len)/(2*len));
+    ctx.beginPath(); ctx.moveTo(x-5,y+2); ctx.lineTo(x,y-10); ctx.lineTo(x+5,y+2); ctx.closePath();
+  };
+  [-1,0,1].forEach(function(k){ cut((function(k){ return function(){ fin(k); }; })(k),TEAL,1.5); });
+  halo(body,on);
+  cut(body,CORAL,2);
+  ctx.save(); body(); ctx.clip();
+  ctx.fillStyle=TEAL;
+  ctx.beginPath();
+  ctx.moveTo(-len,wa*0.42); ctx.lineTo(len,wb*0.42); ctx.lineTo(len,wb+2); ctx.lineTo(-len,wa+2); ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  body(); ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+  inkLine(1.5);
+  [-0.5,0,0.5].forEach(function(k){
+    ctx.beginPath(); ctx.arc(k*len,-(wa+wb)/4,4.5,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
+  });
+}
+function dragonHead(on){
+  var horn2=function(){ ctx.beginPath(); ctx.moveTo(8,-24); ctx.quadraticCurveTo(-4,-52,-30,-52); ctx.quadraticCurveTo(-14,-42,-4,-22); ctx.closePath(); };
+  var horn=function(){ ctx.beginPath(); ctx.moveTo(-2,-22); ctx.quadraticCurveTo(-20,-48,-48,-42); ctx.quadraticCurveTo(-30,-34,-16,-18); ctx.closePath(); };
+  var mane=function(k){
+    var y=-12+k*11;
+    ctx.beginPath(); ctx.moveTo(-14,y-6); ctx.lineTo(-32,y); ctx.lineTo(-16,y+6); ctx.closePath();
+  };
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-20,-18);
+    ctx.quadraticCurveTo(-6,-30,12,-26);
+    ctx.quadraticCurveTo(30,-22,40,-12);
+    ctx.lineTo(62,-8);
+    ctx.quadraticCurveTo(70,-2,64,6);
+    ctx.lineTo(40,8);
+    ctx.quadraticCurveTo(30,10,26,16);
+    ctx.quadraticCurveTo(10,26,-8,22);
+    ctx.quadraticCurveTo(-24,14,-20,-18);
+    ctx.closePath();
+  };
+  cut(horn2,MUSTARD,1.8);
+  cut(horn,MUSTARD,1.8);
+  for(var k=2;k>=0;k--) cut((function(k){ return function(){ mane(k); }; })(k),TEAL,1.6);
+  halo(p,on);
+  cut(p,CORAL,2);
+  ctx.save(); p(); ctx.clip();
+  ctx.fillStyle=TEAL; ctx.beginPath(); ctx.ellipse(10,27,42,10,0,0,6.283); ctx.fill();
+  ctx.restore();
+  p(); ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.stroke();
+  ctx.fillStyle=PAPER;
+  [34,44,54].forEach(function(x){
+    ctx.beginPath(); ctx.moveTo(x-4,7); ctx.lineTo(x+4,7); ctx.lineTo(x,16); ctx.closePath(); ctx.fill();
+  });
+  ctx.fillStyle=PAPER; ctx.beginPath(); ctx.arc(16,-12,6.5,0,6.283); ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=1.6; ctx.stroke();
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(18,-11,2.8,0,6.283); ctx.fill();
+  ctx.beginPath(); ctx.arc(60,-2,1.8,0,6.283); ctx.fill();
+  inkLine(1.5);
+  ctx.beginPath(); ctx.moveTo(54,6); ctx.quadraticCurveTo(74,10,80,24); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(48,10); ctx.quadraticCurveTo(62,18,64,30); ctx.stroke();
+}
+
+/* 部位画法表：fn(是否当前目标, 部位) */
+var PART={
+  fTails:function(on){ foxTails(on); },
+  fBody:function(on){ foxBody(on); },
+  fHead:function(on){ foxHead(on); },
+  tHornL:function(on){ taotieHorn(on,false); },
+  tHornR:function(on){ taotieHorn(on,true); },
+  tEyeL:function(on){ taotieEye(on); },
+  tEyeR:function(on){ taotieEye(on); },
+  tMaw:function(on){ taotieMaw(on); },
+  dTail:function(on,p){ dragonTail(on,p.len); },
+  dSeg:function(on,p){ dragonSeg(on,p.len,p.wa,p.wb); },
+  dHead:function(on){ ctx.save(); ctx.scale(1.12,1.12); dragonHead(on); ctx.restore(); }
+};
+
+/* 烛龙的脊线：七个点，六个身体节段在点与点之间；DW 是每节两端的半宽，由尾到头变粗 */
+var DQ=[[66,156],[112,138],[158,158],[206,134],[254,158],[302,138],[344,150]];
+var DW=[[5,18],[18,24],[24,28],[28,30],[30,31],[31,32]];
+
+function monsterLayout(n){
+  var L, i, a, b, dx, dy;
+  if(n===3){
+    L=[[316,150,26,'fTails'],[214,152,30,'fBody'],[136,146,26,'fHead']];
+  }else if(n===5){
+    L=[[140,112,18,'tHornL'],[310,112,18,'tHornR'],[180,144,18,'tEyeL'],[270,144,18,'tEyeR'],[225,186,24,'tMaw']];
+  }else{
+    L=[];
+    for(i=0;i<6;i++){
+      a=DQ[i]; b=DQ[i+1]; dx=b[0]-a[0]; dy=b[1]-a[1];
+      L.push([(a[0]+b[0])/2,(a[1]+b[1])/2,20,i===0?'dTail':'dSeg',Math.atan2(dy,dx),Math.sqrt(dx*dx+dy*dy)/2+1]);
+    }
+    L.push([DQ[6][0],DQ[6][1],30,'dHead',0,0]);
+  }
+  return L.map(function(o,i){
+    return {x:o[0],y:o[1],r:o[2],kind:o[3],rot:o[4]||0,len:o[5]||0,
+      wa:n===7&&i<6?DW[i][0]:0, wb:n===7&&i<6?DW[i][1]:0, dead:false, dieT:0};
+  });
+}
+/* 菜单预览用：每只怪的包围盒 */
+var MONSTER_BOX={3:[58,82,346,214],5:[78,86,372,212],7:[32,94,430,198]};
+
+function drawCreature(parts,n,t,idx){
+  var i, p, bob;
+  if(n===5){
+    ctx.save(); ctx.translate(225,150+Math.sin(t/520)*2); taotieBase(); ctx.restore();
+  }
+  for(i=0;i<n;i++){
+    p=parts[i];
+    bob=Math.sin(t/420+i*0.9)*2.5;
+    if(p.dead){
+      if(n!==7){
+        ctx.save();
+        ctx.setLineDash([4,5]);
+        ctx.strokeStyle='rgba(242,232,210,.45)'; ctx.lineWidth=1.5;
+        ctx.beginPath(); ctx.arc(p.x,p.y+bob,p.r*0.8,0,6.283); ctx.stroke();
+        ctx.restore();
+      }
+      continue;
+    }
+    ctx.save();
+    ctx.translate(p.x,p.y+bob);
+    if(p.rot) ctx.rotate(p.rot);
+    PART[p.kind](i===idx,p);
+    ctx.restore();
+    if(i===idx){
+      /* 当前目标：芥黄描边 + 上方一个跳动的三角 */
+      var ty=p.y-p.r-16+Math.sin(t/160)*2.5;
+      ctx.fillStyle=MUSTARD; ctx.strokeStyle=INK; ctx.lineWidth=1.5; ctx.lineJoin='round';
+      ctx.beginPath(); ctx.moveTo(p.x-6,ty-8); ctx.lineTo(p.x+6,ty-8); ctx.lineTo(p.x,ty); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+  }
+}
+
+function drawMonster(t){
+  drawCreature(S.parts,S.words.length,t,S.idx);
+}
+
+/* ---------- 掉落动画 ----------
+   每个部位碎成自己的零件：九尾散成九条尾、巨口掉牙、龙头掉角和鬃。 */
+function tooth(){
+  ctx.beginPath(); ctx.moveTo(-5,-6); ctx.lineTo(5,-6); ctx.lineTo(0,6); ctx.closePath();
+  ctx.fillStyle=PAPER; ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.3; ctx.stroke();
+}
+function shard(col){
+  ctx.beginPath(); ctx.moveTo(-4,3); ctx.lineTo(0,-4); ctx.lineTo(4,3); ctx.closePath();
+  ctx.fillStyle=col; ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.2; ctx.stroke();
+}
+function spawnDebris(p){
+  function add(fn,x,y,vx,vy,vr,life,rot){
+    S.debris.push({fn:fn,x:x,y:y,vx:vx,vy:vy,rot:rot||0,vr:vr,t:0,life:life||900,g:900});
+  }
+  function shards(col,n){
+    for(var q=0;q<n;q++){
+      add((function(col){ return function(){ shard(col); }; })(col),
+        p.x+rnd(-12,12),p.y+rnd(-10,10),rnd(-110,110),rnd(-230,-70),rnd(-9,9),rnd(520,820));
+    }
+  }
+  var k, ang;
+  switch(p.kind){
+    case 'fTails':
+      FOX_FAN.forEach(function(k){
+        ang=(-64+k*16)*Math.PI/180;
+        add((function(a,len){ return function(){ foxTail(a,len,9); }; })(ang,60+(k%2)*8),
+          p.x-44+Math.cos(ang)*22,p.y+Math.sin(ang)*22,
+          Math.cos(ang)*rnd(40,130),Math.sin(ang)*rnd(40,130)-rnd(70,150),rnd(-3,3),rnd(820,1120));
+      });
+      break;
+    case 'fBody':
+      add(function(){ foxBody(false); },p.x,p.y,rnd(-30,30),-130,rnd(-1.8,1.8),980);
+      shards(PAPER,3);
+      break;
+    case 'fHead':
+      add(function(){ foxHead(false); },p.x,p.y,rnd(-40,40),-150,rnd(-2.6,2.6),980);
+      shards(PAPER,2);
+      break;
+    case 'tHornL':
+    case 'tHornR':
+      add(function(){ taotieHorn(false,p.kind==='tHornR'); },p.x,p.y,
+        (p.kind==='tHornR'?1:-1)*rnd(50,110),-190,rnd(5,8)*(p.kind==='tHornR'?-1:1),900);
+      break;
+    case 'tEyeL':
+    case 'tEyeR':
+      add(function(){ taotieEye(false); },p.x,p.y,rnd(-60,60),-210,rnd(-6,6),900);
+      shards(PAPER,2);
+      break;
+    case 'tMaw':
+      add(function(){ taotieMaw(false); },p.x,p.y,rnd(-20,20),-70,rnd(-0.9,0.9),980);
+      for(k=0;k<4;k++){
+        add(tooth,p.x-36+k*24,p.y-8,(k-1.5)*rnd(50,80),rnd(-240,-150),rnd(-10,10),rnd(700,900));
+      }
+      break;
+    case 'dTail':
+      add((function(len){ return function(){ dragonTail(false,len); }; })(p.len),p.x,p.y,rnd(-70,70),-130,rnd(-4,4),960,p.rot);
+      shards(MUSTARD,3);
+      break;
+    case 'dSeg':
+      add((function(len,wa,wb){ return function(){ dragonSeg(false,len,wa,wb); }; })(p.len,p.wa,p.wb),p.x,p.y,rnd(-60,60),-120,rnd(-3.2,3.2),940,p.rot);
+      shards(CORAL,2);
+      break;
+    case 'dHead':
+      add(function(){ ctx.save(); ctx.scale(1.12,1.12); dragonHead(false); ctx.restore(); },p.x,p.y,rnd(-30,30),-140,rnd(-2.2,2.2),1000);
+      shards(MUSTARD,3);
+      break;
+  }
+}
+function drawDebris(){
+  if(!S.debris||!S.debris.length) return;
+  S.debris.forEach(function(d){
+    ctx.save();
+    ctx.translate(d.x,d.y); ctx.rotate(d.rot);
+    ctx.globalAlpha=Math.min(1,(d.life-d.t)/240);
+    d.fn();
+    ctx.restore();
+  });
+  ctx.globalAlpha=1;
+}
+
+/* ---------- 战机吸收 ----------
+   接对的字母先被吸进战机（球缩小），再从战机划一道弧线飞进字母槽，落槽才亮。 */
+var FLY_IN=170, FLY_OUT=300;
+function drawOrb(ch,r){
+  ctx.fillStyle=PAPER;
+  ctx.beginPath(); ctx.arc(0,0,r,0,6.283); ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.stroke();
+  ctx.setLineDash([2.5,3]);
+  ctx.strokeStyle='rgba(16,28,38,.35)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(0,0,r-3.5,0,6.283); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle=INK;
+  ctx.font='700 '+Math.round(r)+'px '+FONT_EN;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(ch,0,1);
+}
+function drawFly(){
+  if(!S.fly||!S.fly.length) return;
+  S.fly.forEach(function(f){
+    var k, x, y, sc;
+    if(f.t<FLY_IN){
+      k=f.t/FLY_IN; k=k*k;
+      x=f.x+(S.player.x-f.x)*k; y=f.y+(S.player.y-f.y)*k; sc=1-k*0.62;
+    }else{
+      k=Math.min(1,(f.t-FLY_IN)/FLY_OUT); k=1-(1-k)*(1-k);
+      x=S.player.x+(f.tx-S.player.x)*k;
+      y=S.player.y+(f.ty-S.player.y)*k-Math.sin(k*Math.PI)*48;
+      sc=0.62+k*0.38;
+    }
+    ctx.save();
+    ctx.translate(x,y); ctx.scale(sc,sc);
+    drawOrb(f.ch,15);
+    ctx.restore();
+  });
+}
+
+/* 菜单顶部的小窗：画当前难度对应的那只怪 */
+function drawPreview(){
+  var pv=document.getElementById('pv');
+  if(!pv||!pv.getContext) return;
+  var dpr=Math.min(2.5,window.devicePixelRatio||1);
+  var cw=pv.clientWidth||356, ch=124;
+  pv.width=Math.round(cw*dpr); pv.height=Math.round(ch*dpr);
+  var g=pv.getContext('2d'), main=ctx, sx=SHX, sy=SHY;
+  var n=DIFFS[cfg.diff].n, box=MONSTER_BOX[n];
+  var k=Math.min(cw/(box[2]-box[0]),ch/(box[3]-box[1]))*0.9;
+  ctx=g; SHX=3*k*dpr; SHY=4*k*dpr;
+  g.setTransform(k*dpr,0,0,k*dpr,
+    (cw-(box[2]-box[0])*k)/2*dpr-box[0]*k*dpr,
+    (ch-(box[3]-box[1])*k)/2*dpr-box[1]*k*dpr);
+  drawCreature(monsterLayout(n),n,0,-1);
+  ctx=main; SHX=sx; SHY=sy;
+}
+
+/* 第 i 个字母槽的横向位置（面板和落槽粒子共用） */
+function slotX(i){
+  var n=S.cur.chars.length, bw=Math.min(34,(400-8*(n-1))/n), total=bw*n+6*(n-1);
+  return W/2-total/2+i*(bw+6)+bw/2;
+}
+function slotW(){
+  var n=S.cur.chars.length;
+  return Math.min(34,(400-8*(n-1))/n);
+}
+
+function drawPanel(t){
+  var c=S.cur;
+  if(!c) return;
+  ctx.save();
+  ctx.translate(W/2,266); ctx.rotate(-0.008); ctx.translate(-W/2,-266);
+  ctx.lineJoin='round';
+  roundRect(25,221,410,100,6); ctx.fillStyle=SHADE; ctx.fill();
+  roundRect(20,216,410,100,6);
+  ctx.fillStyle=PAPER; ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.stroke();
+  /* 两截胶带 */
+  ctx.fillStyle='rgba(240,169,43,.9)';
+  ctx.save(); ctx.translate(42,217); ctx.rotate(-0.5); ctx.fillRect(-17,-6,34,11); ctx.restore();
+  ctx.save(); ctx.translate(W-42,217); ctx.rotate(0.42); ctx.fillRect(-17,-6,34,11); ctx.restore();
+
+  var label;
+  if(S.mode==='zh') label=c.zh;
+  else if(S.mode==='en') label=c.word;
+  else label=c.zh+'    '+c.word;
+  ctx.fillStyle=INK;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  /* 长释义自动缩字号，缩到 11px 还放不下才截断 */
+  var fs=16;
+  ctx.font='500 '+fs+'px '+FONT_ZH;
+  while(fs>11 && ctx.measureText(label).width>392){
+    fs-=0.5; ctx.font='500 '+fs+'px '+FONT_ZH;
+  }
+  if(ctx.measureText(label).width>392){
+    while(label.length>4 && ctx.measureText(label+'…').width>392) label=label.slice(0,-1);
+    label+='…';
+  }
+  ctx.fillText(label, W/2, 241);
+
+  var n=c.chars.length;
+  var bw=slotW();
+  for(var i=0;i<n;i++){
+    var x=slotX(i)-bw/2;
+    var filled=c.filled[i]&&!(c.pending&&c.pending[i]);
+    var hot=(i===c.flashSlot&&c.slotFlashT>0);
+    roundRect(x,262,bw,32,5);
+    if(filled){
+      ctx.fillStyle=hot?MUSTARD:TEAL; ctx.fill();
+      ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.stroke();
+      ctx.fillStyle=hot?INK:PAPER;
+      ctx.font='700 16px '+FONT_EN;
+      ctx.fillText(c.chars[i],x+bw/2,279);
+    }else{
+      ctx.fillStyle='rgba(16,28,38,.06)'; ctx.fill();
+      ctx.setLineDash([4,4]);
+      ctx.strokeStyle='rgba(16,28,38,.45)'; ctx.lineWidth=1.5; ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  ctx.textAlign='left';
+  ctx.restore();
+}
+
+function drawHud(){
+  var i, hp=Math.max(0,S.hp);
+  ctx.save();
+  /* 体力：五格纸条 */
+  for(i=0;i<5;i++){
+    var x=20+i*40, v=clamp((hp-i*20)/20,0,1);
+    ctx.fillStyle=SHADE; ctx.fillRect(x+2,18,36,13);
+    ctx.fillStyle='rgba(242,232,210,.14)'; ctx.fillRect(x,16,36,13);
+    if(v>0){ ctx.fillStyle=hp>40?TEAL:(hp>20?MUSTARD:CORAL); ctx.fillRect(x,16,36*v,13); }
+    ctx.strokeStyle=INK; ctx.lineWidth=1.6; ctx.strokeRect(x,16,36,13);
+  }
+  ctx.textAlign='left'; ctx.textBaseline='middle';
+  ctx.fillStyle=PAPER; ctx.font='500 12px '+FONT_ZH;
+  ctx.fillText('体力 '+Math.round(hp),20,45);
+
+  var n=S.words.length;
+  ctx.fillText('部位',104,45);
+  for(i=0;i<n;i++){
+    var cx=140+i*13;
+    ctx.beginPath(); ctx.arc(cx,45,4,0,6.283);
+    if(S.parts[i].dead){ ctx.fillStyle=MUSTARD; ctx.fill(); }
+    else { ctx.strokeStyle='rgba(242,232,210,.65)'; ctx.lineWidth=1.4; ctx.stroke(); }
+  }
+  ctx.fillStyle=PAPER;
+  ctx.fillText(S.beam?'火力 激光炮':'火力 ×'+S.cols,140+n*13+8,45);
+  if(S.monster){
+    ctx.textAlign='right';
+    ctx.fillText(S.monster.name,W-20,47);
+    ctx.textAlign='left';
+  }
+
+  /* 倒计时：一张纸标签 */
+  var left=Math.max(0,Math.ceil(S.cur.t/1000));
+  var txt=Math.floor(left/60)+':'+('0'+(left%60)).slice(-2);
+  ctx.save();
+  ctx.translate(W-54,27); ctx.rotate(0.05);
+  ctx.fillStyle=SHADE; ctx.fillRect(-27,-9,60,26);
+  ctx.fillStyle=left<=15?CORAL:PAPER; ctx.fillRect(-30,-13,60,26);
+  ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.strokeRect(-30,-13,60,26);
+  ctx.fillStyle=left<=15?PAPER:INK;
+  ctx.font='700 16px '+FONT_EN; ctx.textAlign='center';
+  ctx.fillText(txt,0,1);
+  ctx.restore();
+
+  var ex=[];
+  if(S.effects.shield>0) ex.push('护盾 '+Math.ceil(S.effects.shield/1000)+'s');
+  if(S.effects.slow>0) ex.push('减速 '+Math.ceil(S.effects.slow/1000)+'s');
+  var exX=20;
+  ctx.font='500 11px '+FONT_ZH;
+  ex.forEach(function(s){
+    var w=ctx.measureText(s).width+16;
+    ctx.fillStyle='rgba(16,28,38,.85)'; ctx.fillRect(exX,58,w,18);
+    ctx.strokeStyle=PAPER; ctx.lineWidth=1.2; ctx.strokeRect(exX,58,w,18);
+    ctx.fillStyle=PAPER; ctx.textAlign='left'; ctx.textBaseline='middle';
+    ctx.fillText(s,exX+8,68);
+    exX+=w+6;
+  });
+  ctx.restore();
+}
+
+/* 道具图标：画在芥黄石头上，纯墨线 + 一块平涂 */
+function drawItemIcon(k,x,y,s){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.lineJoin='round'; ctx.lineCap='round'; ctx.lineWidth=1.8; ctx.strokeStyle=INK;
+  if(k==='bomb'){
+    ctx.fillStyle=INK;
+    ctx.beginPath(); ctx.arc(-s*0.1,s*0.18,s*0.56,0,6.283); ctx.fill();
+    ctx.save(); ctx.translate(s*0.24,-s*0.3); ctx.rotate(-0.72); ctx.fillRect(-s*0.17,-s*0.13,s*0.34,s*0.26); ctx.restore();
+    ctx.strokeStyle='rgba(242,232,210,.8)'; ctx.lineWidth=s*0.1;
+    ctx.beginPath(); ctx.arc(-s*0.1,s*0.18,s*0.36,-2.7,-1.7); ctx.stroke();
+    ctx.strokeStyle=INK; ctx.lineWidth=1.8;
+    ctx.beginPath(); ctx.moveTo(s*0.36,-s*0.46); ctx.quadraticCurveTo(s*0.58,-s*0.76,s*0.82,-s*0.52); ctx.stroke();
+    ctx.fillStyle=CORAL;
+    ctx.beginPath(); ctx.arc(s*0.84,-s*0.5,s*0.17,0,6.283); ctx.fill();
+  }else if(k==='shield'){
+    ctx.fillStyle=PAPER;
+    ctx.beginPath();
+    ctx.moveTo(0,-s*0.72); ctx.lineTo(s*0.62,-s*0.48); ctx.lineTo(s*0.62,s*0.04);
+    ctx.quadraticCurveTo(s*0.5,s*0.58,0,s*0.8);
+    ctx.quadraticCurveTo(-s*0.5,s*0.58,-s*0.62,s*0.04); ctx.lineTo(-s*0.62,-s*0.48);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }else if(k==='slow'){
+    ctx.fillStyle=PAPER;
+    ctx.beginPath(); ctx.arc(0,0,s*0.7,0,6.283); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,-s*0.42); ctx.lineTo(0,0); ctx.lineTo(s*0.3,s*0.18); ctx.stroke();
+  }else{
+    var w=s*0.25, l=s*0.7;
+    ctx.fillStyle=CORAL;
+    ctx.beginPath();
+    ctx.moveTo(-w,-l); ctx.lineTo(w,-l); ctx.lineTo(w,-w); ctx.lineTo(l,-w);
+    ctx.lineTo(l,w); ctx.lineTo(w,w); ctx.lineTo(w,l); ctx.lineTo(-w,l);
+    ctx.lineTo(-w,w); ctx.lineTo(-l,w); ctx.lineTo(-l,-w); ctx.lineTo(-w,-w);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function rockPath(a){
+  ctx.beginPath();
+  for(var i=0;i<a.pts.length;i++){
+    var ang=i/a.pts.length*6.283, rr=a.r*a.pts[i];
+    if(i) ctx.lineTo(Math.cos(ang)*rr,Math.sin(ang)*rr);
+    else ctx.moveTo(Math.cos(ang)*rr,Math.sin(ang)*rr);
+  }
+  ctx.closePath();
+}
+
+function drawAsteroids(){
+  S.asteroids.forEach(function(a){
+    var col=a.item?MUSTARD:(a.type==='spit'?CORAL:SAND);
+    var dark=a.item?MUSTARD_D:(a.type==='spit'?CORAL_D:SAND_D);
+    ctx.save();
+    ctx.translate(a.x,a.y); ctx.rotate(a.rot);
+    ctx.lineJoin='round';
+    ctx.save(); ctx.translate(3,4); rockPath(a); ctx.fillStyle=SHADE; ctx.fill(); ctx.restore();
+    rockPath(a);
+    ctx.fillStyle=a.hit>0?PAPER:col; ctx.fill();
+    ctx.fillStyle=dark;
+    for(var c=0;c<3;c++){
+      var ca=c*2.1+a.pts[0]*6, cr=a.r*(0.66+0.08*c), pr=a.r*(0.15-0.03*c);
+      ctx.beginPath(); ctx.arc(Math.cos(ca)*cr,Math.sin(ca)*cr,pr,0,6.283); ctx.fill();
+    }
+    rockPath(a);
+    ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.stroke();
+    ctx.restore();
+
+    /* 字母直接印在石头上：射击是垂直自动的，看得到字母才知道该把战机停在哪颗下面 */
+    if(a.ch){
+      ctx.fillStyle=INK;
+      ctx.font='700 '+Math.round(a.r*0.92)+'px '+FONT_EN;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(a.ch,a.x,a.y+1);
+    }else if(a.item){
+      drawItemIcon(a.item,a.x,a.y,a.r*0.62);
+    }
+
+    if(a.hp<a.maxhp&&a.hp>0){
+      var gap=8, px=a.x-(a.maxhp-1)*gap/2, py=a.y-a.r-10;
+      for(var k=0;k<a.maxhp;k++){
+        ctx.beginPath(); ctx.arc(px+k*gap,py,3,0,6.283);
+        ctx.fillStyle=k<a.hp?PAPER:NIGHT; ctx.fill();
+        ctx.strokeStyle=INK; ctx.lineWidth=1.2; ctx.stroke();
+      }
+    }
+  });
+}
+
+function drawLetters(t){
+  S.letters.forEach(function(l){
+    var pop=Math.min(1,l.born/160);
+    ctx.save();
+    ctx.translate(l.x,l.y); ctx.scale(pop,pop);
+    ctx.fillStyle=SHADE;
+    ctx.beginPath(); ctx.arc(2.5,3.5,l.r,0,6.283); ctx.fill();
+    drawOrb(l.ch,l.r);
+    ctx.restore();
+  });
+}
+
+function shipHull(){
+  ctx.beginPath();
+  ctx.moveTo(0,-20); ctx.quadraticCurveTo(7,-8,7,4); ctx.lineTo(5,13); ctx.lineTo(-5,13); ctx.lineTo(-7,4);
+  ctx.quadraticCurveTo(-7,-8,0,-20); ctx.closePath();
+  ctx.moveTo(-6,-3); ctx.lineTo(-22,9); ctx.lineTo(-22,12); ctx.lineTo(-6,9); ctx.closePath();
+  ctx.moveTo(6,-3); ctx.lineTo(22,9); ctx.lineTo(22,12); ctx.lineTo(6,9); ctx.closePath();
+  ctx.moveTo(-5,7); ctx.lineTo(-10,17); ctx.lineTo(-3,13); ctx.closePath();
+  ctx.moveTo(5,7); ctx.lineTo(10,17); ctx.lineTo(3,13); ctx.closePath();
+}
+
+function drawPlayer(t){
+  var p=S.player;
+  if(p._lx===undefined) p._lx=p.x;
+  var tilt=clamp((p.x-p._lx)*0.9,-0.45,0.45);
+  p._lx=p.x;
+  if(p.inv>0 && Math.floor(p.inv/90)%2===0) return;
+  ctx.save();
+  ctx.translate(p.x,p.y);
+  var gk=(p.gulp||0)/260;
+  if(gk>0){ var gs=1+0.2*Math.sin((1-gk)*Math.PI); ctx.scale(gs,gs); }
+  ctx.lineJoin='round'; ctx.strokeStyle=INK;
+  var fl=10+(p.charge||0)*8+(p.boost||0)*30+Math.sin(t/55)*3+Math.sin(t/23)*1.5;
+  var fw=5+(p.boost||0)*3;
+  ctx.lineWidth=1.4;
+  ctx.fillStyle=MUSTARD;
+  ctx.beginPath(); ctx.moveTo(-fw,12); ctx.lineTo(0,12+fl+8); ctx.lineTo(fw,12); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle=PAPER;
+  ctx.beginPath(); ctx.moveTo(-fw*0.48,12); ctx.lineTo(0,12+fl*0.6); ctx.lineTo(fw*0.48,12); ctx.closePath(); ctx.fill();
+
+  ctx.rotate(tilt*0.5);
+  ctx.save(); ctx.translate(3,4); shipHull(); ctx.fillStyle=SHADE; ctx.fill(); ctx.restore();
+  ctx.lineWidth=1.6;
+  /* 尾翼 */
+  ctx.fillStyle=CORAL;
+  ctx.beginPath(); ctx.moveTo(-5,7); ctx.lineTo(-10,17); ctx.lineTo(-3,13); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(5,7); ctx.lineTo(10,17); ctx.lineTo(3,13); ctx.closePath(); ctx.fill(); ctx.stroke();
+  /* 机翼 */
+  ctx.fillStyle=PAPER;
+  ctx.beginPath(); ctx.moveTo(-6,-3); ctx.lineTo(-22,9); ctx.lineTo(-22,12); ctx.lineTo(-6,9); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(6,-3); ctx.lineTo(22,9); ctx.lineTo(22,12); ctx.lineTo(6,9); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  /* 机身 */
+  ctx.fillStyle=CORAL;
+  ctx.beginPath();
+  ctx.moveTo(0,-20); ctx.quadraticCurveTo(7,-8,7,4); ctx.lineTo(5,13); ctx.lineTo(-5,13); ctx.lineTo(-7,4);
+  ctx.quadraticCurveTo(-7,-8,0,-20); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  /* 机头 */
+  ctx.fillStyle=PAPER;
+  ctx.beginPath(); ctx.moveTo(0,-20); ctx.lineTo(3.2,-12.5); ctx.lineTo(-3.2,-12.5); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle=TEAL;
+  ctx.beginPath(); ctx.ellipse(0,-2,3,4.6,0,0,6.283); ctx.fill(); ctx.stroke();
+  ctx.restore();
+
+  if(gk>0){
+    ctx.save();
+    ctx.translate(p.x,p.y);
+    ctx.strokeStyle=PAPER; ctx.lineWidth=1+2.2*gk;
+    ctx.beginPath(); ctx.arc(0,0,14+(1-gk)*24,0,6.283); ctx.stroke();
+    ctx.restore();
+  }
+
+  if(S.effects.shield>0){
+    ctx.save();
+    ctx.translate(p.x,p.y);
+    ctx.setLineDash([6,5]); ctx.lineDashOffset=-t/40;
+    ctx.strokeStyle=PAPER; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(0,0,SHIELD_R,0,6.283); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle='rgba(42,140,130,.9)'; ctx.lineWidth=1.2;
+    ctx.beginPath(); ctx.arc(0,0,SHIELD_R-4,0,6.283); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* 激光子弹：一根细长的纸卷，芥黄外皮 + 米纸芯 */
+function drawBullets(){
+  ctx.lineJoin='round';
+  S.bullets.forEach(function(b){
+    ctx.fillStyle=SHADE; ctx.fillRect(b.x-2, b.y-10, 6, 28);
+    roundRect(b.x-3,b.y-14,6,28,3);
+    ctx.fillStyle=MUSTARD; ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=1.5; ctx.stroke();
+    ctx.fillStyle=PAPER; ctx.fillRect(b.x-1.1,b.y-9,2.2,17);
+  });
+}
+
+/* 连续激光炮：光柱从机头一直顶到单词面板下沿，刻痕向上流动 */
+function drawBeam(t){
+  if(!S.beam||!S.cur||S.over) return;
+  var p=S.player, y0=p.y-20, len=y0-BEAM_TOP;
+  if(len<=0) return;
+  var w=17+Math.sin(t/45)*1.6;
+  ctx.save();
+  ctx.fillStyle=SHADE; ctx.fillRect(p.x-w/2+3,BEAM_TOP+4,w,len);
+  ctx.fillStyle=MUSTARD; ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.lineJoin='round';
+  ctx.beginPath(); ctx.rect(p.x-w/2,BEAM_TOP,w,len); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=PAPER; ctx.fillRect(p.x-w/2+4,BEAM_TOP,w-8,len);
+  ctx.fillStyle=MUSTARD;
+  var gap=52, off=(t*0.9)%gap;
+  for(var y=y0-off; y>BEAM_TOP+10; y-=gap) ctx.fillRect(p.x-w/2+4,y-12,w-8,12);
+  ctx.restore();
+  /* 炮口火花 */
+  var r=11+Math.sin(t/30)*2.6;
+  ctx.save();
+  ctx.translate(p.x,y0);
+  ctx.beginPath();
+  for(var i=0;i<10;i++){
+    var a=i/10*6.283, rr=i%2?r*0.48:r;
+    if(i) ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr); else ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);
+  }
+  ctx.closePath();
+  ctx.fillStyle=PAPER; ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=1.5; ctx.lineJoin='round'; ctx.stroke();
+  ctx.restore();
+}
+
+function drawRings(){
+  S.rings.forEach(function(r){
+    if(r.t<0) return;
+    var k=r.t/r.life, e=1-Math.pow(1-k,3);
+    var rad=r.r0+(r.r1-r.r0)*e, lw=Math.max(0.6,r.w*(1-k));
+    ctx.beginPath(); ctx.arc(r.x,r.y,rad,0,6.283);
+    ctx.strokeStyle=INK; ctx.lineWidth=lw+3; ctx.stroke();
+    ctx.strokeStyle=r.col; ctx.lineWidth=lw; ctx.stroke();
+  });
+}
+
+/* 爆点：十二角纸星，先白后黄 */
+function drawBlasts(){
+  S.blasts.forEach(function(b){
+    var k=b.t/b.life;
+    var rad=b.r*(0.42+0.78*(1-Math.pow(1-k,3)));
+    ctx.save();
+    ctx.translate(b.x,b.y); ctx.rotate(b.t/80);
+    ctx.beginPath();
+    for(var i=0;i<24;i++){
+      var a=i/24*6.283, rr=i%2?rad*0.5:rad;
+      if(i) ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr); else ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);
+    }
+    ctx.closePath();
+    ctx.fillStyle=k<0.5?PAPER:MUSTARD; ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+    ctx.restore();
+  });
+}
+
+/* 能量碎片：菱形纸片 + 一截拖尾 */
+function drawEnergy(){
+  S.energy.forEach(function(e){
+    if(e.t<0) return;
+    var k=e.t<ENERGY_OUT?0:(e.t-ENERGY_OUT)/(e.dur-ENERGY_OUT);
+    var r=e.r*(1-k*0.4);
+    ctx.lineCap='round';
+    ctx.strokeStyle=e.col; ctx.lineWidth=r*1.3;
+    ctx.beginPath(); ctx.moveTo(e.tx,e.ty); ctx.lineTo(e.x,e.y); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(e.x,e.y-r*1.6); ctx.lineTo(e.x+r*1.1,e.y);
+    ctx.lineTo(e.x,e.y+r*1.6); ctx.lineTo(e.x-r*1.1,e.y);
+    ctx.closePath();
+    ctx.fillStyle=e.col; ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=1.3; ctx.lineJoin='round'; ctx.stroke();
+  });
+  ctx.lineCap='butt';
+}
+
+function drawPuffs(){
+  S.puffs.forEach(function(p){
+    var k=p.t/p.life, r=p.r*(1-k*0.72);
+    ctx.beginPath(); ctx.arc(p.x,p.y,r,0,6.283);
+    ctx.fillStyle=PAPER; ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=1.4; ctx.stroke();
+  });
+}
+
+function drawConfetti(){
+  if(!S.confetti.length) return;
+  ctx.lineJoin='round';
+  S.confetti.forEach(function(c){
+    ctx.save();
+    ctx.translate(c.x,c.y); ctx.rotate(c.rot); ctx.scale(1,Math.cos(c.flip));
+    ctx.beginPath(); ctx.rect(-c.w/2,-c.h/2,c.w,c.h);
+    ctx.fillStyle=c.col; ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=1.2; ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function star(x,y,r,col){
+  ctx.beginPath();
+  for(var i=0;i<10;i++){
+    var a=-Math.PI/2+i/10*6.283, rr=i%2?r*0.46:r;
+    if(i) ctx.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr);
+    else ctx.moveTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr);
+  }
+  ctx.closePath();
+  ctx.fillStyle=col; ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+}
+
+/* 庆祝：放射底纹 + 横幅弹出 + 三颗星依次亮起 */
+function drawParty(){
+  var o=S.outro;
+  if(!o||o.stage!==1||S.over) return;
+  var t=o.t, k=Math.min(1,t/260);
+  var sc=k<1 ? 0.5+0.5*(1-Math.pow(1-k,3))+Math.sin(k*Math.PI)*0.1 : 1;
+  ctx.save();
+  ctx.translate(W/2,360); ctx.rotate(t/1600);
+  ctx.fillStyle=NIGHT_HI;
+  for(var q=0;q<12;q++){
+    ctx.rotate(6.283/12);
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-24,-340); ctx.lineTo(24,-340); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.translate(W/2,330); ctx.rotate(-0.045); ctx.scale(sc,sc);
+  ctx.fillStyle=SHADE; roundRect(-111,-36,232,84,6); ctx.fill();
+  roundRect(-116,-42,232,84,6);
+  ctx.fillStyle=MUSTARD; ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=2.5; ctx.stroke();
+  ctx.fillStyle=INK; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font='700 44px '+FONT_ZH;
+  ctx.fillText('通关',0,2);
+  ctx.restore();
+  for(var i=0;i<3;i++){
+    var st=t-420-i*210;
+    if(st<0) continue;
+    var ks=Math.min(1,st/210);
+    var s2=ks<1 ? (1-Math.pow(1-ks,3))+Math.sin(ks*Math.PI)*0.28 : 1;
+    star(W/2+(i-1)*66, i===1?414:432, 24*s2, i===1?MUSTARD:PAPER);
+  }
+  ctx.textAlign='left';
+}
+
+function drawParticles(){
+  S.particles.forEach(function(p){
+    var a=1-p.t/p.life;
+    ctx.globalAlpha=a;
+    ctx.fillStyle=p.col;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r*a,0,6.283); ctx.fill();
+  });
+  ctx.globalAlpha=1;
+}
+
+function render(dt,t){
+  ctx.save();
+  if(shake>0) ctx.translate(rnd(-shake,shake)*0.6, rnd(-shake,shake)*0.6);
+  drawBg(dt);
+  if(S){
+    if(S.cur){
+      drawMonster(t);
+      drawAsteroids();
+      drawLetters(t);
+    }
+    drawBullets();
+    drawBeam(t);
+    drawBlasts();
+    drawRings();
+    drawDebris();
+    drawPlayer(t);
+    drawEnergy();
+    drawPuffs();
+    drawParticles();
+    if(S.cur){
+      drawPanel(t);
+      drawFly();
+      drawHud();
+      if(S.floats&&S.floats.length){
+        ctx.textAlign='center'; ctx.textBaseline='middle';
+        ctx.font='700 13px '+FONT_ZH;
+        ctx.lineJoin='round'; ctx.lineWidth=4; ctx.strokeStyle=INK;
+        S.floats.forEach(function(f){
+          ctx.globalAlpha=Math.min(1,f.t/400);
+          ctx.strokeText(f.text,f.x,f.y);
+          ctx.fillStyle=PAPER;
+          ctx.fillText(f.text,f.x,f.y);
+        });
+        ctx.globalAlpha=1; ctx.textAlign='left';
+      }
+    }
+    drawConfetti();
+    drawParty();
+    if(paused){
+      ctx.fillStyle='rgba(11,22,29,.84)'; ctx.fillRect(0,0,W,H);
+      ctx.fillStyle=SHADE; roundRect(W/2-66,H/2-36,140,84,6); ctx.fill();
+      roundRect(W/2-70,H/2-42,140,84,6);
+      ctx.fillStyle=PAPER; ctx.fill();
+      ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.stroke();
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillStyle=INK; ctx.font='700 20px '+FONT_ZH;
+      ctx.fillText('已暂停',W/2,H/2-10);
+      ctx.font='400 12px '+FONT_ZH; ctx.fillStyle='#4b5a66';
+      ctx.fillText('按 Esc 继续',W/2,H/2+16);
+      ctx.textAlign='left';
+    }
+  }
+  ctx.restore();
+
+  /* 受击和通关不铺满屏颜色，只闪一圈边框：实色，宽度随强度收窄，不用透明度 */
+  if(flash>0){
+    var fw=3+flash*34;
+    ctx.strokeStyle='rgb('+flashCol+')'; ctx.lineWidth=fw;
+    ctx.strokeRect(fw/2,fw/2,W-fw,H-fw);
+  }
+  if(!grain) grain=buildGrain();
+  if(grain) ctx.drawImage(grain,0,0,W,H);
+}
+
+function loop(ts){
+  var dt=lastTs?Math.min(52,ts-lastTs):16;
+  lastTs=ts;
+  if(!paused) update(dt);
+  render(dt,ts);
+  shake=Math.max(0,shake-dt*0.035);
+  flash=Math.max(0,flash-dt*0.0018);
+  requestAnimationFrame(loop);
+}
+
+var cfg={diff:'normal',mode:'zh',units:UNITS.slice()};
+
+function buildMenu(){
+  var uw=document.getElementById('units');
+  uw.innerHTML=UNITS.map(function(u){
+    return '<div class="chip on" data-u="'+u+'">'+u.toUpperCase()+' <small>'+BANK[u].length+'</small></div>';
+  }).join('');
+  uw.addEventListener('click',function(e){
+    var el=e.target.closest('.chip'); if(!el) return;
+    el.classList.toggle('on');
+    var on=[].slice.call(uw.querySelectorAll('.chip.on')).map(function(x){return x.dataset.u;});
+    if(!on.length){ el.classList.add('on'); return; }
+    cfg.units=on;
+  });
+
+  var dw=document.getElementById('diffs');
+  dw.innerHTML=Object.keys(DIFFS).map(function(k){
+    return '<div class="chip'+(k===cfg.diff?' on':'')+'" data-d="'+k+'">'+DIFFS[k].name+'<small>'+MONSTERS[DIFFS[k].n].name+'</small></div>';
+  }).join('');
+  dw.addEventListener('click',function(e){
+    var el=e.target.closest('.chip'); if(!el) return;
+    cfg.diff=el.dataset.d;
+    [].slice.call(dw.children).forEach(function(c){ c.classList.toggle('on',c.dataset.d===cfg.diff); });
+    drawPreview();
+  });
+
+  var mw=document.getElementById('modes');
+  var MN=[['both','中英'],['zh','中文'],['en','英文']];
+  mw.innerHTML=MN.map(function(m){
+    return '<div class="chip'+(m[0]===cfg.mode?' on':'')+'" data-m="'+m[0]+'">'+m[1]+'</div>';
+  }).join('');
+  mw.addEventListener('click',function(e){
+    var el=e.target.closest('.chip'); if(!el) return;
+    cfg.mode=el.dataset.m;
+    [].slice.call(mw.children).forEach(function(c){ c.classList.toggle('on',c.dataset.m===cfg.mode); });
+  });
+  drawPreview();
+}
+
+document.getElementById('go').addEventListener('click',function(){ startGame(cfg); });
+document.getElementById('again').addEventListener('click',function(){ startGame(cfg); });
+document.getElementById('back').addEventListener('click',function(){
+  S=null;
+  stopSpeak();
+  document.getElementById('res').classList.add('hidden');
+  document.getElementById('menu').classList.remove('hidden');
+});
+
+/* 对外接口：宿主页（以后的星光挑战）带配置直接开一局，只从 onEnd 取结算 */
+var API={
+  start:function(o){
+    o=o||{};
+    if(o.units&&o.units.length) cfg.units=o.units.filter(function(u){ return !!BANK[u]; });
+    if(o.diff&&DIFFS[o.diff]) cfg.diff=o.diff;
+    if(o.mode) cfg.mode=o.mode;
+    cfg.onEnd=typeof o.onEnd==='function'?o.onEnd:null;
+    startGame(cfg);
+  },
+  onEnd:null,
+  state:function(){ return S; },
+  units:function(){ return UNITS.map(function(u){ return {unit:u,count:BANK[u].length}; }); }
+};
+window.MonsterGame=API;
+
+/* 调试口只在 ?debug=1 时挂出，正常打开不暴露内部状态 */
+if(String(location.search).indexOf('debug=1')>=0){
+  window.__api={start:function(){startGame(cfg);},cfg:cfg,get:function(){return S;},collect:collect,tick:function(dt){update(dt);},wave:spawnWave,need:needLetters,wrong:wrongInField,nw:startWord,clean:cleanZh,BANK:BANK,count:letterCount,MIN_LET:MIN_LET,PICK_R:PICK_R,gameOver:gameOver,timeout:wordTimeout};
+}
+
+/* ---------- 平台外壳：进入说明 ----------
+   说明页是进入游戏的第一屏，讲清定位（纯娱乐、不计星光值）与玩法。
+   点「开始玩」才把选关菜单放出来；菜单里还能重新打开说明。 */
+var introEl=document.getElementById('intro');
+var menuEl=document.getElementById('menu');
+function showIntro(v){
+  if(!introEl) return;
+  introEl.classList.toggle('hidden',!v);
+  if(v) stopSpeak();
+}
+var introGoEl=document.getElementById('introGo');
+if(introGoEl) introGoEl.addEventListener('click',function(){
+  showIntro(false);
+  if(menuEl) menuEl.classList.remove('hidden');
+  resize();          /* 菜单刚显示，预览窗这时才有真实宽度 */
+});
+var menuHelpEl=document.getElementById('menuHelp');
+if(menuHelpEl) menuHelpEl.addEventListener('click',function(e){
+  e.preventDefault();
+  showIntro(true);
+});
+
+initStars();
+resize();
+buildMenu();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -460,6 +460,13 @@
         '<span class="ch-game-n">' + (Number(g.levels) || 0) + ' 个难度</span>' +
         '</button>';
     }).join('');
+    // 纯娱乐入口（v232）：英语怪兽是独立单机页，新开标签页进入，不参与任何计分
+    html += '<a class="ch-game fun" href="english-monster.html" target="_blank" rel="noopener" ' +
+      'title="新开一个页面玩，不发放也不计入星光值">' +
+      '<span class="ch-game-ico"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-rocket"/></svg></span>' +
+      '<span class="ch-game-txt"><b>英语怪兽</b><em>拼单词小游戏</em></span>' +
+      '<span class="ch-game-n">不计星光值</span>' +
+      '</a>';
     // 后续游戏位：先占个位，让人知道这里会越来越丰富
     html += '<div class="ch-game soon"><span class="ch-game-ico"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sparkle"/></svg></span>' +
       '<span class="ch-game-txt"><b>更多游戏</b><em>正在准备中</em></span></div>';
