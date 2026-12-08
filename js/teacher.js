@@ -6076,6 +6076,11 @@ function bindStarGameAdmin() {
     const b = e.target.closest('.sg-save');
     if (b) saveStarLevel(b.closest('.sg-row'));
   });
+  const logBox = document.getElementById('sgLogBox');
+  if (logBox) logBox.addEventListener('click', e => {
+    const b = e.target.closest('[data-del-attempt]');
+    if (b) deleteStarGameAttempt(b);
+  });
 }
 
 async function loadStarGameConfig() {
@@ -6177,7 +6182,48 @@ async function loadStarGameLog() {
       <span class="sg-log-res">${r.done ? sgFmtMs(r.used_ms) : ((r.correct || 0) + '/' + (r.total || 0) + ' 题')}</span>
       <span class="sg-log-reward">${r.reward ? '+' + r.reward : ''}</span>
       <span class="sg-log-time">${fmtTime(r.created_at)}</span>
+      <button type="button" class="sg-log-del" data-del-attempt="${esc(r.id)}" title="删除这条记录并回退星光值" aria-label="删除记录">
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg>
+      </button>
     </div>`).join('');
+}
+
+/* v233：误记容错 —— 删除单条挑战记录
+   场景：同学在挑战页误点了别人的名字，成绩记到错的人头上。
+   服务端 teacher_delete_challenge_attempt 会回退这条实发的星光值、
+   撤销英语游戏的「已领」登记、按剩下成绩重算圆周率、并清掉冷却。 */
+async function deleteStarGameAttempt(btn) {
+  if (!btn || btn.disabled) return;
+  const row = btn.closest('.sg-log-row');
+  const name = row ? (row.querySelector('.sg-log-name') || {}).textContent || '' : '';
+  const lv = row ? (row.querySelector('.sg-log-lv') || {}).textContent || '' : '';
+  const reward = row ? (row.querySelector('.sg-log-reward') || {}).textContent || '' : '';
+  const tip = [
+    `删除「${name.trim()}」的这条挑战记录？`,
+    lv.trim() ? '项目：' + lv.trim() : '',
+    reward.trim() ? '这条记录发了 ' + reward.replace('+', '').trim() + ' 星光值，会一并回退' : '这条记录没有发星光值',
+    '\n删除后：圆周率按这个学生剩下的最好成绩重算；消消乐 / 默写会撤销「已领」登记，可以重打；冷却也一起清掉。',
+    '适合处理「误点别人名字、成绩记错人」的情况。记录删掉后不能恢复。'
+  ].filter(Boolean).join('\n');
+  if (!window.confirm(tip)) return;
+
+  btn.disabled = true;
+  const { data, error } = await supabase.rpc('teacher_delete_challenge_attempt', { p_attempt_id: btn.dataset.delAttempt });
+  btn.disabled = false;
+  if (error || !data || data.ok === false) {
+    const reason = data && data.reason;
+    toast('删除失败：' + (error ? error.message
+      : reason === 'not_found' ? '记录不存在（可能已被删除）'
+      : reason === 'unauthorized' ? '需要教师登录'
+      : reason || '请确认已执行 database/154-teacher-delete-challenge-attempt.sql'));
+    return;
+  }
+  const bits = [];
+  if (data.refund) bits.push('回退 ' + data.refund + ' 星光值');
+  if (data.delta) bits.push((data.delta > 0 ? '补回 ' : '回收 ') + Math.abs(data.delta) + ' 星光值');
+  if (data.scored_removed) bits.push('撤销已领登记');
+  toast('已删除' + (bits.length ? '，' + bits.join('、') : ''));
+  await loadStarGameLog();
 }
 
 function sgFmtMs(ms) {

@@ -354,6 +354,13 @@
     });
 
     // 手机浏览器地址栏收起等场景，重新算一下高度（纯 CSS 处理，无需 JS）
+    // v233：消消乐铺满视口，窗口变化后要重算卡片字号
+    var fitTimer = 0;
+    window.addEventListener('resize', function () {
+      if (!st.en.match || !el.enStage) return;
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(fitMatchTiles, 120);
+    });
   }
 
   function open() {
@@ -1270,6 +1277,8 @@
     if (el.enProgFill) el.enProgFill.style.width = '0%';
     if (el.enCount) el.enCount.textContent = '';
     if (el.enStage) el.enStage.innerHTML = '<div class="ch-empty">正在准备…</div>';
+    // v233：只有消消乐用「大屏铺满 + 莫兰迪」布局，PK / 默写保持原样
+    if (el.enGame) el.enGame.classList.toggle('en-big', !!st.en.match);
     if (el.enGame) el.enGame.hidden = false;
     document.body.classList.add('pi-lock');
     sound('tap');
@@ -1391,13 +1400,19 @@
       tiles.push({ i: i, kind: 'zh', text: w[1] });
     });
     shuffle(tiles);
-    var rows = Math.ceil(tiles.length / cfg.cols);
-    var decor = rows * cfg.cols - tiles.length;
+    /* v233：窄屏（手机 / 小平板）列数太多会把卡片挤成一条，
+       这里按视口宽度收窄列数，只是排布变化，配对数量与计分完全不变 */
+    var cols = cfg.cols;
+    var vw = window.innerWidth || 0;
+    if (vw > 0 && vw < 620) cols = Math.min(cols, 6);
+    else if (vw > 0 && vw < 900) cols = Math.min(cols, 7);
+    var rows = Math.ceil(tiles.length / cols);
+    var decor = rows * cols - tiles.length;
     for (var i = 0; i < decor; i++) tiles.push({ decor: true, text: EN_DECOR[i % EN_DECOR.length] });
 
     st.en.lastLevel = levelKey;
     st.en.match = {
-      level: levelKey, pairs: pairs, cols: cfg.cols, rows: rows,
+      level: levelKey, pairs: pairs, cols: cols, rows: rows,
       tiles: tiles, sel: -1, cleared: 0, wrong: 0,
       startAt: 0, deadline: 0, running: false,
       seconds: (st.levels.filter(function (l) { return l.level_key === levelKey; })[0] || {}).seconds || 90,
@@ -1419,7 +1434,43 @@
           D.esc(t.text) + '</span></button>';
       }).join('') + '</div>';
     el.enStage.innerHTML = html;
-    fitText(el.enStage);
+    fitMatchTiles();
+  }
+
+  /* v233：按真实卡片尺寸定字号。
+     4K 屏上一张卡可能 300×240，原来固定 15px 会小得看不清；
+     这里用「卡片尺寸」推一个基准，再按每个词的字符数微调，
+     最后仍按实际溢出往下收，保证任何屏都不会撑破卡片。 */
+  function fitMatchTiles() {
+    if (!el.enStage) return;
+    var tiles = el.enStage.querySelectorAll('.en-tile');
+    if (!tiles.length) return;
+    var first = tiles[0].getBoundingClientRect();
+    var tw = first.width || 0, th = first.height || 0;
+    if (!tw || !th) { fitText(el.enStage); return; }
+    var baseEn = Math.max(12, Math.min(64, Math.min(tw * 0.32, th * 0.44)));
+    var baseZh = Math.max(12, Math.min(58, Math.min(tw * 0.28, th * 0.38)));
+    Array.prototype.forEach.call(tiles, function (tile) {
+      var n = tile.querySelector('.en-t');
+      if (!n) return;
+      var cs = window.getComputedStyle(tile);
+      var maxH = tile.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      var maxW = tile.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (maxH <= 4 || maxW <= 4) return;
+      var isEn = n.getAttribute('data-fit-lang') === 'en';
+      var len = (n.textContent || '').length;
+      var base = isEn ? baseEn : baseZh;
+      var size = base * (isEn
+        ? (len <= 4 ? 1.14 : len <= 7 ? 1 : len <= 10 ? 0.92 : 0.84)
+        : (len <= 2 ? 1.16 : len <= 5 ? 1 : len <= 9 ? 0.9 : 0.8));
+      size = Math.max(9, size);
+      for (var i = 0; i < 40; i++) {
+        n.style.fontSize = size.toFixed(1) + 'px';
+        if (n.scrollHeight <= maxH + 1 && n.scrollWidth <= maxW + 1) break;
+        size -= Math.max(0.6, size * 0.07);
+        if (size <= 9) { n.style.fontSize = '9px'; break; }
+      }
+    });
   }
 
   function enMatchBegin() {

@@ -3112,6 +3112,80 @@ body.pi-lock { overflow: hidden; }
 .en-tile.bad { border-color: #e0403a; animation: piShake .34s; }
 .en-tile:not(.decor):active { transform: scale(.94); }
 
+/* ============================================================
+ * v233 消消乐大屏版（#enGame.en-big）
+ * 4K / 大显示器上原来只有 480px 宽的一小块，白底也单薄。
+ * 这里让棋盘铺满视口，并把配色换成弱莫兰迪（灰绿 / 灰粉），
+ * 字号与圆角都跟着视口走。只在消消乐模式挂这个类，
+ * 双人 PK、单词默写、圆周率速算保持原样。
+ * ============================================================ */
+#enGame.en-big {
+  align-items: stretch; overflow: hidden;
+  padding: clamp(10px, 1.6vh, 26px);
+  background:
+    radial-gradient(1200px 760px at 10% -4%, #eef2ec 0%, rgba(238, 242, 236, 0) 62%),
+    radial-gradient(1040px 720px at 92% 4%, #eaedf2 0%, rgba(234, 237, 242, 0) 60%),
+    linear-gradient(158deg, #f5f2ec 0%, #eaefea 54%, #efeaf0 100%);
+}
+#enGame.en-big .pi-shell {
+  max-width: min(96vw, 3400px); width: 100%; height: 100%;
+  min-height: 0; margin: 0 auto; display: flex; flex-direction: column;
+}
+#enGame.en-big .pi-top { margin-bottom: clamp(8px, 1.1vh, 18px); }
+#enGame.en-big .pi-quit {
+  font-size: clamp(12.5px, 1.15vh, 22px); padding: clamp(5px, .9vh, 14px) clamp(12px, 1.1vw, 24px);
+  border-color: #dfe3dd; color: #5c6b62; background: rgba(255, 255, 255, .72);
+}
+#enGame.en-big .pi-level {
+  font-size: clamp(12.5px, 1.35vh, 26px); padding: clamp(5px, .9vh, 13px) clamp(15px, 1.2vw, 30px);
+  background: #e8ece7; color: #55635b;
+}
+#enGame.en-big .pi-timer {
+  min-width: clamp(64px, 5vw, 128px); font-size: clamp(20px, 2.5vh, 46px); color: #4b5a52;
+}
+#enGame.en-big .pi-prog { height: clamp(6px, .8vh, 13px); background: #dfe3dd; }
+#enGame.en-big .pi-prog-fill { background: linear-gradient(90deg, #a7b7a9, #93a6b4); }
+#enGame.en-big .pi-count {
+  margin: clamp(6px, .85vh, 15px) 2px 0; font-size: clamp(11.5px, 1.25vh, 24px); color: #7d8a80;
+}
+#enGame.en-big .en-stage {
+  flex: 1 1 auto; min-height: 0; display: flex;
+  padding: clamp(8px, 1.1vh, 20px);
+  background: rgba(255, 255, 255, .46);
+  border: 1px solid rgba(255, 255, 255, .78);
+  border-radius: clamp(14px, 1.8vh, 30px);
+  box-shadow: 0 20px 54px rgba(92, 106, 98, .12);
+}
+#enGame.en-big .en-board {
+  flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; margin: 0;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: clamp(6px, 1vh, 18px);
+}
+#enGame.en-big .en-tile {
+  height: auto; min-height: 0; padding: clamp(4px, .55vh, 12px) clamp(5px, .45vw, 14px);
+  border-radius: clamp(10px, 1.25vh, 24px);
+  border-width: clamp(1.5px, .11vw, 3px);
+  background: #eef1ec; border-color: #dadfd8; color: #43524b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 2px 7px rgba(120, 132, 124, .07);
+}
+#enGame.en-big .en-tile.en { background: #e4ebe7; border-color: #cfdad4; }
+#enGame.en-big .en-tile.zh { background: #f2e8e1; border-color: #e2d3c7; }
+#enGame.en-big .en-tile .en-t { max-height: none; line-height: 1.16; }
+#enGame.en-big .en-tile.en .en-t { color: #3d564d; word-break: keep-all; overflow-wrap: normal; }
+#enGame.en-big .en-tile.zh .en-t { color: #5f4a41; }
+#enGame.en-big .en-tile.decor {
+  background: rgba(255, 255, 255, .16); border: 2px dashed #c9d2c8;
+  color: transparent; box-shadow: none;
+}
+#enGame.en-big .en-tile.sel {
+  background: #dfe9e3; border-color: #83998b;
+  box-shadow: 0 0 0 clamp(2px, .22vh, 4px) rgba(131, 153, 139, .26);
+  transform: scale(.97);
+}
+#enGame.en-big .en-tile.out { opacity: .2; transform: scale(.94); }
+#enGame.en-big .en-tile.bad { border-color: #c4746b; }
+#enGame.en-big .en-tile:not(.decor):active { transform: scale(.97); }
+
 /* ---------- 双人PK ---------- */
 .en-pk-setup { padding: 10px 4px 6px; text-align: center; }
 .en-pk-slots { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 0 18px; }

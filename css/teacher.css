@@ -855,7 +855,7 @@ html[data-device="pc"] #tabSeat { max-width: none; }
 
 .sg-log-row {
   display: grid; align-items: center; gap: 6px;
-  grid-template-columns: 92px minmax(110px, 1.6fr) 88px 42px 82px;
+  grid-template-columns: 84px minmax(96px, 1.5fr) 84px 40px 78px 24px;
   padding: 7px 4px; border-bottom: 1px dashed #eee5dc; font-size: 13px;
 }
 .sg-log-row:last-child { border-bottom: none; }
@@ -866,6 +866,21 @@ html[data-device="pc"] #tabSeat { max-width: none; }
 .sg-log-row.no .sg-log-res { color: #b08a4a; font-weight: 600; }
 .sg-log-reward { color: #b8781a; font-weight: 700; }
 .sg-log-time { color: #a89a8e; font-size: 12px; text-align: right; white-space: nowrap; justify-self: end; }
+/* v233：误记容错 —— 单条删除 */
+.sg-log-del {
+  width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
+  border: none; border-radius: 7px; background: transparent; color: #b3a294;
+  cursor: pointer; justify-self: end;
+  transition: background .15s, color .15s;
+}
+.sg-log-del .ico { width: 14px; height: 14px; }
+.sg-log-del:hover { background: #fdecea; color: #c0392b; }
+.sg-log-del:disabled { opacity: .45; cursor: default; }
+/* 窄屏：时间列先让位，保证删除按钮不被挤出可视区 */
+@media (max-width: 720px) {
+  .sg-log-row { grid-template-columns: 74px minmax(64px, 1fr) 62px 34px 22px; font-size: 12px; }
+  .sg-log-time { display: none; }
+}
 
 /* ========== v221：头像上传 ========== */
 .au-drop {
