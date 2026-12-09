@@ -1082,6 +1082,11 @@
     var msg = '成绩没记上，请叫老师看看';
     if (reason === 'no_student') msg = '名单里没有找到你，请先点名字';
     if (reason === 'level_disabled') msg = '这个难度已经关闭了';
+    // 157 号脚本新增：服务端认为这次成绩不合理，不给记
+    if (reason === 'too_fast') msg = '这次用时太短了，成绩没法记 · 请重新点开挑战，从第一题开始认真答';
+    if (reason === 'too_slow') msg = '这次用时超过了本档时限，成绩没法记 · 下次注意时间';
+    if (reason === 'invalid_result') msg = '这次上报的题数不对，成绩没法记 · 请重新点开挑战';
+    if (reason === 'incomplete') msg = '没有全部答对，不算完成 · 从头再来一次吧';
     if (el.resIcon) el.resIcon.innerHTML = '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x-circle"/></svg>';
     if (el.resTitle) el.resTitle.textContent = '出了点小问题';
     if (el.resStats) el.resStats.textContent = msg;
@@ -1347,6 +1352,16 @@
     if (el.resBtns) el.resBtns.innerHTML = o.btns || '';
   }
 
+  // 157 号脚本的「成绩不合理」原因，统一翻译成学生看得懂的话
+  function enReasonMsg(reason) {
+    if (reason === 'no_student') return '名单里没有找到你，请先点名字';
+    if (reason === 'too_fast') return '这次用时太短了，成绩没法记 · 请从头再来一次';
+    if (reason === 'too_slow') return '这次超过了本档时限，成绩没法记 · 下次注意时间';
+    if (reason === 'invalid_result') return '这次上报的题数不对，成绩没法记 · 请重新点开挑战';
+    if (reason === 'incomplete') return '没有全部完成，不算通过 · 从头再来一次吧';
+    return '成绩没记上，请叫老师看看';
+  }
+
   function enResultBtns(kind) {
     var cd = remainSec();
     var againTxt = cd > 0 ? '休息 ' + fmtClock(cd) : '再来一次';
@@ -1362,6 +1377,14 @@
     if (act === 'again') {
       var kind = b.getAttribute('data-enagain');
       if (remainSec() > 0) { sound('oops'); D.toast('还在休息，' + fmtClock(remainSec()) + ' 后可以再来'); return; }
+      // A14：默写整轮答完但收尾请求没成功时，「再试一次」必须重发收尾（带上最后一个词
+      // 的对/跳），不能直接开新一轮 —— 否则新轮次的 fetch 会用服务端累计兜底结算，
+      // 少算最后一个词，整轮全对也变成 0 星光。
+      if (kind === 'dict' && st.en.dict && !st.en.dict.finishing &&
+          st.en.dict.idx >= st.en.dict.total) {
+        enDictFinish(st.en.dict.lastFlag || 'ok');
+        return;
+      }
       enCloseGame(true);
       if (kind === 'match' && st.en.lastLevel) startEnMatch(st.en.lastLevel);
       else if (kind === 'dict') startEnDict();
@@ -1571,7 +1594,7 @@
         }
         enShowResult({
           icon: 'x-circle', title: '出了点小问题',
-          stats: d && d.reason === 'no_student' ? '名单里没有找到你，请先点名字' : '成绩没记上，请叫老师看看',
+          stats: enReasonMsg(d && d.reason),
           note: '这一次的成绩还在，网络好了可以再试一次',
           btns: '<button type="button" class="btn btn-warn" data-rbtn="again" data-enagain="match">再试一次</button>' +
                 '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>'
@@ -1954,6 +1977,7 @@
     var d = st.en.dict;
     if (!d || d.finishing) return;
     d.finishing = true;
+    d.lastFlag = flag;                 // A14：「再试一次」要用它重发最后一个词的对/跳
     var who = D.getWho() || {};
     enDictRpc('english_dict_finish', {
       p_class: who.cls, p_student: who.name, p_unit: st.en.unit,
@@ -1961,9 +1985,10 @@
     }, flag).then(function (r) {
       st.dirty = true;
       if (!r || r.ok === false) {
+        d.finishing = false;           // 允许点「再试一次」重发收尾
         enShowResult({
           icon: 'x-circle', title: '出了点小问题',
-          stats: '进度没记上，请叫老师看看',
+          stats: enReasonMsg(r && r.reason),
           btns: '<button type="button" class="btn btn-warn" data-rbtn="again" data-enagain="dict">再试一次</button>' +
                 '<button type="button" class="btn btn-ghost" data-rbtn="close">返回挑战页</button>'
         });

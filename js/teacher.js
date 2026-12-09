@@ -874,7 +874,12 @@ async function loadRecords() {
     const settleKey = 'auto_bonus_settled_' + new Date().toISOString().slice(0, 10);
     if (!localStorage.getItem(settleKey)) {
       localStorage.setItem(settleKey, '1');
-      supabase.rpc('run_auto_bonus', {}).then(() => {}).catch(() => {});
+      // v234：156 号脚本起，这个接口只认教师登录态。若返回 teacher_only（登录失效）
+      // 或 date_out_of_range，就把当日标记撤掉，等下次进页面再试，别让一整天都不结算。
+      supabase.rpc('run_auto_bonus', {}).then(res => {
+        const d = res && res.data;
+        if (d && d.ok === false) localStorage.removeItem(settleKey);
+      }).catch(() => { localStorage.removeItem(settleKey); });
     }
   } catch (e2) {}
   renderRecordList(data, notes);

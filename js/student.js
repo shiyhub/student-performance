@@ -3957,7 +3957,15 @@ async function submitCs() {
     if (r.error) throw r.error;
     const d = r.data || {};
     if (!d.ok) {
-      const why = { item_disabled: '这项打卡已停用', no_item: '打卡项不存在', no_students: '还没有选人' }[d.reason] || '提交失败';
+      const why = {
+        item_disabled: '这项打卡已停用',
+        no_item: '打卡项不存在',
+        no_students: '还没有选人',
+        no_class: '请先选择班级',
+        // 156 号脚本新增
+        zero_xp: '这项打卡的分值是 0，记了也不加分，请先请老师设置分值',
+        date_locked: '这项打卡只能记今天，不能补记别的日期'
+      }[d.reason] || '提交失败';
       toast(why);
       updateCsCount();
       return;
@@ -4031,7 +4039,7 @@ async function onSubmit() {
     if (!window.Offline || !window.Offline.online) {
       const q = await window.Offline.enqueue({
         name: 'submit_today',
-        params: { p_class: cls, p_student: name, p_mood: MOOD_BY_LEVEL(state.moodLevel).key, p_items: items }
+        params: { p_class: cls, p_student: name, p_mood: MOOD_BY_LEVEL(state.moodLevel).key, p_items: items, p_date: todayStr() }
       });
       if (q) {
         sfx.success();
@@ -4052,7 +4060,7 @@ async function onSubmit() {
     });
     if (insertError) {
       if (isNetErr(insertError)) {
-        const q = await window.Offline.enqueue({ name: 'submit_today', params: { p_class: cls, p_student: name, p_mood: MOOD_BY_LEVEL(state.moodLevel).key, p_items: items } });
+        const q = await window.Offline.enqueue({ name: 'submit_today', params: { p_class: cls, p_student: name, p_mood: MOOD_BY_LEVEL(state.moodLevel).key, p_items: items, p_date: todayStr() } });
         if (q) { sfx.success(); toast('已离线保存，联网后同步'); applyLocalSubmitFeedback(cls, name, items); resetSelections(); renderMoodPreview(); updateSubmitStatus(); celebrate(0); return; }
       }
       sfx.oops();
@@ -4132,7 +4140,7 @@ async function onSubmit() {
     // 断网/网络错误：先入队，联网自动补传（按人按天合并，不会重复加星光值）
     const offline = isNetErr(e);
     if (offline) {
-      const q = await window.Offline.enqueue({ name: 'submit_today', params: { p_class: cls, p_student: name, p_mood: MOOD_BY_LEVEL(state.moodLevel).key, p_items: items } });
+      const q = await window.Offline.enqueue({ name: 'submit_today', params: { p_class: cls, p_student: name, p_mood: MOOD_BY_LEVEL(state.moodLevel).key, p_items: items, p_date: todayStr() } });
       if (q) { sfx.success(); toast('已离线保存，联网后同步'); applyLocalSubmitFeedback(cls, name, items); resetSelections(); renderMoodPreview(); updateSubmitStatus(); celebrate(0); }
       else { sfx.oops(); toast('本机存储失败，请换设备试试'); }
     } else {
