@@ -5,10 +5,14 @@
 --   · 学生首次进入自选一只宠物（免费，只能领养一次）
 --   · 每获得 1 点星光值同步获得 1 份宠物粮食（1:1，跟 student_info.xp 增量）
 --   · 喂养粮食提升宠物等级，Lv1→Lv5，5 级成熟；每升一级体型长大
+--   · **每 10 份粮食喂食一次**（一次喂食 = 10 粮）
+--   · 普通宠物每升一级需喂 4 / 6 / 8 / 10 次（即 40 / 60 / 80 / 100 粮）
+--   · 神话宠物（龙/麒麟/凤凰/狻猊/穷奇）每升一级需喂 6 / 8 / 10 / 12 次（60 / 80 / 100 / 120 粮）
+--   · 每只宠物在乐园里占一个**固定位置**（pet_owned.slot），新伙伴自动排到下一个空位
 --   · 升级解锁新外观，学生可保持当前形态，也可在已解锁外观间自由切换
---   · 粮食不足可在日常商店用星光值按 1:1 购买
---   · 日常商店可购买并开启「指定宠物蛋」与「盲盒蛋」，盲盒有概率开出隐藏宠物
---   · 保留抚摸互动；读取当天表现，表现良好时触发鼓励反馈
+--   · 粮食不足可在商店用星光值按 1:1 购买
+--   · 商店可购买并开启「指定宠物蛋」与「盲盒蛋」，盲盒有概率开出隐藏神兽
+--   · 点击宠物 = 抚摸（每天 5 次）；读取当天表现，表现良好时触发鼓励反馈
 --
 -- 边界（重要）：
 --   · 本模块**不修改 student_info.xp**，不新增任何加分入口
@@ -67,22 +71,60 @@ create table if not exists public.pet_species (
   color      text not null default '#DCCAB2',
   color_alt  text not null default '#EBE6D6',
   is_hidden  boolean not null default false,    -- 隐藏宠物：只能由盲盒蛋开出
+  tier       text not null default 'normal',    -- normal 普通 / mythic 神话（喂食次数更多）
   enabled    boolean not null default true,
   sort_order int  not null default 100,
   created_at timestamptz not null default now()
 );
 
+alter table public.pet_species add column if not exists tier text not null default 'normal';
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+                   where conrelid = 'public.pet_species'::regclass
+                     and conname = 'pet_species_tier_check') then
+    alter table public.pet_species
+      add constraint pet_species_tier_check check (tier in ('normal', 'mythic'));
+  end if;
+end $$;
+
 create index if not exists idx_pet_species_sort on public.pet_species(sort_order, pet_key);
 
 -- ------------------------------------------------------------
 -- 2. 等级规则（Lv1→Lv5，need_food = 升到下一级所需粮食；Lv5 为满级）
+--    · 每 10 份粮食喂食一次，所以 need_food 都是 10 的倍数
+--    · 普通：4/6/8/10 次 → 40/60/80/100 粮
+--    · 神话：6/8/10/12 次 → 60/80/100/120 粮
 --    scale = 该等级下的体型系数（每升一级都会长大）
 -- ------------------------------------------------------------
 create table if not exists public.pet_level_rule (
-  level     int primary key check (level between 1 and 5),
-  need_food int not null default 0 check (need_food >= 0),
-  scale     numeric(4,2) not null default 1
+  tier      text not null default 'normal' check (tier in ('normal', 'mythic')),
+  level     int  not null check (level between 1 and 5),
+  need_food int  not null default 0 check (need_food >= 0),
+  scale     numeric(4,2) not null default 1,
+  primary key (tier, level)
 );
+
+-- 旧版本（只有 level 主键）升级：加 tier 列并换主键
+alter table public.pet_level_rule add column if not exists tier text not null default 'normal';
+
+do $$
+begin
+  if exists (select 1 from pg_constraint c
+               where c.conrelid = 'public.pet_level_rule'::regclass
+                 and c.contype = 'p'
+                 and pg_get_constraintdef(c.oid) = 'PRIMARY KEY (level)') then
+    alter table public.pet_level_rule drop constraint pet_level_rule_pkey;
+    alter table public.pet_level_rule add primary key (tier, level);
+  end if;
+  if not exists (select 1 from pg_constraint
+                   where conrelid = 'public.pet_level_rule'::regclass
+                     and conname = 'pet_level_rule_tier_check') then
+    alter table public.pet_level_rule
+      add constraint pet_level_rule_tier_check check (tier in ('normal', 'mythic'));
+  end if;
+end $$;
 
 -- ------------------------------------------------------------
 -- 3. 外观规则（form 1..3；stage 决定用哪张素材）
@@ -104,12 +146,33 @@ create table if not exists public.pet_owned (
   level        int  not null default 1 check (level between 1 and 5),
   food_fed     int  not null default 0 check (food_fed >= 0),   -- 本级已喂粮食
   form         int  not null default 1 check (form between 1 and 3),
+  slot         int  not null default 0 check (slot >= 0),      -- 乐园里的固定位置（1 起，0 = 未分配）
   source       text not null default 'pick',                    -- pick / egg_pick / egg_blind
   acquired_at  timestamptz not null default now(),
   primary key (class, student_name, pet_key)
 );
 
+alter table public.pet_owned add column if not exists slot int not null default 0;
+
 create index if not exists idx_pet_owned_stu on public.pet_owned(class, student_name);
+
+-- 位置回填（幂等）：slot=0 的行按领养时间排队补号
+-- 说明：不给 slot 建唯一索引，避免整段脚本因个别脏数据中断；
+--       分配在 pet_lock 事务锁内用 max(slot)+1，自检里查重复即可。
+do $$
+begin
+  update public.pet_owned o
+     set slot = sub.n
+    from (select class, student_name, pet_key,
+                 row_number() over (partition by class, student_name
+                                    order by acquired_at, pet_key) as n
+            from public.pet_owned
+           where slot = 0) sub
+   where o.class        = sub.class
+     and o.student_name = sub.student_name
+     and o.pet_key      = sub.pet_key
+     and o.slot         = 0;
+end $$;
 
 -- ------------------------------------------------------------
 -- 5. 学生宠物状态（每人一行的「当前」信息）
@@ -197,13 +260,18 @@ end $$;
 -- ------------------------------------------------------------
 -- 9. 种子数据：等级规则 / 外观规则 / 图鉴
 -- ------------------------------------------------------------
-insert into public.pet_level_rule(level, need_food, scale) values
-  (1, 20, 0.52),
-  (2, 40, 0.64),
-  (3, 60, 0.78),
-  (4, 80, 0.90),
-  (5,  0, 1.00)
-on conflict (level) do update
+insert into public.pet_level_rule(tier, level, need_food, scale) values
+  ('normal', 1,  40, 0.52),
+  ('normal', 2,  60, 0.64),
+  ('normal', 3,  80, 0.78),
+  ('normal', 4, 100, 0.90),
+  ('normal', 5,   0, 1.00),
+  ('mythic', 1,  60, 0.52),
+  ('mythic', 2,  80, 0.64),
+  ('mythic', 3, 100, 0.78),
+  ('mythic', 4, 120, 0.90),
+  ('mythic', 5,   0, 1.00)
+on conflict (tier, level) do update
   set need_food = excluded.need_food,
       scale     = excluded.scale;
 
@@ -268,6 +336,11 @@ on conflict (pet_key) do update
       color_alt  = excluded.color_alt,
       is_hidden  = excluded.is_hidden,
       sort_order = excluded.sort_order;
+
+-- 五只神兽按「神话档」喂食（每级多喂 2 次）
+update public.pet_species
+   set tier = 'mythic'
+ where pet_key in ('dragon', 'qilin', 'phoenix', 'suanni', 'qiongqi');
 
 -- ------------------------------------------------------------
 -- 10. 商店：放开 item_type，新增粮食与宠物蛋
@@ -550,11 +623,13 @@ begin
            'level',    o.level,
            'food_fed', o.food_fed,
            'form',     o.form,
+           'slot',     o.slot,
+           'tier',     s.tier,
            'source',   o.source,
            'is_hidden', s.is_hidden,
            'color',    s.color,
            'color_alt', s.color_alt
-         ) order by o.acquired_at), '[]'::jsonb)
+         ) order by o.slot, o.acquired_at), '[]'::jsonb)
     into v_pets
     from public.pet_owned o
     join public.pet_species s on s.pet_key = o.pet_key
@@ -594,12 +669,14 @@ begin
            'color',    s.color,
            'color_alt', s.color_alt,
            'is_hidden', s.is_hidden,
+           'tier',     s.tier,
            'sort_order', s.sort_order
          ) order by s.sort_order, s.pet_key)
        from public.pet_species s where s.enabled), '[]'::jsonb),
     'levels', coalesce((select jsonb_agg(jsonb_build_object(
-           'level', r.level, 'need_food', r.need_food, 'scale', r.scale)
-         order by r.level) from public.pet_level_rule r), '[]'::jsonb),
+           'tier', r.tier, 'level', r.level, 'need_food', r.need_food, 'scale', r.scale)
+         order by r.tier, r.level) from public.pet_level_rule r), '[]'::jsonb),
+    'feed_cost', 10,
     'forms', coalesce((select jsonb_agg(jsonb_build_object(
            'form', f.form, 'unlock_level', f.unlock_level, 'stage', f.stage, 'label', f.label)
          order by f.form) from public.pet_form_rule f), '[]'::jsonb)
@@ -654,8 +731,11 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'already_adopted');
   end if;
 
-  insert into public.pet_owned(class, student_name, pet_key, level, food_fed, form, source)
-  values (v_class, v_name, v_key, 1, 0, 1, 'pick')
+  insert into public.pet_owned(class, student_name, pet_key, level, food_fed, form, slot, source)
+  values (v_class, v_name, v_key, 1, 0, 1,
+          (select coalesce(max(slot), 0) + 1 from public.pet_owned
+            where class = v_class and student_name = v_name),
+          'pick')
   on conflict (class, student_name, pet_key) do nothing;
 
   update public.pet_state
@@ -669,9 +749,10 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 16. 喂养：消耗粮食提升等级
---     喂到升级后余粮结转到下一级，不浪费；满级后不再消耗
---     升级**不自动换外观**，由学生自己选（保持当前形态 / 换新外观）
+-- 16. 喂养：一次喂食固定消耗 10 份粮食
+--     · p_amount = 本次喂食次数（默认 1 次 = 10 粮）；最多只吃满当前这一级
+--     · 普通宠物每级 4/6/8/10 次；神话宠物每级 6/8/10/12 次
+--     · 升级**不自动换外观**，由学生自己选（保持当前形态 / 换新外观）
 -- ------------------------------------------------------------
 create or replace function public.pet_feed(
   p_class text, p_student text, p_pet_key text, p_amount int default 1
@@ -681,12 +762,15 @@ security definer
 set search_path to 'public'
 as $$
 declare
+  c_feed_cost constant int := 10;                 -- 一次喂食 = 10 份粮食
   v_class text := btrim(coalesce(p_class, ''));
   v_name  text := btrim(coalesce(p_student, ''));
   v_key   text := btrim(coalesce(p_pet_key, ''));
   v_own   public.pet_owned%rowtype;
+  v_tier  text := 'normal';
   v_bal   int := 0;
   v_need  int;
+  v_times int;
   v_use   int;
   v_lv0   int;
   v_form0 int;
@@ -709,6 +793,9 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'no_pet');
   end if;
 
+  select coalesce(tier, 'normal') into v_tier
+    from public.pet_species where pet_key = v_key;
+
   v_lv0   := v_own.level;
   v_form0 := v_own.form;
 
@@ -717,17 +804,20 @@ begin
   end if;
 
   select greatest(0, need_food - v_own.food_fed) into v_need
-    from public.pet_level_rule where level = v_own.level;
+    from public.pet_level_rule where tier = v_tier and level = v_own.level;
+  v_need := coalesce(v_need, 0);
 
   select balance into v_bal from public.pet_food
    where class = v_class and student_name = v_name
    for update;
 
-  v_use := least(greatest(1, coalesce(p_amount, 1)), v_need, coalesce(v_bal, 0));
+  v_times := greatest(1, coalesce(p_amount, 1));
+  v_use   := least(c_feed_cost * v_times, v_need);
 
-  if v_use <= 0 then
+  if v_use <= 0 or coalesce(v_bal, 0) < v_use then
     return jsonb_build_object('ok', false, 'reason', 'not_enough_food',
-                              'balance', coalesce(v_bal, 0), 'need', v_need);
+                              'balance', coalesce(v_bal, 0), 'need', v_use,
+                              'feed_cost', c_feed_cost);
   end if;
 
   update public.pet_food
@@ -740,11 +830,13 @@ begin
   insert into public.pet_food_ledger(class, student_name, amount, balance_after, source, ref, note)
   values (v_class, v_name, -v_use, v_bal, 'feed', v_key, '喂养宠物');
 
-  -- 逐级结算（一次喂够可能连升两级）；余粮结转到下一级，不浪费
+  -- 逐级结算；本次最多只吃满「当前这一级」缺的粮食，不会越级浪费，
+  -- 剩下的粮食原样留在余额里
   v_lv  := v_own.level;
   v_fed := v_own.food_fed + v_use;
   while v_lv < 5 loop
-    select need_food into v_need2 from public.pet_level_rule where level = v_lv;
+    select need_food into v_need2 from public.pet_level_rule
+     where tier = v_tier and level = v_lv;
     exit when v_need2 is null or v_need2 <= 0 or v_fed < v_need2;
     v_fed := v_fed - v_need2;
     v_lv  := v_lv + 1;
@@ -763,9 +855,11 @@ begin
   return jsonb_build_object(
     'ok', true,
     'pet_key',      v_key,
+    'tier',         v_tier,
     'level_before', v_lv0,
     'level',        v_lv,
     'food_used',    v_use,
+    'feed_times',   v_use / c_feed_cost,
     'food_left',    v_bal,
     'form',         v_form0,
     'unlocked_form', v_unlock,
@@ -856,8 +950,14 @@ $$;
 -- ------------------------------------------------------------
 -- 19. 抚摸：每天 5 次；读取当天表现，良好时返回鼓励
 --     抚摸不改等级、不改粮食，纯粹互动
+--     新增 p_pet_key：摸哪一只就把它设为「正在看着」（可为 null=不切换）
+--     注意：删掉旧的 2 参重载，避免 RPC 歧义
 -- ------------------------------------------------------------
-create or replace function public.pet_touch(p_class text, p_student text)
+drop function if exists public.pet_touch(text, text);
+
+create or replace function public.pet_touch(
+  p_class text, p_student text, p_pet_key text default null
+)
 returns jsonb
 language plpgsql
 security definer
@@ -866,6 +966,7 @@ as $$
 declare
   v_class text := btrim(coalesce(p_class, ''));
   v_name  text := btrim(coalesce(p_student, ''));
+  v_key   text := btrim(coalesce(p_pet_key, ''));
   v_today date := public.xp_today();
   v_state public.pet_state%rowtype;
   v_used  int;
@@ -894,6 +995,18 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'not_adopted');
   end if;
 
+  -- 指定了宠物：必须拥有，且顺手切成「正在看着」
+  if v_key <> '' then
+    if not exists (select 1 from public.pet_owned
+                    where class = v_class and student_name = v_name and pet_key = v_key) then
+      return jsonb_build_object('ok', false, 'reason', 'no_pet');
+    end if;
+    update public.pet_state
+       set active_pet = v_key,
+           updated_at = now()
+     where class = v_class and student_name = v_name;
+  end if;
+
   v_used := case when v_state.touch_date = v_today then coalesce(v_state.touch_count, 0) else 0 end;
   if v_used >= 5 then
     return jsonb_build_object('ok', false, 'reason', 'touch_limit', 'left', 0);
@@ -920,6 +1033,7 @@ begin
   return jsonb_build_object(
     'ok', true,
     'left', 5 - (v_used + 1),
+    'pet_key', case when v_key <> '' then v_key else v_state.active_pet end,
     'cheer', v_good,
     'cheer_reason', v_why,
     'today', v_mood
@@ -1082,12 +1196,19 @@ begin
   end if;
 
   if not v_dup then
-    insert into public.pet_owned(class, student_name, pet_key, level, food_fed, form, source)
-    values (v_class, v_name, v_pick, 1, 0, 1, case when v_blind then 'egg_blind' else 'egg_pick' end);
+    -- 新宠物：排在乐园的下一个空位，并设为「正在看着」
+    insert into public.pet_owned(class, student_name, pet_key, level, food_fed, form, slot, source)
+    values (v_class, v_name, v_pick, 1, 0, 1,
+            (select coalesce(max(slot), 0) + 1 from public.pet_owned
+              where class = v_class and student_name = v_name),
+            case when v_blind then 'egg_blind' else 'egg_pick' end);
 
     insert into public.pet_state(class, student_name, active_pet, adopted_at)
     values (v_class, v_name, v_pick, now())
-    on conflict (class, student_name) do nothing;
+    on conflict (class, student_name) do update
+      set active_pet = excluded.active_pet,
+          adopted_at = coalesce(public.pet_state.adopted_at, excluded.adopted_at),
+          updated_at = now();
   else
     -- 开到已拥有的：折算 15 份粮食，不浪费这次机会
     v_comp := 15;
@@ -1436,7 +1557,7 @@ grant execute on function public.pet_adopt(text, text, text)                   t
 grant execute on function public.pet_feed(text, text, text, integer)           to anon, authenticated;
 grant execute on function public.pet_set_form(text, text, text, integer)       to anon, authenticated;
 grant execute on function public.pet_set_active(text, text, text)              to anon, authenticated;
-grant execute on function public.pet_touch(text, text)                         to anon, authenticated;
+grant execute on function public.pet_touch(text, text, text)                  to anon, authenticated;
 grant execute on function public.pet_buy_food(text, text, integer)             to anon, authenticated;
 grant execute on function public.pet_open_egg(text, text, text, integer)         to anon, authenticated;
 grant execute on function public.pet_today_mood(text, text)                    to anon, authenticated;
@@ -1449,10 +1570,15 @@ revoke execute on function public.pet_food_sync() from public, anon, authenticat
 -- 25. 自检
 -- ------------------------------------------------------------
 -- ① 规则与图鉴：
---    select level, need_food, scale from public.pet_level_rule order by level;
+--    select tier, level, need_food, scale from public.pet_level_rule order by tier, level;
+--    -- 期望 normal 40/60/80/100/0，mythic 60/80/100/120/0
 --    select form, unlock_level, stage, label from public.pet_form_rule order by form;
 --    select count(*) from public.pet_species;             -- 期望 19（14 普通 + 5 神兽）
 --    select count(*) from public.pet_species where is_hidden;  -- 期望 5（龙/麒麟/凤凰/狻猊/穷奇）
+--    select pet_key, tier from public.pet_species where tier='mythic';  -- 期望 5 只神兽
+-- ①b 位置不重复（必须 0 行）：
+--    select class, student_name, slot, count(*) from public.pet_owned
+--     where slot > 0 group by 1,2,3 having count(*) > 1;
 -- ② 商店：
 --    select item_key, item_type, price from public.shop_item
 --     where item_type in ('pet_food','pet_egg') order by sort_order;  -- 期望 1 粮食 + 1 盲盒 + 14 指定蛋

@@ -2175,6 +2175,25 @@ function bindEvents() {
       },
       getShopItems: () => state.shopItems || [],
       getBalance: () => Number(state.wallet.balance) || 0,
+      // v238：乐园左上角切换学生 —— 名单取墙上已加载的（剔测试学生），换人走 pickName
+      getRoster: () => (state.roster || [])
+        .filter(s => !s.is_test)
+        .map(s => String(s.student_name || '').trim())
+        .filter(Boolean),
+      switchStudent: name => {
+        pickerClass = (els.inpClass && els.inpClass.value || '').trim() || state.currentClass || '';
+        pickName(name);
+      },
+      openPicker: () => { openNamePicker({}); },
+      avatarOf: name => {
+        const nm = String(name || '').trim();
+        const me = (els.inpName && els.inpName.value || '').trim();
+        const row = (state.roster || []).find(s => s.student_name === nm);
+        const saved = (nm === me && state.myAvatar) ? state.myAvatar : (row && row.avatar);
+        const av = avatarForName(nm || '我', saved, true);
+        return (av && av.src) || '';
+      },
+      onBack: () => { closePet(); },
       // 买粮食 / 开蛋后：刷新钱包与商店目录，再重画当前分类
       onShopChanged: () => {
         Promise.all([loadWallet(), loadShopCatalog()]).then(() => {
