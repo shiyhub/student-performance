@@ -509,7 +509,6 @@
   font-size: calc(var(--u) * 14); height: auto; line-height: 1.35;
   white-space: normal; overflow: visible; text-overflow: clip;
 }
-#petView .shop-note { font-size: calc(var(--u) * 12.5); }
 #petView .shop-btn {
   font-size: calc(var(--u) * 14); min-height: calc(var(--u) * 40);
   padding: calc(var(--u) * 7) calc(var(--u) * 6);
@@ -536,6 +535,20 @@
 }
 .pet-pricetag b { font-size: calc(var(--u) * 21); line-height: 1; }
 .pet-pricetag span { font-size: calc(var(--u) * 11.5); font-weight: 700; color: #9a7b4a; }
+/* 班级等级折扣：折后价在前、原价划掉在后 */
+.pet-pricetag.is-off b { color: #d9480f; }
+.pet-price-old {
+  font-size: calc(var(--u) * 12.5); font-weight: 700; color: #b3a48f;
+  text-decoration: line-through; margin-left: calc(var(--u) * 4);
+}
+.pet-discount-tip {
+  background: linear-gradient(135deg, #eef6ff, #e6efff);
+  border: 1px solid #cfe0fb; border-radius: calc(var(--u) * 14);
+  padding: calc(var(--u) * 10) calc(var(--u) * 14);
+  margin-bottom: calc(var(--u) * 12);
+  font-size: calc(var(--u) * 13.5); font-weight: 800; color: #2f5fb8;
+  text-align: center;
+}
 
 /* ---------- 领养（首次进入） ---------- */
 .pet-adopt-tip {

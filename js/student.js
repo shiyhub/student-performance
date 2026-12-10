@@ -690,6 +690,7 @@ const state = {
   shopTab: 'avatar',      // 商店当前分类
   shopFolded: {},         // v191：商店内分组折叠状态（键为 分类:分组名，缺省=展开）
   firstDiscount: false,   // 首次购买半价是否仍可用
+  shopMeta: null,         // v240：班级等级折扣信息 { class_level, discount_rate, discount_base_level, discount_min_price }
   classProgress: null,    // 班级星光值/等级/抽奖机会
   wheelPrizes: [],        // 转盘奖项
   spinning: false,        // 转盘动画中
@@ -2174,6 +2175,7 @@ function bindEvents() {
         if (els.shopWalletValue) els.shopWalletValue.textContent = state.wallet.balance;
       },
       getShopItems: () => state.shopItems || [],
+      getShopMeta: () => state.shopMeta || null,
       getBalance: () => Number(state.wallet.balance) || 0,
       // v238：乐园左上角切换学生 —— 名单取墙上已加载的（剔测试学生），换人走 pickName
       getRoster: () => (state.roster || [])
@@ -3008,6 +3010,15 @@ async function loadShopCatalog() {
     if (!r.error && r.data && r.data.ok !== false) {
       state.shopItems = r.data.items || [];
       state.firstDiscount = !!r.data.first_discount;
+      // v240：班级等级折扣（等级 > 7 才有；旧库没这几个字段时保持 null，不显示折扣条）
+      state.shopMeta = (r.data.class_level != null && r.data.discount_rate != null)
+        ? {
+            class_level: Number(r.data.class_level) || 1,
+            discount_rate: Number(r.data.discount_rate) || 1,
+            discount_base_level: Number(r.data.discount_base_level) || 7,
+            discount_min_price: Number(r.data.discount_min_price) || 10
+          }
+        : null;
       if (r.data.balance != null) state.wallet.balance = Number(r.data.balance) || 0;
     }
   } catch (e) { /* 保留旧缓存 */ }
@@ -3111,6 +3122,12 @@ function renderShop() {
   });
 
   let html = state.firstDiscount ? '<div class="shop-promo">首次兑换半价</div>' : '';
+  // v240：班级等级折扣提示（价格标签里已自动显示折后价 + 划掉的原价）
+  if (state.shopMeta && state.shopMeta.class_level > state.shopMeta.discount_base_level
+      && state.shopMeta.discount_rate > 0 && state.shopMeta.discount_rate < 1) {
+    const zhe = Math.round(state.shopMeta.discount_rate * 1000) / 100;
+    html += `<div class="shop-promo class">班级 ${state.shopMeta.class_level} 级 · 高于 ${state.shopMeta.discount_min_price} 星光值的商品打 ${zhe} 折</div>`;
+  }
   // v173：主题分类置顶「不使用主题」，方便随时取下
   if (state.shopTab === 'theme') {
     html += shopGroupHTML('theme:__head__', `${I.sparkle()} 我的卡片主题`,

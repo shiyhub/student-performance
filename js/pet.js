@@ -958,13 +958,20 @@
       html += '<div class="pet-adopt-tip">还没有领养伙伴。先到「我的宠物」挑一只，宠物蛋才能孵出来。</div>';
     }
 
+    /* 班级等级折扣提示（等级 > 7 才有；数据来自 get_shop_catalog） */
+    var meta = D.getShopMeta ? D.getShopMeta() : null;
+    var lvl = meta ? num(meta.class_level) : 0;
+    var rate = meta ? Number(meta.discount_rate) : 1;
+    if (lvl > 7 && rate > 0 && rate < 1) {
+      html += '<div class="pet-discount-tip">班级 ' + lvl + ' 级 · 高于 10 星光值的商品打 ' + zheOf(rate) + ' 折</div>';
+    }
+
     html += '<section class="shop-group"><div class="shop-group-title">宠物粮食</div><div class="shop-grid">';
     if (foodItem) {
       html += tileHTML({
         thumb: '<span class="shop-thumb" style="background:#fffaf2;color:#b8781a">' + ico('leaf', 'ico-2x') + '</span>',
         name: foodItem.name,
-        note: foodItem.note || '1 星光值换 1 份粮食',
-        price: null,
+        price: priceTagHTML(foodItem),
         btn: '<button type="button" class="shop-btn buy" data-pet-food="1">换 1 份</button>' +
              '<button type="button" class="shop-btn buy" data-pet-food="10">换 10 份</button>' +
              '<button type="button" class="shop-btn buy" data-pet-food="50">换 50 份</button>'
@@ -978,7 +985,6 @@
         tileHTML({
           thumb: '<span class="shop-thumb is-img"><img src="' + EGG_SRC + '" alt="" loading="lazy"></span>',
           name: blind.name,
-          note: blind.note || '',
           price: priceTagHTML(blind),
           btn: buyBtnHTML(blind, star, '买进背包')
         }) +
@@ -994,7 +1000,6 @@
           return tileHTML({
             thumb: '<span class="shop-thumb is-img"><img src="' + esc(sp ? smallSrc(sp.baby_img) : EGG_SRC) + '" alt="" loading="lazy"></span>',
             name: it.name,
-            note: it.note || '',
             price: priceTagHTML(it),
             btn: it.owned
               ? '<span class="shop-btn equipped">已拥有</span>'
@@ -1013,7 +1018,6 @@
             thumb: '<span class="shop-thumb" style="background:#eef4ff;color:#3b6fd6">' +
               ico(/tweezers/.test(it.item_key) ? 'key' : 'hourglass', 'ico-2x') + '</span>',
             name: it.name,
-            note: it.note || '',
             price: priceTagHTML(it),
             btn: buyBtnHTML(it, star, '购买') +
               (held > 0 ? '<span class="shop-btn equipped">背包里有 ' + held + ' 个</span>' : '')
@@ -1022,11 +1026,7 @@
       '</div></section>';
     }
 
-    html += '<div class="pet-rule">· 买回来的蛋会放进<b>背包</b>，不会当场孵出来<br>' +
-            '· <b>指定蛋</b>：在背包里用小型孵蛋器直接打开（永久道具，不消耗）<br>' +
-            '· <b>盲盒蛋</b>：孵化 6 小时；时空孵化箱 / 镊子各加速 3 小时<br>' +
-            '· 盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b><br>' +
-            '· 宠物类商品不参与首次兑换半价</div>';
+    html += '<div class="pet-rule">盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b></div>';
 
     box.setAttribute(mark, '1');
     box.innerHTML = html;
@@ -1045,16 +1045,26 @@
   function tileHTML(o) {
     return '<div class="shop-item">' + o.thumb +
       '<div class="shop-name">' + esc(o.name) + '</div>' +
-      (o.note ? '<div class="shop-note">' + esc(o.note) + '</div>' : '') +
       (o.price || '') +
       '<div class="shop-btn-row">' + o.btn + '</div>' +
     '</div>';
   }
 
-  /* 每种商品单独标出价格（蛋价是这次的重点） */
+  /* 折扣率 → 「9.5 折」这种写法（最多两位小数，去掉多余的 0） */
+  function zheOf(rate) {
+    var z = Math.round(rate * 1000) / 100;
+    return String(z);
+  }
+
+  /* 每种商品单独标出价格；有折扣时折后价在前、原价划掉在后 */
   function priceTagHTML(it) {
-    var price = num(it.pay_price == null ? it.price : it.pay_price);
-    return '<div class="pet-pricetag">' + ico('star') + '<b>' + price + '</b><span>星光值</span></div>';
+    var price = num(it.price);
+    var pay = num(it.pay_price == null ? it.price : it.pay_price);
+    var off = pay < price;
+    return '<div class="pet-pricetag' + (off ? ' is-off' : '') + '">' + ico('star') +
+      '<b>' + pay + '</b><span>星光值</span>' +
+      (off ? '<s class="pet-price-old">' + price + '</s>' : '') +
+    '</div>';
   }
 
   function buyBtnHTML(it, star, label) {

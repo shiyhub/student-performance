@@ -18,6 +18,10 @@
 --       - 盲盒蛋（20 星光值）：需孵化 **6 小时**；可用道具加速
 --   · **道具**：小型孵蛋器（每人永久 1 个，不消耗、不售卖）
 --             时空孵化箱 / 镊子（各 5 星光值，各加速 3 小时，可重复购买）
+--   · **班级等级折扣**（商店通用，不只宠物类）：
+--       班级 7 级 = 原价；之后每升一级再打一次九五折（折上折，原价 × 0.95 的 n 次方，n = 等级 − 7）
+--       只有**原价高于 10 星光值**的商品参与；折后价四舍五入只取整数，最低 1 星光值
+--       与「首次兑换半价」不叠加，两者取更低的一个
 --
 -- 边界（重要）：
 --   · 本模块**不修改 student_info.xp**，不新增任何加分入口
@@ -53,6 +57,9 @@ begin
   if to_regclass('public.xp_log') is null then
     raise exception '缺少 public.xp_log，请先执行 93-xp-precision.sql';
   end if;
+  if to_regclass('public.class_progress') is null then
+    raise exception '缺少 public.class_progress，请先执行 109-star-currency.sql';
+  end if;
   if to_regprocedure('public.record_item_xp(jsonb)') is null then
     raise exception '缺少 public.record_item_xp(jsonb)，请先执行 155-star-accounting-fix.sql';
   end if;
@@ -60,6 +67,52 @@ end $$;
 
 -- 152 加的说明列（幂等兜底，避免旧库没有这一列导致种子插入失败）
 alter table public.shop_item add column if not exists note text;
+
+-- ------------------------------------------------------------
+-- 0b. 班级等级折扣（商店通用：宠物蛋 / 道具 / 头像 / 头像框 / 主题 / 日常卡都算）
+--     · 班级 7 级 = 原价；之后每升一级再打一次九五折（折上折：原价 × 0.95^n，n = 等级 − 7）
+--     · 只有**原价高于 10 星光值**的商品参与打折
+--     · 折后价四舍五入只取整数，最低 1 星光值（不会出现免费商品）
+--     · 与「首次兑换半价」不叠加，两者取更低的一个（见 buy_shop_item / get_shop_catalog）
+--     · 打折口径只在这三个函数里改，别处不要再算一遍价
+-- ------------------------------------------------------------
+create or replace function public.shop_class_level(p_class text)
+returns integer
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select greatest(1, coalesce(
+           (select level from public.class_progress where class = btrim(coalesce(p_class, ''))), 1));
+$$;
+
+create or replace function public.shop_discount_rate(p_class text)
+returns numeric
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select power(0.95::numeric, greatest(0, public.shop_class_level(p_class) - 7));
+$$;
+
+create or replace function public.shop_price_of(p_class text, p_price integer)
+returns integer
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select case
+           when coalesce(p_price, 0) <= 10 then coalesce(p_price, 0)
+           else greatest(1, round(coalesce(p_price, 0) * public.shop_discount_rate(p_class))::int)
+         end;
+$$;
+
+revoke execute on function public.shop_class_level(text)  from public, anon, authenticated;
+revoke execute on function public.shop_discount_rate(text) from public, anon, authenticated;
+revoke execute on function public.shop_price_of(text, integer) from public, anon, authenticated;
 
 -- ------------------------------------------------------------
 -- 1. 图鉴：物种 / 隐藏宠物
@@ -1142,6 +1195,8 @@ begin
   if v_price is null then
     return jsonb_build_object('ok', false, 'reason', 'bad_item');
   end if;
+  -- 班级等级折扣：粮食单价 1（≤10）本来就不打折；单价被调高后自动走统一口径
+  v_price := public.shop_price_of(v_class, v_price);
   v_pay := v_price * v_qty;
 
   v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：宠物粮食 ×' || v_qty, 'spend');
@@ -1638,6 +1693,7 @@ declare
   it      record;
   v_sp    jsonb;
   v_pay   int;
+  v_disc  int;
   v_first boolean;
   v_held  int;
   v_cid   uuid;
@@ -1674,10 +1730,14 @@ begin
                select 1 from public.student_coupon
                 where class = v_class and student_name = v_name);
 
-  -- 宠物类商品不参与首次半价
+  -- 班级等级折扣：原价 > 10 才打折，折上折，四舍五入取整（见 0b 段）
+  v_disc := public.shop_price_of(v_class, it.price);
+
+  -- 宠物类商品不参与首次半价；首次半价与班级折扣不叠加，取更低的一个
   v_pay := case when v_first and it.price > 0
                   and it.item_type not in ('pet_food', 'pet_egg', 'pet_tool')
-                then ceil(it.price / 2.0)::int else it.price end;
+                then least(ceil(it.price / 2.0)::int, v_disc)
+                else v_disc end;
 
   -- 日常卡：14 天冷却，冷却期内不允许购买
   if it.item_type = 'daily' then
@@ -1887,6 +1947,8 @@ grant execute on function public.buy_shop_item(text, text, text) to anon, authen
 
 -- ------------------------------------------------------------
 -- 23. get_shop_catalog：下发宠物类商品（owned / 可买状态）
+--     · price = 原价；class_price = 班级折扣价；pay_price = 实际要扣的价
+--       （首次半价与班级折扣不叠加，取更低者；宠物类不参与首次半价）
 -- ------------------------------------------------------------
 create or replace function public.get_shop_catalog(p_class text, p_student text)
 returns jsonb
@@ -1901,6 +1963,8 @@ declare
   v_fr    text;
   v_ct    text;
   v_bal   int;
+  v_lvl   int;
+  v_rate  numeric;
   v_first boolean;
   v_items jsonb;
 begin
@@ -1912,6 +1976,9 @@ begin
 
   select coalesce(balance, 0) into v_bal from public.student_wallet
    where class = v_class and student_name = v_name;
+
+  v_lvl  := public.shop_class_level(v_class);
+  v_rate := public.shop_discount_rate(v_class);
 
   v_first := not exists (
                select 1 from public.student_inventory
@@ -1926,9 +1993,12 @@ begin
            'item_type', s.item_type,
            'name', s.name,
            'price', s.price,
+           'class_price', public.shop_price_of(v_class, s.price),
+           'discounted', (s.price > 10 and v_lvl > 7),
            'pay_price', case when v_first and s.price > 0
                               and s.item_type not in ('pet_food', 'pet_egg', 'pet_tool')
-                             then ceil(s.price / 2.0)::int else s.price end,
+                             then least(ceil(s.price / 2.0)::int, public.shop_price_of(v_class, s.price))
+                             else public.shop_price_of(v_class, s.price) end,
            'group_name', s.group_name,
            'sort_order', s.sort_order,
            'note', coalesce(s.note, ''),
@@ -1978,6 +2048,10 @@ begin
     'frame', coalesce(v_fr, 'none'),
     'card_theme', coalesce(v_ct, ''),
     'first_discount', v_first,
+    'class_level', v_lvl,
+    'discount_rate', v_rate,
+    'discount_base_level', 7,
+    'discount_min_price', 10,
     'items', v_items
   );
 end;
@@ -2025,6 +2099,19 @@ revoke execute on function public.pet_food_sync() from public, anon, authenticat
 --    select item_key, item_type, price from public.shop_item
 --     where item_type in ('pet_food','pet_egg','pet_tool') order by sort_order;
 --    -- 期望 1 粮食(1) + 1 盲盒蛋(20) + 14 指定蛋(40) + 时空孵化箱(5) + 镊子(5)
+-- ②a 班级等级折扣（把 :cls 换成真实班级名）：
+--    select public.shop_class_level('六年级一班'),
+--           public.shop_discount_rate('六年级一班'),
+--           public.shop_price_of('六年级一班', 20),
+--           public.shop_price_of('六年级一班', 40),
+--           public.shop_price_of('六年级一班', 10);
+--    -- 7 级：rate = 1，20→20、40→40、10→10（≤10 不打折）
+--    -- 8 级：rate = 0.95，20→19、40→38；9 级：20→18、40→36
+--    select item_key, price, class_price, discounted, pay_price
+--      from jsonb_to_recordset((public.get_shop_catalog('六年级一班', '某某') -> 'items'))
+--           as x(item_key text, price int, class_price int, discounted boolean, pay_price int)
+--     where item_type in ('pet_egg', 'pet_tool');
+--    -- discounted = true 的行，class_price 一定小于 price；price ≤ 10 的行 discounted = false
 -- ②b 背包（每位学生都应有 1 个小型孵蛋器）：
 --    select class, student_name, item_key, qty from public.pet_bag_item order by 1,2,3;
 --    select class, student_name, egg_key, is_blind, hatch_at, status
