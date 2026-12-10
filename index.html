@@ -18,6 +18,7 @@ addEventListener('DOMContentLoaded', function () {
 <link rel="stylesheet" href="css/common.css">
 <link rel="stylesheet" href="css/icons.css">
 <link rel="stylesheet" href="css/student.css">
+<link rel="stylesheet" href="css/pet.css">
 <script src="js/icons.js"></script>
 </head>
 <body>
@@ -122,6 +123,8 @@ addEventListener('DOMContentLoaded', function () {
       <button type="button" class="identity-hint-btn" id="btnPickAvatarHint">点我换头像 <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sparkle"/></svg></button>
       <span class="identity-actions-sep">·</span>
       <button type="button" class="identity-hint-btn" id="btnOpenFrames"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-image"/></svg> 更换头像框</button>
+      <span class="identity-actions-sep">·</span>
+      <button type="button" class="identity-hint-btn" id="btnOpenPet"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-paw"/></svg> 我的宠物</button>
     </div>
     <div class="identity-star">
       <div class="is-row">
@@ -311,6 +314,7 @@ addEventListener('DOMContentLoaded', function () {
     <button type="button" class="shop-tab" data-shop-tab="frame"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-image"/></svg> 头像框</button>
     <button type="button" class="shop-tab" data-shop-tab="theme"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sparkle"/></svg> 主题</button>
     <button type="button" class="shop-tab" data-shop-tab="daily"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-ticket"/></svg> 日常</button>
+    <button type="button" class="shop-tab" data-shop-tab="pet"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-paw"/></svg> 宠物</button>
   </div>
 
   <div id="shopLoading" class="loading-row"><span class="spinner"></span>正在加载商品…</div>
@@ -429,6 +433,30 @@ addEventListener('DOMContentLoaded', function () {
       <div class="ch-mine" id="chMineBody"></div>
     </section>
   </div>
+</div>
+
+<!-- ================= 视图：我的宠物（养成奖励模块） ================= -->
+<div class="container student-view" id="petView" hidden>
+
+  <button class="wall-back" id="btnPetBack" aria-label="返回个人主页" title="返回个人主页"><span class="back-tri">‹</span></button>
+
+  <header class="s-header">
+    <div class="s-mascot"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-paw"/></svg></div>
+    <h1 class="s-title">我的宠物</h1>
+    <div class="s-date" id="petStarLabel">我的星光值：0</div>
+  </header>
+
+  <div id="petBanner" class="banner banner-error" hidden>
+    尚未连接数据库，请联系老师。
+  </div>
+
+  <!-- 内容全部由 js/pet.js 渲染（领养页 / 主界面） -->
+  <div id="petBody"></div>
+</div>
+
+<!-- 宠物弹窗（升级选择 / 开蛋结果） -->
+<div class="modal-mask" id="petModal">
+  <div class="modal pet-modal" id="petModalCard"></div>
 </div>
 
 <!-- ================= 速算游戏 · 全屏挑战区 ================= -->
@@ -659,6 +687,7 @@ addEventListener('DOMContentLoaded', function () {
 <script src="js/precache.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/challenge.js"></script>
+<script src="js/pet.js"></script>
 <script src="js/student.js"></script>
 <script>document.addEventListener("contextmenu",function(e){e.preventDefault();});</script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{});});}</script>

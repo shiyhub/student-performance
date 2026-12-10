@@ -1,0 +1,1469 @@
+-- ============================================================
+-- 158 · 宠物养成奖励模块
+-- ------------------------------------------------------------
+-- 规则：
+--   · 学生首次进入自选一只宠物（免费，只能领养一次）
+--   · 每获得 1 点星光值同步获得 1 份宠物粮食（1:1，跟 student_info.xp 增量）
+--   · 喂养粮食提升宠物等级，Lv1→Lv5，5 级成熟；每升一级体型长大
+--   · 升级解锁新外观，学生可保持当前形态，也可在已解锁外观间自由切换
+--   · 粮食不足可在日常商店用星光值按 1:1 购买
+--   · 日常商店可购买并开启「指定宠物蛋」与「盲盒蛋」，盲盒有概率开出隐藏宠物
+--   · 保留抚摸互动；读取当天表现，表现良好时触发鼓励反馈
+--
+-- 边界（重要）：
+--   · 本模块**不修改 student_info.xp**，不新增任何加分入口
+--   · 买粮食 / 买蛋只消耗可消费星光值（star_spend），走 shop_order 留痕
+--   · 新表全部开启 RLS 且不给 anon 任何 policy，只能经 security definer RPC 访问
+--
+-- 执行：Supabase → SQL Editor → 整段粘贴 → Run（单事务，失败全回滚）
+-- 前置：109 / 117 / 135 / 152 / 155 已执行
+-- 可重复执行。
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 0. 前置检查
+-- ------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.student_info') is null then
+    raise exception '缺少 public.student_info，请先执行基础脚本';
+  end if;
+  if to_regclass('public.student_wallet') is null then
+    raise exception '缺少 public.student_wallet，请先执行 109-star-currency.sql';
+  end if;
+  if to_regprocedure('public.xp_today()') is null then
+    raise exception '缺少 public.xp_today()，请先执行 137-exam-star-reconcile.sql';
+  end if;
+  if to_regprocedure('public.star_spend(text,text,integer,text,text)') is null then
+    raise exception '缺少 public.star_spend()，请先执行 109-star-currency.sql';
+  end if;
+  if to_regclass('public.shop_order') is null then
+    raise exception '缺少 public.shop_order，请先执行 135-shop-order-refund.sql';
+  end if;
+  if to_regclass('public.xp_log') is null then
+    raise exception '缺少 public.xp_log，请先执行 93-xp-precision.sql';
+  end if;
+  if to_regprocedure('public.record_item_xp(jsonb)') is null then
+    raise exception '缺少 public.record_item_xp(jsonb)，请先执行 155-star-accounting-fix.sql';
+  end if;
+end $$;
+
+-- 152 加的说明列（幂等兜底，避免旧库没有这一列导致种子插入失败）
+alter table public.shop_item add column if not exists note text;
+
+-- ------------------------------------------------------------
+-- 1. 图鉴：物种 / 隐藏宠物
+--    素材统一放在 assets/pets/<pet_key>-<stage>.webp（512 主图 + 256 缩略图）
+-- ------------------------------------------------------------
+create table if not exists public.pet_species (
+  pet_key    text primary key,
+  name       text not null,
+  trait      text not null default '',
+  copy       text not null default '',
+  baby_img   text not null default '',
+  adult_img  text not null default '',
+  skin_img   text not null default '',          -- 空串 = 该物种没有专属皮肤
+  has_skin   boolean not null default false,
+  color      text not null default '#DCCAB2',
+  color_alt  text not null default '#EBE6D6',
+  is_hidden  boolean not null default false,    -- 隐藏宠物：只能由盲盒蛋开出
+  enabled    boolean not null default true,
+  sort_order int  not null default 100,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_pet_species_sort on public.pet_species(sort_order, pet_key);
+
+-- ------------------------------------------------------------
+-- 2. 等级规则（Lv1→Lv5，need_food = 升到下一级所需粮食；Lv5 为满级）
+--    scale = 该等级下的体型系数（每升一级都会长大）
+-- ------------------------------------------------------------
+create table if not exists public.pet_level_rule (
+  level     int primary key check (level between 1 and 5),
+  need_food int not null default 0 check (need_food >= 0),
+  scale     numeric(4,2) not null default 1
+);
+
+-- ------------------------------------------------------------
+-- 3. 外观规则（form 1..3；stage 决定用哪张素材）
+-- ------------------------------------------------------------
+create table if not exists public.pet_form_rule (
+  form         int primary key check (form between 1 and 3),
+  unlock_level int not null check (unlock_level between 1 and 5),
+  stage        text not null check (stage in ('baby', 'adult', 'skin')),
+  label        text not null
+);
+
+-- ------------------------------------------------------------
+-- 4. 学生拥有的宠物（每只一行）
+-- ------------------------------------------------------------
+create table if not exists public.pet_owned (
+  class        text not null,
+  student_name text not null,
+  pet_key      text not null references public.pet_species(pet_key) on delete cascade,
+  level        int  not null default 1 check (level between 1 and 5),
+  food_fed     int  not null default 0 check (food_fed >= 0),   -- 本级已喂粮食
+  form         int  not null default 1 check (form between 1 and 3),
+  source       text not null default 'pick',                    -- pick / egg_pick / egg_blind
+  acquired_at  timestamptz not null default now(),
+  primary key (class, student_name, pet_key)
+);
+
+create index if not exists idx_pet_owned_stu on public.pet_owned(class, student_name);
+
+-- ------------------------------------------------------------
+-- 5. 学生宠物状态（每人一行的「当前」信息）
+-- ------------------------------------------------------------
+create table if not exists public.pet_state (
+  class        text not null,
+  student_name text not null,
+  active_pet   text,                                   -- 当前展示的宠物
+  touch_date   date,
+  touch_count  int  not null default 0 check (touch_count >= 0),
+  adopted_at   timestamptz,
+  updated_at   timestamptz not null default now(),
+  primary key (class, student_name)
+);
+
+-- ------------------------------------------------------------
+-- 6. 粮食余额 + 流水
+-- ------------------------------------------------------------
+create table if not exists public.pet_food (
+  class         text not null,
+  student_name  text not null,
+  balance       int not null default 0 check (balance >= 0),
+  total_gained  int not null default 0 check (total_gained  >= 0),  -- 星光值转化 + 盲盒折算（毛额，不因回退减少）
+  total_bought  int not null default 0 check (total_bought  >= 0),  -- 商店购买
+  total_fed     int not null default 0 check (total_fed     >= 0),  -- 已喂给宠物
+  total_revoked int not null default 0 check (total_revoked >= 0),  -- 星光值回退时扣回的未用粮食
+  updated_at    timestamptz not null default now(),
+  primary key (class, student_name),
+  -- 恒等式：余额 = 获得 + 购买 − 喂养 − 扣回
+  constraint chk_pet_food_balance
+    check (balance = total_gained + total_bought - total_fed - total_revoked)
+);
+
+alter table public.pet_food add column if not exists total_revoked int not null default 0;
+
+create table if not exists public.pet_food_ledger (
+  id            uuid primary key default gen_random_uuid(),
+  class         text not null,
+  student_name  text not null,
+  amount        int  not null,                 -- 正=获得，负=消耗/扣回
+  balance_after int  not null default 0,
+  source        text not null default 'earn',  -- earn / buy / feed / revoke / opening
+  ref           text,
+  note          text,
+  created_at    timestamptz not null default now()
+);
+
+create index if not exists idx_pet_food_ledger_stu
+  on public.pet_food_ledger(class, student_name, created_at desc);
+
+-- ------------------------------------------------------------
+-- 7. 开蛋记录
+-- ------------------------------------------------------------
+create table if not exists public.pet_egg_log (
+  id           uuid primary key default gen_random_uuid(),
+  class        text not null,
+  student_name text not null,
+  egg_key      text not null,                  -- egg:blind / egg:<pet_key>
+  pet_key      text not null,                  -- 实际开出的宠物
+  is_hidden    boolean not null default false,
+  duplicated   boolean not null default false, -- 开到已拥有的 → 折算粮食
+  cost         int  not null default 0,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists idx_pet_egg_log_stu
+  on public.pet_egg_log(class, student_name, created_at desc);
+
+-- ------------------------------------------------------------
+-- 8. RLS：只给教师（authenticated）直连；anon 只能走 RPC
+-- ------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'pet_species','pet_level_rule','pet_form_rule',
+    'pet_owned','pet_state','pet_food','pet_food_ledger','pet_egg_log'
+  ] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists p_%s_teacher on public.%I', t, t);
+    execute format('create policy p_%s_teacher on public.%I for all to authenticated using (true) with check (true)', t, t);
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------
+-- 9. 种子数据：等级规则 / 外观规则 / 图鉴
+-- ------------------------------------------------------------
+insert into public.pet_level_rule(level, need_food, scale) values
+  (1, 20, 0.52),
+  (2, 40, 0.64),
+  (3, 60, 0.78),
+  (4, 80, 0.90),
+  (5,  0, 1.00)
+on conflict (level) do update
+  set need_food = excluded.need_food,
+      scale     = excluded.scale;
+
+insert into public.pet_form_rule(form, unlock_level, stage, label) values
+  (1, 1, 'baby',  '幼体'),
+  (2, 3, 'adult', '成年体'),
+  (3, 5, 'skin',  '成熟体')
+on conflict (form) do update
+  set unlock_level = excluded.unlock_level,
+      stage        = excluded.stage,
+      label        = excluded.label;
+
+insert into public.pet_species(pet_key, name, trait, copy, baby_img, adult_img, skin_img, has_skin, color, color_alt, is_hidden, sort_order) values
+  ('cheetah',      '斑斑猎豹', '勇气型', '敏捷又专注，总能勇敢地跨出第一步。',
+   'assets/pets/cheetah-baby.webp', 'assets/pets/cheetah-adult.webp', 'assets/pets/cheetah-skin.webp', true, '#DACBB4', '#EADFD7', false, 10),
+  ('seal',         '糯米海豹', '温柔型', '安静又可靠，会认真倾听每个伙伴。',
+   'assets/pets/seal-baby.webp', 'assets/pets/seal-adult.webp', 'assets/pets/seal-skin.webp', true, '#D2BCBC', '#E5DCDD', false, 20),
+  ('koala',        '灰灰考拉', '沉稳型', '遇到难题也不着急，慢慢想就会找到答案。',
+   'assets/pets/koala-baby.webp', 'assets/pets/koala-adult.webp', 'assets/pets/koala-skin.webp', true, '#D2BCBC', '#E5DCDD', false, 30),
+  ('owl',          '森林猫头鹰', '观察型', '善于发现细微变化，不放过每一个新线索。',
+   'assets/pets/owl-baby.webp', 'assets/pets/owl-adult.webp', 'assets/pets/owl-skin.webp', true, '#D2C7BC', '#E5DFDC', false, 40),
+  ('dog-white-old','奶油狗狗', '友善型', '微笑是它的超能力，总能让大家放松下来。',
+   'assets/pets/dog-white-old-baby.webp', 'assets/pets/dog-white-old-adult.webp', 'assets/pets/dog-white-old-skin.webp', true, '#D2C7BC', '#E5DFDC', false, 50),
+  ('tiger',        '微笑虎',   '自信型', '带着大大的笑容，相信每次尝试都有意义。',
+   'assets/pets/tiger-baby.webp', 'assets/pets/tiger-adult.webp', 'assets/pets/tiger-skin.webp', true, '#D9C7B5', '#E9E4D8', false, 60),
+  ('wolf',         '银影灰狼', '守护型', '沉稳的守护者，认真守护每一位伙伴。',
+   'assets/pets/wolf-baby.webp', 'assets/pets/wolf-adult.webp', '', false, '#ADB2B6', '#D2D5D6', false, 70),
+  ('dog-brown',    '长耳狗狗', '伙伴型', '长大后依然热情，是最可靠的学习伙伴。',
+   'assets/pets/dog-brown-baby.webp', 'assets/pets/dog-brown-adult.webp', '', false, '#C9AD96', '#E5D7CA', false, 80),
+  ('fox',          '赤尾狐狸', '智慧型', '灵活又聪明，总能想到解决问题的新办法。',
+   'assets/pets/fox-baby.webp', 'assets/pets/fox-adult.webp', '', false, '#CE9469', '#E7CBB5', false, 90),
+  ('rabbit',       '长耳灰兔', '敏捷型', '动作轻快，遇到学习挑战总能快速响应。',
+   'assets/pets/rabbit-baby.webp', 'assets/pets/rabbit-adult.webp', '', false, '#BEBAB8', '#DBD8D4', false, 100),
+  ('dog-white',    '云朵狗狗', '乐观型', '蓬松又温暖，喜欢给同伴加油鼓劲。',
+   'assets/pets/dog-white-baby.webp', 'assets/pets/dog-white-adult.webp', '', false, '#D0CAC0', '#E8E3DC', false, 110),
+  ('ostrich',      '长腿鸵鸟', '探索型', '看得远、跑得快，总是第一个发现新目标。',
+   'assets/pets/ostrich-baby.webp', 'assets/pets/ostrich-adult.webp', '', false, '#BCA58E', '#DDCDBC', false, 120),
+  ('cat-black',    '黑曜猫咪', '观察型', '优雅又敏锐，擅长把复杂问题看得清清楚楚。',
+   'assets/pets/cat-black-baby.webp', 'assets/pets/cat-black-adult.webp', 'assets/pets/cat-black-skin.webp', true, '#8D9294', '#BFC2C1', false, 130),
+  ('shark',        '银鳍鲨鱼', '果断型', '目标清晰、行动果断，遇到困难也勇往直前。',
+   'assets/pets/shark-baby.webp', 'assets/pets/shark-adult.webp', 'assets/pets/shark-skin.webp', true, '#96AAB2', '#C7D4D8', false, 140),
+  -- 隐藏宠物：只有盲盒蛋能开出（素材由现有形象重新配色而来）
+  -- 隐藏款没有幼体素材，baby_img 复用成年体，保证三种外观都有图可显示
+  ('star-cheetah', '星光猎豹', '隐藏·闪耀', '只有盲盒蛋里才会出现的隐藏伙伴。',
+   'assets/pets/star-cheetah.webp', 'assets/pets/star-cheetah.webp', '', false, '#F2B01E', '#FFF3C0', true, 900),
+  ('moon-wolf',    '月影灰狼', '隐藏·静谧', '只有盲盒蛋里才会出现的隐藏伙伴。',
+   'assets/pets/moon-wolf.webp', 'assets/pets/moon-wolf.webp', '', false, '#6B5BD6', '#DCD6FF', true, 910),
+  ('candy-shark',  '糖果鲨鲨', '隐藏·梦幻', '只有盲盒蛋里才会出现的隐藏伙伴。',
+   'assets/pets/candy-shark.webp', 'assets/pets/candy-shark.webp', '', false, '#F47AA6', '#FFE3EF', true, 920)
+on conflict (pet_key) do update
+  set name       = excluded.name,
+      trait      = excluded.trait,
+      copy       = excluded.copy,
+      baby_img   = excluded.baby_img,
+      adult_img  = excluded.adult_img,
+      skin_img   = excluded.skin_img,
+      has_skin   = excluded.has_skin,
+      color      = excluded.color,
+      color_alt  = excluded.color_alt,
+      is_hidden  = excluded.is_hidden,
+      sort_order = excluded.sort_order;
+
+-- ------------------------------------------------------------
+-- 10. 商店：放开 item_type，新增粮食与宠物蛋
+--     宠物类商品**不参与**「首次兑换半价」，避免一只蛋半价被反复利用
+-- ------------------------------------------------------------
+do $$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+     where conrelid = 'public.shop_item'::regclass
+       and contype = 'c'
+       and pg_get_constraintdef(oid) like '%item_type%'
+  loop
+    execute format('alter table public.shop_item drop constraint %I', c.conname);
+  end loop;
+end $$;
+
+alter table public.shop_item
+  add constraint shop_item_item_type_check
+  check (item_type in ('avatar', 'frame', 'daily', 'theme', 'pet_food', 'pet_egg'));
+
+-- 宠物粮食：1 星光值 = 1 份（批量购买走 pet_buy_food）
+insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled, note)
+values ('pet_food', 'pet_food', '宠物粮食', 1, '宠物', 5000, true, '1 星光值换 1 份粮食，喂给宠物长大')
+on conflict (item_key) do update
+  set item_type = excluded.item_type, name = excluded.name, price = excluded.price,
+      group_name = excluded.group_name, sort_order = excluded.sort_order,
+      enabled = true, note = excluded.note, updated_at = now();
+
+-- 盲盒蛋
+insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled, note)
+values ('egg:blind', 'pet_egg', '盲盒宠物蛋', 30, '宠物蛋', 5100, true, '随机孵出一只伙伴，有小概率开出隐藏宠物')
+on conflict (item_key) do update
+  set item_type = excluded.item_type, name = excluded.name, price = excluded.price,
+      group_name = excluded.group_name, sort_order = excluded.sort_order,
+      enabled = true, note = excluded.note, updated_at = now();
+
+-- 指定宠物蛋（只卖普通物种，隐藏宠物只能靠盲盒）
+insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled, note)
+select 'egg:' || s.pet_key, 'pet_egg', s.name || '宠物蛋', 50, '宠物蛋', 5200 + s.sort_order, true,
+       '孵出「' || s.name || '」'
+  from public.pet_species s
+ where s.enabled and not s.is_hidden
+on conflict (item_key) do update
+  set item_type = excluded.item_type, name = excluded.name, price = excluded.price,
+      group_name = excluded.group_name, sort_order = excluded.sort_order,
+      enabled = true, note = excluded.note, updated_at = now();
+
+-- ------------------------------------------------------------
+-- 11. 开局粮食：老学生按历史星光值折算，封顶 60 份
+--     （全额折算会让老学生一进模块就满级，失去养成过程）
+--     已存在 pet_food 行的学生不会被重复发放（on conflict do nothing）
+-- ------------------------------------------------------------
+insert into public.pet_food(class, student_name, balance, total_gained, total_bought, total_fed, total_revoked)
+select i.class, i.student_name,
+       least(greatest(0, coalesce(i.xp, 0)), 60),
+       least(greatest(0, coalesce(i.xp, 0)), 60),
+       0, 0, 0
+  from public.student_info i
+on conflict (class, student_name) do nothing;
+
+insert into public.pet_food_ledger(class, student_name, amount, balance_after, source, note)
+select f.class, f.student_name, f.balance, f.balance, 'opening', '模块上线：按历史星光值折算（封顶 60 份）'
+  from public.pet_food f
+ where f.balance > 0
+   and not exists (select 1 from public.pet_food_ledger l
+                    where l.class = f.class and l.student_name = f.student_name
+                      and l.source = 'opening');
+
+-- ------------------------------------------------------------
+-- 12. 粮食同步触发器：跟 student_info.xp 的增量 1:1
+--     正增量 → 发粮；负增量 → 扣回未用粮食（已喂的不动，等级不掉）
+--     整段包在 exception 里，绝不阻塞学生提交
+-- ------------------------------------------------------------
+
+-- 保证每个学生都有粮食行（任何入口先调它，避免后续 update 命中 0 行）
+create or replace function public.pet_food_ensure(p_class text, p_student text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  insert into public.pet_food(class, student_name, balance, total_gained, total_bought, total_fed, total_revoked)
+  values (btrim(coalesce(p_class, '')), btrim(coalesce(p_student, '')), 0, 0, 0, 0, 0)
+  on conflict (class, student_name) do nothing;
+end;
+$$;
+
+create or replace function public.pet_food_sync()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_delta int := 0;
+  v_bal   int := 0;
+  v_rev   int := 0;
+begin
+  begin
+    if tg_op = 'INSERT' then
+      v_delta := greatest(0, coalesce(new.xp, 0));
+    else
+      v_delta := coalesce(new.xp, 0) - coalesce(old.xp, 0);
+    end if;
+
+    -- 新学生即使 0 星光值也先建行，保证后续喂养/购买有余额可查
+    perform public.pet_food_ensure(new.class, new.student_name);
+
+    if v_delta = 0 then
+      return new;
+    end if;
+
+    if v_delta > 0 then
+      update public.pet_food
+         set balance      = balance + v_delta,
+             total_gained = total_gained + v_delta,
+             updated_at   = now()
+       where class = new.class and student_name = new.student_name
+      returning balance into v_bal;
+
+      insert into public.pet_food_ledger(class, student_name, amount, balance_after, source, note)
+      values (new.class, new.student_name, v_delta, coalesce(v_bal, v_delta), 'earn', '星光值转化');
+    else
+      -- 只能扣回「还没喂掉的」那部分，已喂的不追回（等级不掉）
+      select balance into v_bal from public.pet_food
+       where class = new.class and student_name = new.student_name
+       for update;
+
+      v_rev := least(-v_delta, coalesce(v_bal, 0));
+      if v_rev <= 0 then
+        return new;
+      end if;
+
+      update public.pet_food
+         set balance       = balance - v_rev,
+             total_revoked = total_revoked + v_rev,
+             updated_at    = now()
+       where class = new.class and student_name = new.student_name
+      returning balance into v_bal;
+
+      insert into public.pet_food_ledger(class, student_name, amount, balance_after, source, note)
+      values (new.class, new.student_name, -v_rev, coalesce(v_bal, 0), 'revoke', '星光值回退，扣回未用粮食');
+    end if;
+  exception when others then
+    null;   -- 粮食同步失败不能阻塞任何星光值写入
+  end;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_pet_food_sync on public.student_info;
+create trigger trg_pet_food_sync
+after insert or update of xp on public.student_info
+for each row execute function public.pet_food_sync();
+
+-- ------------------------------------------------------------
+-- 13. 工具函数
+-- ------------------------------------------------------------
+
+-- 同一学生的宠物操作串行化，避免并发喂养/开蛋互相覆盖
+create or replace function public.pet_lock(p_class text, p_student text)
+returns void
+language plpgsql
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('pet:' || coalesce(p_class, '') || '|' || coalesce(p_student, '')));
+end;
+$$;
+
+-- 某学生当天表现摘要（供抚摸鼓励用；只读，不改任何数据）
+create or replace function public.pet_today_mood(p_class text, p_student text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_today  date := public.xp_today();
+  v_self   smallint;
+  v_pos    int := 0;
+  v_neg    int := 0;
+  v_star   int := 0;
+  v_items  jsonb;
+  v_it     jsonb;
+  v_cat    text;
+  v_xp     int;
+begin
+  select dr.self_evaluation, dr.behavior -> 'items'
+    into v_self, v_items
+    from public.daily_record dr
+   where btrim(dr.class) = btrim(p_class)
+     and btrim(dr.student_name) = btrim(p_student)
+     and dr.record_date = v_today
+   order by dr.create_at desc
+   limit 1;
+
+  if jsonb_typeof(v_items) = 'array' then
+    for v_it in select e from jsonb_array_elements(v_items) e
+     where e is distinct from 'null'::jsonb
+    loop
+      v_xp := public.record_item_xp(v_it);
+      select t.category into v_cat
+        from public.behavior_tags t
+       where t.id::text = (v_it ->> 'id');
+      if coalesce(v_cat, '') = 'negative' then
+        v_neg := v_neg + 1;
+      elsif v_xp > 0 then
+        v_pos := v_pos + 1;
+      end if;
+    end loop;
+  end if;
+
+  select coalesce(sum(xp), 0) into v_star
+    from public.xp_log
+   where btrim(class) = btrim(p_class)
+     and btrim(student_name) = btrim(p_student)
+     and record_date = v_today
+     and xp > 0;
+
+  return jsonb_build_object(
+    'date',      v_today,
+    'has_record', v_self is not null or v_pos > 0 or v_neg > 0,
+    'self_eval',  v_self,
+    'positive',   v_pos,
+    'negative',   v_neg,
+    'star_today', v_star
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 14. 读取：宠物主页
+-- ------------------------------------------------------------
+create or replace function public.pet_get_home(p_class text, p_student text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_sid   uuid;
+  v_state public.pet_state%rowtype;
+  v_food  public.pet_food%rowtype;
+  v_bal   int := 0;
+  v_pets  jsonb;
+  v_mood  jsonb;
+  v_today date := public.xp_today();
+  v_touch_left int;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  select id into v_sid from public.student_info
+   where class = v_class and student_name = v_name limit 1;
+  if v_sid is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  select * into v_state from public.pet_state
+   where class = v_class and student_name = v_name;
+
+  select * into v_food from public.pet_food
+   where class = v_class and student_name = v_name;
+
+  select coalesce(balance, 0) into v_bal from public.student_wallet
+   where class = v_class and student_name = v_name;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'pet_key',  o.pet_key,
+           'name',     s.name,
+           'trait',    s.trait,
+           'level',    o.level,
+           'food_fed', o.food_fed,
+           'form',     o.form,
+           'source',   o.source,
+           'is_hidden', s.is_hidden,
+           'color',    s.color,
+           'color_alt', s.color_alt
+         ) order by o.acquired_at), '[]'::jsonb)
+    into v_pets
+    from public.pet_owned o
+    join public.pet_species s on s.pet_key = o.pet_key
+   where o.class = v_class and o.student_name = v_name;
+
+  v_mood := public.pet_today_mood(v_class, v_name);
+
+  v_touch_left := 5 - case
+    when v_state.touch_date = v_today then coalesce(v_state.touch_count, 0)
+    else 0 end;
+  v_touch_left := greatest(0, v_touch_left);
+
+  return jsonb_build_object(
+    'ok',       true,
+    'adopted',  v_state.adopted_at is not null,
+    'active_pet', v_state.active_pet,
+    'star',     v_bal,
+    'food', jsonb_build_object(
+      'balance',      coalesce(v_food.balance, 0),
+      'total_gained', coalesce(v_food.total_gained, 0),
+      'total_bought', coalesce(v_food.total_bought, 0),
+      'total_fed',    coalesce(v_food.total_fed, 0),
+      'total_revoked', coalesce(v_food.total_revoked, 0)
+    ),
+    'touch', jsonb_build_object('left', v_touch_left, 'max', 5),
+    'today', v_mood,
+    'pets',  v_pets,
+    'species', coalesce((select jsonb_agg(jsonb_build_object(
+           'pet_key',  s.pet_key,
+           'name',     s.name,
+           'trait',    s.trait,
+           'copy',     s.copy,
+           'baby_img', s.baby_img,
+           'adult_img', s.adult_img,
+           'skin_img', s.skin_img,
+           'has_skin', s.has_skin,
+           'color',    s.color,
+           'color_alt', s.color_alt,
+           'is_hidden', s.is_hidden,
+           'sort_order', s.sort_order
+         ) order by s.sort_order, s.pet_key)
+       from public.pet_species s where s.enabled), '[]'::jsonb),
+    'levels', coalesce((select jsonb_agg(jsonb_build_object(
+           'level', r.level, 'need_food', r.need_food, 'scale', r.scale)
+         order by r.level) from public.pet_level_rule r), '[]'::jsonb),
+    'forms', coalesce((select jsonb_agg(jsonb_build_object(
+           'form', f.form, 'unlock_level', f.unlock_level, 'stage', f.stage, 'label', f.label)
+         order by f.form) from public.pet_form_rule f), '[]'::jsonb)
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 15. 领养：首次进入自选一只（免费，只能一次）
+-- ------------------------------------------------------------
+create or replace function public.pet_adopt(
+  p_class text, p_student text, p_pet_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_key   text := btrim(coalesce(p_pet_key, ''));
+  v_sp    public.pet_species%rowtype;
+  v_state public.pet_state%rowtype;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if not exists (select 1 from public.student_info where class = v_class and student_name = v_name) then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+
+  select * into v_sp from public.pet_species
+   where pet_key = v_key and enabled;
+  if v_sp.pet_key is null then
+    return jsonb_build_object('ok', false, 'reason', 'bad_pet');
+  end if;
+  if v_sp.is_hidden then
+    return jsonb_build_object('ok', false, 'reason', 'hidden_not_selectable');
+  end if;
+
+  insert into public.pet_state(class, student_name)
+  values (v_class, v_name)
+  on conflict (class, student_name) do nothing;
+
+  select * into v_state from public.pet_state
+   where class = v_class and student_name = v_name
+   for update;
+
+  if v_state.adopted_at is not null then
+    return jsonb_build_object('ok', false, 'reason', 'already_adopted');
+  end if;
+
+  insert into public.pet_owned(class, student_name, pet_key, level, food_fed, form, source)
+  values (v_class, v_name, v_key, 1, 0, 1, 'pick')
+  on conflict (class, student_name, pet_key) do nothing;
+
+  update public.pet_state
+     set active_pet = v_key,
+         adopted_at = now(),
+         updated_at = now()
+   where class = v_class and student_name = v_name;
+
+  return jsonb_build_object('ok', true, 'pet_key', v_key, 'name', v_sp.name);
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 16. 喂养：消耗粮食提升等级
+--     喂到升级后余粮结转到下一级，不浪费；满级后不再消耗
+--     升级**不自动换外观**，由学生自己选（保持当前形态 / 换新外观）
+-- ------------------------------------------------------------
+create or replace function public.pet_feed(
+  p_class text, p_student text, p_pet_key text, p_amount int default 1
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_key   text := btrim(coalesce(p_pet_key, ''));
+  v_own   public.pet_owned%rowtype;
+  v_bal   int := 0;
+  v_need  int;
+  v_use   int;
+  v_lv0   int;
+  v_form0 int;
+  v_lv    int;
+  v_fed   int;
+  v_need2 int;
+  v_unlock int := 0;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+  perform public.pet_food_ensure(v_class, v_name);
+
+  select * into v_own from public.pet_owned
+   where class = v_class and student_name = v_name and pet_key = v_key
+   for update;
+  if v_own.pet_key is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_pet');
+  end if;
+
+  v_lv0   := v_own.level;
+  v_form0 := v_own.form;
+
+  if v_own.level >= 5 then
+    return jsonb_build_object('ok', false, 'reason', 'max_level', 'level', v_own.level);
+  end if;
+
+  select greatest(0, need_food - v_own.food_fed) into v_need
+    from public.pet_level_rule where level = v_own.level;
+
+  select balance into v_bal from public.pet_food
+   where class = v_class and student_name = v_name
+   for update;
+
+  v_use := least(greatest(1, coalesce(p_amount, 1)), v_need, coalesce(v_bal, 0));
+
+  if v_use <= 0 then
+    return jsonb_build_object('ok', false, 'reason', 'not_enough_food',
+                              'balance', coalesce(v_bal, 0), 'need', v_need);
+  end if;
+
+  update public.pet_food
+     set balance   = balance - v_use,
+         total_fed = total_fed + v_use,
+         updated_at = now()
+   where class = v_class and student_name = v_name
+  returning balance into v_bal;
+
+  insert into public.pet_food_ledger(class, student_name, amount, balance_after, source, ref, note)
+  values (v_class, v_name, -v_use, v_bal, 'feed', v_key, '喂养宠物');
+
+  -- 逐级结算（一次喂够可能连升两级）；余粮结转到下一级，不浪费
+  v_lv  := v_own.level;
+  v_fed := v_own.food_fed + v_use;
+  while v_lv < 5 loop
+    select need_food into v_need2 from public.pet_level_rule where level = v_lv;
+    exit when v_need2 is null or v_need2 <= 0 or v_fed < v_need2;
+    v_fed := v_fed - v_need2;
+    v_lv  := v_lv + 1;
+  end loop;
+  if v_lv >= 5 then v_fed := 0; end if;
+
+  update public.pet_owned
+     set level = v_lv, food_fed = v_fed
+   where class = v_class and student_name = v_name and pet_key = v_key;
+
+  -- 本次升级解锁了哪个外观（没有就是 0）
+  select coalesce(max(form), 0) into v_unlock
+    from public.pet_form_rule
+   where unlock_level > v_lv0 and unlock_level <= v_lv;
+
+  return jsonb_build_object(
+    'ok', true,
+    'pet_key',      v_key,
+    'level_before', v_lv0,
+    'level',        v_lv,
+    'food_used',    v_use,
+    'food_left',    v_bal,
+    'form',         v_form0,
+    'unlocked_form', v_unlock,
+    'max_level',    v_lv >= 5
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 17. 切换外观（只能选已解锁的）
+-- ------------------------------------------------------------
+create or replace function public.pet_set_form(
+  p_class text, p_student text, p_pet_key text, p_form int
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_key   text := btrim(coalesce(p_pet_key, ''));
+  v_own   public.pet_owned%rowtype;
+  v_rule  public.pet_form_rule%rowtype;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+
+  select * into v_own from public.pet_owned
+   where class = v_class and student_name = v_name and pet_key = v_key
+   for update;
+  if v_own.pet_key is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_pet');
+  end if;
+
+  select * into v_rule from public.pet_form_rule where form = p_form;
+  if v_rule.form is null then
+    return jsonb_build_object('ok', false, 'reason', 'bad_form');
+  end if;
+  if v_own.level < v_rule.unlock_level then
+    return jsonb_build_object('ok', false, 'reason', 'locked',
+                              'need_level', v_rule.unlock_level, 'level', v_own.level);
+  end if;
+
+  update public.pet_owned set form = p_form
+   where class = v_class and student_name = v_name and pet_key = v_key;
+
+  return jsonb_build_object('ok', true, 'pet_key', v_key, 'form', p_form, 'label', v_rule.label);
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 18. 切换当前展示的宠物
+-- ------------------------------------------------------------
+create or replace function public.pet_set_active(
+  p_class text, p_student text, p_pet_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_key   text := btrim(coalesce(p_pet_key, ''));
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if not exists (select 1 from public.pet_owned
+                  where class = v_class and student_name = v_name and pet_key = v_key) then
+    return jsonb_build_object('ok', false, 'reason', 'no_pet');
+  end if;
+
+  insert into public.pet_state(class, student_name, active_pet, adopted_at)
+  values (v_class, v_name, v_key, now())
+  on conflict (class, student_name) do update
+    set active_pet = excluded.active_pet,
+        updated_at = now();
+
+  return jsonb_build_object('ok', true, 'active_pet', v_key);
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 19. 抚摸：每天 5 次；读取当天表现，良好时返回鼓励
+--     抚摸不改等级、不改粮食，纯粹互动
+-- ------------------------------------------------------------
+create or replace function public.pet_touch(p_class text, p_student text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_today date := public.xp_today();
+  v_state public.pet_state%rowtype;
+  v_used  int;
+  v_mood  jsonb;
+  v_good  boolean := false;
+  v_why   text := '';
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if not exists (select 1 from public.student_info where class = v_class and student_name = v_name) then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+
+  insert into public.pet_state(class, student_name)
+  values (v_class, v_name)
+  on conflict (class, student_name) do nothing;
+
+  select * into v_state from public.pet_state
+   where class = v_class and student_name = v_name
+   for update;
+
+  if v_state.adopted_at is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_adopted');
+  end if;
+
+  v_used := case when v_state.touch_date = v_today then coalesce(v_state.touch_count, 0) else 0 end;
+  if v_used >= 5 then
+    return jsonb_build_object('ok', false, 'reason', 'touch_limit', 'left', 0);
+  end if;
+
+  update public.pet_state
+     set touch_date  = v_today,
+         touch_count = v_used + 1,
+         updated_at  = now()
+   where class = v_class and student_name = v_name;
+
+  v_mood := public.pet_today_mood(v_class, v_name);
+
+  -- 表现良好判定：自评 ≥4 星 / 积极项 ≥2 且无消极项 / 今日星光 ≥4
+  if coalesce((v_mood->>'self_eval')::int, 0) >= 4 then
+    v_good := true; v_why := 'self_eval';
+  elsif coalesce((v_mood->>'positive')::int, 0) >= 2
+    and coalesce((v_mood->>'negative')::int, 0) = 0 then
+    v_good := true; v_why := 'positive';
+  elsif coalesce((v_mood->>'star_today')::int, 0) >= 4 then
+    v_good := true; v_why := 'star';
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'left', 5 - (v_used + 1),
+    'cheer', v_good,
+    'cheer_reason', v_why,
+    'today', v_mood
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 20. 买粮食（1 星光值 = 1 份；支持批量）
+-- ------------------------------------------------------------
+create or replace function public.pet_buy_food(
+  p_class text, p_student text, p_qty int
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_qty   int  := coalesce(p_qty, 0);
+  v_price int  := 1;
+  v_pay   int;
+  v_sp    jsonb;
+  v_bal   int;
+  v_oid   uuid;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if not exists (select 1 from public.student_info where class = v_class and student_name = v_name) then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if v_qty < 1 or v_qty > 999 then
+    return jsonb_build_object('ok', false, 'reason', 'bad_qty');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+
+  select price into v_price from public.shop_item where item_key = 'pet_food' and enabled;
+  if v_price is null then
+    return jsonb_build_object('ok', false, 'reason', 'bad_item');
+  end if;
+  v_pay := v_price * v_qty;
+
+  v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：宠物粮食 ×' || v_qty, 'spend');
+  if not coalesce((v_sp->>'ok')::boolean, false) then
+    return jsonb_build_object('ok', false, 'reason', 'not_enough',
+                              'balance', coalesce((v_sp->>'balance')::int, 0), 'price', v_pay);
+  end if;
+
+  insert into public.pet_food(class, student_name, balance, total_gained, total_bought, total_fed, total_revoked)
+  values (v_class, v_name, v_qty, 0, v_qty, 0, 0)
+  on conflict (class, student_name) do update
+    set balance      = public.pet_food.balance + v_qty,
+        total_bought = public.pet_food.total_bought + v_qty,
+        updated_at   = now()
+  returning balance into v_bal;
+
+  insert into public.pet_food_ledger(class, student_name, amount, balance_after, source, ref, note)
+  values (v_class, v_name, v_qty, v_bal, 'buy', 'pet_food', '商店购买 ×' || v_qty);
+
+  insert into public.shop_order(class, student_name, item_key, item_type, item_name,
+                                qty, unit_price, star_spent, status, refund_status, source, ref_key)
+  values (v_class, v_name, 'pet_food', 'pet_food', '宠物粮食',
+          v_qty, v_price, v_pay, 'active', 'none', 'purchase', 'buy:' || gen_random_uuid()::text)
+  returning id into v_oid;
+
+  return jsonb_build_object('ok', true, 'qty', v_qty, 'food', v_bal,
+                            'balance', (v_sp->>'balance')::int, 'order_id', v_oid);
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 21. 开蛋（由 buy_shop_item 调用；也可单独调用）
+--     p_egg_key = 'egg:blind' 盲盒 / 'egg:<pet_key>' 指定
+-- ------------------------------------------------------------
+create or replace function public.pet_open_egg(
+  p_class text, p_student text, p_egg_key text, p_cost int default 0
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_egg   text := btrim(coalesce(p_egg_key, ''));
+  v_blind boolean := (v_egg = 'egg:blind');
+  v_want  text := nullif(replace(v_egg, 'egg:', ''), '');
+  v_pick  text;
+  v_hidden boolean := false;
+  v_dup   boolean := false;
+  v_sp    public.pet_species%rowtype;
+  v_cost  int := greatest(0, coalesce(p_cost, 0));
+  v_bal   int;
+  v_comp  int := 0;
+  v_log   uuid;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+  perform public.pet_food_ensure(v_class, v_name);
+
+  if not v_blind then
+    -- 指定蛋：必须是可售的普通物种
+    select * into v_sp from public.pet_species
+     where pet_key = v_want and enabled and not is_hidden;
+    if v_sp.pet_key is null then
+      return jsonb_build_object('ok', false, 'reason', 'bad_item');
+    end if;
+    v_pick := v_sp.pet_key;
+    if exists (select 1 from public.pet_owned
+                where class = v_class and student_name = v_name and pet_key = v_pick) then
+      return jsonb_build_object('ok', false, 'reason', 'owned');
+    end if;
+  else
+    -- 盲盒：8% 隐藏（优先未拥有的隐藏款），否则普通物种（优先未拥有的）
+    if random() < 0.08 then
+      select s.pet_key into v_pick
+        from public.pet_species s
+       where s.enabled and s.is_hidden
+         and not exists (select 1 from public.pet_owned o
+                          where o.class = v_class and o.student_name = v_name
+                            and o.pet_key = s.pet_key)
+       order by random() limit 1;
+    end if;
+
+    if v_pick is null then
+      select s.pet_key into v_pick
+        from public.pet_species s
+       where s.enabled and not s.is_hidden
+         and not exists (select 1 from public.pet_owned o
+                          where o.class = v_class and o.student_name = v_name
+                            and o.pet_key = s.pet_key)
+       order by random() limit 1;
+    end if;
+
+    -- 全部收集齐了：退回普通池（允许重复，重复的折算粮食）
+    if v_pick is null then
+      select s.pet_key into v_pick
+        from public.pet_species s
+       where s.enabled and not s.is_hidden
+       order by random() limit 1;
+    end if;
+
+    if v_pick is null then
+      return jsonb_build_object('ok', false, 'reason', 'bad_item');
+    end if;
+
+    select * into v_sp from public.pet_species where pet_key = v_pick;
+    v_hidden := v_sp.is_hidden;
+
+    if exists (select 1 from public.pet_owned
+                where class = v_class and student_name = v_name and pet_key = v_pick) then
+      v_dup := true;
+    end if;
+  end if;
+
+  if not v_dup then
+    insert into public.pet_owned(class, student_name, pet_key, level, food_fed, form, source)
+    values (v_class, v_name, v_pick, 1, 0, 1, case when v_blind then 'egg_blind' else 'egg_pick' end);
+
+    insert into public.pet_state(class, student_name, active_pet, adopted_at)
+    values (v_class, v_name, v_pick, now())
+    on conflict (class, student_name) do nothing;
+  else
+    -- 开到已拥有的：折算 15 份粮食，不浪费这次机会
+    v_comp := 15;
+    update public.pet_food
+       set balance      = balance + v_comp,
+           total_gained = total_gained + v_comp,
+           updated_at   = now()
+     where class = v_class and student_name = v_name
+    returning balance into v_bal;
+
+    insert into public.pet_food_ledger(class, student_name, amount, balance_after, source, ref, note)
+    values (v_class, v_name, v_comp, coalesce(v_bal, v_comp), 'earn', v_pick, '盲盒重复，折算粮食');
+  end if;
+
+  insert into public.pet_egg_log(class, student_name, egg_key, pet_key, is_hidden, duplicated, cost)
+  values (v_class, v_name, v_egg, v_pick, v_hidden, v_dup, v_cost)
+  returning id into v_log;
+
+  return jsonb_build_object(
+    'ok', true,
+    'log_id',    v_log,
+    'pet_key',   v_pick,
+    'name',      v_sp.name,
+    'is_hidden', v_hidden,
+    'duplicated', v_dup,
+    'food_compensation', v_comp
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 22. buy_shop_item：加入 pet_food / pet_egg 两个分支
+--     （完整保留 152 的日常卡 14 天冷却逻辑；本段必须最后执行）
+-- ------------------------------------------------------------
+create or replace function public.buy_shop_item(p_class text, p_student text, p_item_key text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  it      record;
+  v_sp    jsonb;
+  v_pay   int;
+  v_first boolean;
+  v_held  int;
+  v_cid   uuid;
+  v_oid   uuid;
+  v_last  timestamptz;
+  v_egg   jsonb;
+  v_bal   int;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if not exists (select 1 from public.student_info where class = v_class and student_name = v_name) then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  -- 串行化同一学生的并发兑换，避免首次半价被重复使用
+  perform 1 from public.student_wallet
+   where class = v_class and student_name = v_name
+   for update;
+
+  select * into it from public.shop_item where item_key = btrim(p_item_key) and enabled;
+  if it.item_key is null then
+    return jsonb_build_object('ok', false, 'reason', 'bad_item');
+  end if;
+
+  -- 首次购买：从未有过「付过钱」的兑换，也没买过日常卡
+  v_first := not exists (
+               select 1 from public.student_inventory
+                where class = v_class and student_name = v_name
+                  and source = 'purchase' and price_paid > 0)
+             and not exists (
+               select 1 from public.student_coupon
+                where class = v_class and student_name = v_name);
+
+  -- 宠物类商品不参与首次半价
+  v_pay := case when v_first and it.price > 0 and it.item_type not in ('pet_food', 'pet_egg')
+                then ceil(it.price / 2.0)::int else it.price end;
+
+  -- 日常卡：14 天冷却，冷却期内不允许购买
+  if it.item_type = 'daily' then
+    select max(c.issued_at) into v_last
+      from public.student_coupon c
+     where btrim(c.class) = v_class and btrim(c.student_name) = v_name
+       and c.item_key = it.item_key;
+
+    if v_last is not null and v_last > now() - interval '14 days' then
+      return jsonb_build_object(
+        'ok', false,
+        'reason', 'cooldown',
+        'days_left', ceil(extract(epoch from (v_last + interval '14 days' - now())) / 86400.0)::int,
+        'cooldown_until', v_last + interval '14 days'
+      );
+    end if;
+  end if;
+
+  -- 宠物粮食：单份购买走这里（批量走 pet_buy_food）
+  if it.item_type = 'pet_food' then
+    if v_pay > 0 then
+      v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：' || it.name, 'spend');
+      if not coalesce((v_sp->>'ok')::boolean, false) then
+        return jsonb_build_object('ok', false, 'reason', 'not_enough',
+                                  'balance', coalesce((v_sp->>'balance')::int, 0), 'price', v_pay);
+      end if;
+    end if;
+
+    insert into public.pet_food(class, student_name, balance, total_gained, total_bought, total_fed, total_revoked)
+    values (v_class, v_name, 1, 0, 1, 0, 0)
+    on conflict (class, student_name) do update
+      set balance      = public.pet_food.balance + 1,
+          total_bought = public.pet_food.total_bought + 1,
+          updated_at   = now();
+
+    insert into public.shop_order(class, student_name, item_key, item_type, item_name,
+                                  qty, unit_price, star_spent, status, refund_status, source, ref_key)
+    values (v_class, v_name, it.item_key, it.item_type, it.name,
+            1, v_pay, v_pay, 'active', 'none', 'purchase', 'buy:' || gen_random_uuid()::text)
+    returning id into v_oid;
+
+    return jsonb_build_object('ok', true, 'order_id', v_oid, 'item_key', it.item_key,
+                              'item_type', it.item_type, 'name', it.name, 'price', v_pay,
+                              'balance', case when v_sp is null then null else (v_sp->>'balance')::int end);
+  end if;
+
+  -- 宠物蛋：先扣星光值，再开蛋；开蛋失败则把星光值原路退回，不留半单
+  if it.item_type = 'pet_egg' then
+    if v_pay > 0 then
+      v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：' || it.name, 'spend');
+      if not coalesce((v_sp->>'ok')::boolean, false) then
+        return jsonb_build_object('ok', false, 'reason', 'not_enough',
+                                  'balance', coalesce((v_sp->>'balance')::int, 0), 'price', v_pay);
+      end if;
+    end if;
+
+    v_egg := public.pet_open_egg(v_class, v_name, it.item_key, v_pay);
+    if not coalesce((v_egg->>'ok')::boolean, false) then
+      if v_pay > 0 then
+        update public.student_wallet
+           set balance     = balance + v_pay,
+               total_spent = greatest(0, total_spent - v_pay),
+               updated_at  = now()
+         where class = v_class and student_name = v_name
+        returning balance into v_bal;
+
+        insert into public.star_ledger(class, student_name, amount, balance_after, reason, source)
+        values (v_class, v_name, v_pay, coalesce(v_bal, v_pay), '兑换失败退回：' || it.name, 'adjust');
+      end if;
+      return v_egg;
+    end if;
+
+    insert into public.shop_order(class, student_name, item_key, item_type, item_name,
+                                  qty, unit_price, star_spent, status, refund_status, source, ref_key)
+    values (v_class, v_name, it.item_key, it.item_type, it.name,
+            1, v_pay, v_pay, 'active', 'none', 'purchase', 'buy:' || gen_random_uuid()::text)
+    returning id into v_oid;
+
+    return jsonb_build_object('ok', true, 'order_id', v_oid, 'item_key', it.item_key,
+                              'item_type', it.item_type, 'name', it.name, 'price', v_pay,
+                              'balance', case when v_sp is null then null else (v_sp->>'balance')::int end,
+                              'egg', v_egg);
+  end if;
+
+  -- 日常卡：可重复购买，不进库存表
+  if it.item_type = 'daily' then
+    if v_pay > 0 then
+      v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：' || it.name, 'spend');
+      if not coalesce((v_sp->>'ok')::boolean, false) then
+        return jsonb_build_object('ok', false, 'reason', 'not_enough',
+                                  'balance', coalesce((v_sp->>'balance')::int, 0), 'price', v_pay);
+      end if;
+    end if;
+
+    insert into public.student_coupon(class, student_name, item_key, name, price_paid)
+    values (v_class, v_name, it.item_key, it.name, v_pay)
+    returning id into v_cid;
+
+    insert into public.shop_order(class, student_name, item_key, item_type, item_name,
+                                  qty, unit_price, star_spent, status, refund_status,
+                                  source, ref_key, coupon_id)
+    values (v_class, v_name, it.item_key, it.item_type, it.name,
+            1, v_pay, v_pay, 'active', 'none',
+            'purchase', 'buy:' || gen_random_uuid()::text, v_cid)
+    returning id into v_oid;
+
+    select count(*) into v_held from public.student_coupon
+     where class = v_class and student_name = v_name
+       and item_key = it.item_key and status = 'unused';
+
+    return jsonb_build_object(
+      'ok', true,
+      'order_id', v_oid,
+      'item_key', it.item_key,
+      'item_type', it.item_type,
+      'name', it.name,
+      'price', v_pay,
+      'first_discount_used', v_first,
+      'held', v_held,
+      'balance', case when v_sp is null then null else (v_sp->>'balance')::int end
+    );
+  end if;
+
+  if exists (select 1 from public.student_inventory
+              where class = v_class and student_name = v_name
+                and item_type = it.item_type and item_key = it.item_key) then
+    return jsonb_build_object('ok', false, 'reason', 'owned');
+  end if;
+
+  if v_pay > 0 then
+    v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：' || it.name, 'spend');
+    if not coalesce((v_sp->>'ok')::boolean, false) then
+      return jsonb_build_object('ok', false, 'reason', 'not_enough',
+                                'balance', coalesce((v_sp->>'balance')::int, 0), 'price', v_pay);
+    end if;
+  end if;
+
+  insert into public.student_inventory(class, student_name, item_type, item_key, price_paid, source)
+  values (v_class, v_name, it.item_type, it.item_key, v_pay, 'purchase')
+  on conflict do nothing;
+
+  insert into public.shop_order(class, student_name, item_key, item_type, item_name,
+                                qty, unit_price, star_spent, status, refund_status,
+                                source, ref_key, coupon_id)
+  values (v_class, v_name, it.item_key, it.item_type, it.name,
+          1, v_pay, v_pay, 'active', 'none',
+          'purchase', 'buy:' || gen_random_uuid()::text, null)
+  returning id into v_oid;
+
+  return jsonb_build_object(
+    'ok', true,
+    'order_id', v_oid,
+    'item_key', it.item_key,
+    'item_type', it.item_type,
+    'name', it.name,
+    'price', v_pay,
+    'first_discount_used', v_first,
+    'balance', case when v_sp is null then null else (v_sp->>'balance')::int end
+  );
+end;
+$$;
+
+grant execute on function public.buy_shop_item(text, text, text) to anon, authenticated;
+
+-- ------------------------------------------------------------
+-- 23. get_shop_catalog：下发宠物类商品（owned / 可买状态）
+-- ------------------------------------------------------------
+create or replace function public.get_shop_catalog(p_class text, p_student text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_av    text;
+  v_fr    text;
+  v_ct    text;
+  v_bal   int;
+  v_first boolean;
+  v_items jsonb;
+begin
+  select avatar, coalesce(frame, 'none'), coalesce(card_theme, '')
+    into v_av, v_fr, v_ct
+    from public.student_info
+   where class = v_class and student_name = v_name
+   limit 1;
+
+  select coalesce(balance, 0) into v_bal from public.student_wallet
+   where class = v_class and student_name = v_name;
+
+  v_first := not exists (
+               select 1 from public.student_inventory
+                where class = v_class and student_name = v_name
+                  and source = 'purchase' and price_paid > 0)
+             and not exists (
+               select 1 from public.student_coupon
+                where class = v_class and student_name = v_name);
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'item_key', s.item_key,
+           'item_type', s.item_type,
+           'name', s.name,
+           'price', s.price,
+           'pay_price', case when v_first and s.price > 0
+                              and s.item_type not in ('pet_food', 'pet_egg')
+                             then ceil(s.price / 2.0)::int else s.price end,
+           'group_name', s.group_name,
+           'sort_order', s.sort_order,
+           'note', coalesce(s.note, ''),
+           'held', case when s.item_type = 'daily' then (
+                     select count(*) from public.student_coupon c
+                      where c.class = v_class and c.student_name = v_name
+                        and c.item_key = s.item_key and c.status = 'unused')::int
+                   else 0 end,
+           'cooldown_left', case when s.item_type = 'daily' then coalesce((
+                     select greatest(0, ceil(extract(epoch from (max(c.issued_at) + interval '14 days' - now())) / 86400.0))::int
+                       from public.student_coupon c
+                      where btrim(c.class) = v_class and btrim(c.student_name) = v_name
+                        and c.item_key = s.item_key), 0)
+                   else 0 end,
+           'owned', case
+                      when s.item_type = 'daily' then false
+                      when s.item_type = 'pet_food' then false
+                      when s.item_type = 'pet_egg' then exists (
+                            select 1 from public.pet_owned o
+                             where o.class = v_class and o.student_name = v_name
+                               and o.pet_key = replace(s.item_key, 'egg:', ''))
+                      else (s.item_key = v_av and s.item_type = 'avatar')
+                        or (s.item_key = v_fr and s.item_type = 'frame')
+                        or exists (select 1 from public.student_inventory iv
+                                    where iv.class = v_class and iv.student_name = v_name
+                                      and iv.item_type = s.item_type and iv.item_key = s.item_key)
+                    end,
+           'equipped', (s.item_type = 'avatar' and s.item_key = v_av)
+                       or (s.item_type = 'frame' and s.item_key = v_fr)
+                       or (s.item_type = 'theme' and s.item_key = v_ct)
+         ) order by s.sort_order, s.item_key), '[]'::jsonb)
+    into v_items
+    from public.shop_item s
+   where s.enabled;
+
+  return jsonb_build_object(
+    'ok', true,
+    'balance', coalesce(v_bal, 0),
+    'avatar', v_av,
+    'frame', coalesce(v_fr, 'none'),
+    'card_theme', coalesce(v_ct, ''),
+    'first_discount', v_first,
+    'items', v_items
+  );
+end;
+$$;
+
+grant execute on function public.get_shop_catalog(text, text) to anon, authenticated;
+
+-- ------------------------------------------------------------
+-- 24. 授权
+-- ------------------------------------------------------------
+grant execute on function public.pet_get_home(text, text)                      to anon, authenticated;
+grant execute on function public.pet_adopt(text, text, text)                   to anon, authenticated;
+grant execute on function public.pet_feed(text, text, text, integer)           to anon, authenticated;
+grant execute on function public.pet_set_form(text, text, text, integer)       to anon, authenticated;
+grant execute on function public.pet_set_active(text, text, text)              to anon, authenticated;
+grant execute on function public.pet_touch(text, text)                         to anon, authenticated;
+grant execute on function public.pet_buy_food(text, text, integer)             to anon, authenticated;
+grant execute on function public.pet_open_egg(text, text, text, integer)         to anon, authenticated;
+grant execute on function public.pet_today_mood(text, text)                    to anon, authenticated;
+
+revoke execute on function public.pet_lock(text, text) from public, anon, authenticated;
+revoke execute on function public.pet_food_ensure(text, text) from public, anon, authenticated;
+revoke execute on function public.pet_food_sync() from public, anon, authenticated;
+
+-- ------------------------------------------------------------
+-- 25. 自检
+-- ------------------------------------------------------------
+-- ① 规则与图鉴：
+--    select level, need_food, scale from public.pet_level_rule order by level;
+--    select form, unlock_level, stage, label from public.pet_form_rule order by form;
+--    select count(*) from public.pet_species;             -- 期望 17（14 普通 + 3 隐藏）
+--    select count(*) from public.pet_species where is_hidden;  -- 期望 3
+-- ② 商店：
+--    select item_key, item_type, price from public.shop_item
+--     where item_type in ('pet_food','pet_egg') order by sort_order;  -- 期望 1 粮食 + 1 盲盒 + 14 指定蛋
+-- ③ 粮食恒等式（必须全部为 0 行）：
+--    select * from public.pet_food
+--     where balance <> total_gained + total_bought - total_fed - total_revoked;
+-- ③b 粮食与星光值 1:1（对已有学生）：
+--    select i.class, i.student_name, i.xp, coalesce(f.balance,0) as food
+--      from public.student_info i left join public.pet_food f
+--        on f.class=i.class and f.student_name=i.student_name limit 10;
+--    -- 触发器生效后，xp 每 +1，food.balance 也 +1
+-- ④ 触发器在位：
+--    select tgname from pg_trigger where tgrelid='public.student_info'::regclass;
+--    -- 期望含 trg_star_sync_wallet 与 trg_pet_food_sync
+-- ⑤ 权限：新表不给 anon 直连
+--    select tablename, rowsecurity from pg_tables where tablename like 'pet_%';
+--    -- rowsecurity 全为 true；anon 无 policy

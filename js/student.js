@@ -51,6 +51,8 @@ function NavBack() {
   if (els.prizeModal && els.prizeModal.classList.contains('show')) { els.prizeModal.classList.remove('show'); return true; }
   // v167：商店 / 转盘 / 头像框页 → 回个人主页
   if (window.StarChallenge && StarChallenge.handleBack()) return true;
+  if (window.PetPark && PetPark.handleBack()) return true;
+  if (els.petView && !els.petView.hidden) { closePet(); return true; }
   if (els.challengeView && !els.challengeView.hidden) { closeChallenge(); return true; }
   if (els.frameView && !els.frameView.hidden) { closeFramePage(); return true; }
   if (els.shopView && !els.shopView.hidden) { closeShop(); return true; }
@@ -550,6 +552,12 @@ const els = {
   challengeView: $('#challengeView'),
   btnChallengeBack: $('#btnChallengeBack'),
   challengeBanner: $('#challengeBanner'),
+  // v235：我的宠物（养成奖励模块）
+  btnOpenPet: $('#btnOpenPet'),
+  petView: $('#petView'),
+  btnPetBack: $('#btnPetBack'),
+  petBanner: $('#petBanner'),
+  petBody: $('#petBody'),
   // v167：星光商店
   shopView: $('#shopView'),
   btnShopBack: $('#btnShopBack'),
@@ -1095,6 +1103,10 @@ function refreshForIdentity() {
       .then(() => loadShopCatalog())
       .then(() => renderShop())
       .catch(() => {});
+  }
+  // v235：宠物页开着时换人 —— 重新拉这位同学的宠物（PetPark 内部按 seq 丢弃旧响应）
+  if (els.petView && !els.petView.hidden && window.PetPark) {
+    PetPark.open().catch(() => {});
   }
 }
 
@@ -2138,6 +2150,41 @@ function bindEvents() {
   }
   if (els.btnOpenChallenge) els.btnOpenChallenge.addEventListener('click', openChallenge);
   if (els.btnChallengeBack) els.btnChallengeBack.addEventListener('click', closeChallenge);
+  // v235：我的宠物（养成奖励模块）
+  if (window.PetPark) {
+    PetPark.init({
+      rpc: async (fn, args) => {
+        if (!ready) throw new Error('offline');
+        const r = await withTimeout(supabase.rpc(fn, args), DATA_TIMEOUT);
+        if (r.error) throw r.error;
+        return r.data;
+      },
+      getWho: () => ({
+        cls: (els.inpClass.value || '').trim(),
+        name: (els.inpName.value || '').trim()
+      }),
+      online: () => !!ready,
+      toast: msg => toast(msg),
+      sfx,
+      esc: s => esc(s),
+      onBalance: bal => {
+        state.wallet.balance = Number(bal) || 0;
+        renderIdentityLevel();
+        if (els.shopWalletLabel) els.shopWalletLabel.textContent = `我的星光值：${state.wallet.balance}`;
+        if (els.shopWalletValue) els.shopWalletValue.textContent = state.wallet.balance;
+      },
+      getShopItems: () => state.shopItems || [],
+      getBalance: () => Number(state.wallet.balance) || 0,
+      // 买粮食 / 开蛋后：刷新钱包与商店目录，再重画当前分类
+      onShopChanged: () => {
+        Promise.all([loadWallet(), loadShopCatalog()]).then(() => {
+          if (els.shopView && !els.shopView.hidden) renderShop();
+        }).catch(() => {});
+      }
+    });
+  }
+  if (els.btnOpenPet) els.btnOpenPet.addEventListener('click', openPet);
+  if (els.btnPetBack) els.btnPetBack.addEventListener('click', closePet);
   if (els.btnShopBack) els.btnShopBack.addEventListener('click', closeShop);
   if (els.shopTabs) els.shopTabs.addEventListener('click', e => {
     const b = e.target.closest('[data-shop-tab]');
@@ -2557,6 +2604,7 @@ async function openFramePage() {
   if (els.wallView) els.wallView.hidden = true;
   if (els.formView) els.formView.hidden = true;
   if (els.challengeView) els.challengeView.hidden = true;
+  if (els.petView) els.petView.hidden = true;
   if (els.frameView) els.frameView.hidden = false;
   window.scrollTo(0, 0);
   if (els.frameConfigBanner) els.frameConfigBanner.hidden = !!ready;
@@ -2912,6 +2960,7 @@ async function openShop() {
   if (els.frameView) els.frameView.hidden = true;
   if (els.lotteryView) els.lotteryView.hidden = true;
   if (els.challengeView) els.challengeView.hidden = true;
+  if (els.petView) els.petView.hidden = true;
   if (els.shopView) els.shopView.hidden = false;
   if (els.shopConfigBanner) els.shopConfigBanner.hidden = !!ready;
   window.scrollTo(0, 0);
@@ -3023,6 +3072,15 @@ function renderShop() {
     `累计获得 ${state.wallet.total_earned} · 已消费 ${state.wallet.total_spent}`;
   $$('.shop-tab', els.shopTabs || document).forEach(b =>
     b.classList.toggle('active', b.dataset.shopTab === state.shopTab));
+
+  // v235：「宠物」分类整块交给 js/pet.js（粮食 / 盲盒蛋 / 指定蛋，交互与普通装扮不同）
+  if (state.shopTab === 'pet') {
+    if (window.PetPark) PetPark.renderShop(els.shopGroups);
+    else els.shopGroups.innerHTML = '<div class="empty">宠物模块未加载，请刷新页面</div>';
+    return;
+  }
+  // 切回其它分类：清掉宠物分类的标记，避免它迟到的重画覆盖当前分类
+  els.shopGroups.removeAttribute('data-pet-shop');
 
   const list = (state.shopItems || []).filter(x => x.item_type === state.shopTab);
   const groups = [];
@@ -3235,6 +3293,7 @@ async function openChallenge() {
   if (els.shopView) els.shopView.hidden = true;
   if (els.frameView) els.frameView.hidden = true;
   if (els.lotteryView) els.lotteryView.hidden = true;
+  if (els.petView) els.petView.hidden = true;
   if (els.challengeView) els.challengeView.hidden = false;
   if (els.challengeBanner) els.challengeBanner.hidden = !!ready;
   window.scrollTo(0, 0);
@@ -3253,6 +3312,34 @@ function closeChallenge() {
   if (typeof Nav !== 'undefined' && Nav.pop) Nav.pop();
 }
 
+/* ---------------- 我的宠物（v235 养成奖励模块） ---------------- */
+async function openPet() {
+  const cls = (els.inpClass.value || '').trim();
+  const name = (els.inpName.value || '').trim();
+  if (!cls || !name) return needIdentity(openPet);
+  sfx.tap();
+  if (els.wallView) els.wallView.hidden = true;
+  if (els.formView) els.formView.hidden = true;
+  if (els.shopView) els.shopView.hidden = true;
+  if (els.frameView) els.frameView.hidden = true;
+  if (els.lotteryView) els.lotteryView.hidden = true;
+  if (els.challengeView) els.challengeView.hidden = true;
+  if (els.petView) els.petView.hidden = false;
+  window.scrollTo(0, 0);
+  if (window.PetPark) await PetPark.open();
+  if (typeof Nav !== 'undefined' && Nav.push) Nav.push('pet');
+}
+
+function closePet() {
+  sfx.back();
+  if (window.PetPark) PetPark.close();
+  if (els.petView) els.petView.hidden = true;
+  if (els.formView) els.formView.hidden = false;
+  window.scrollTo(0, 0);
+  renderIdentityLevel();
+  if (typeof Nav !== 'undefined' && Nav.pop) Nav.pop();
+}
+
 /* ---------------- 班级转盘抽奖 ---------------- */
 async function openLottery() {
   const cls = state.currentClass || (els.inpClass.value || '').trim();
@@ -3263,6 +3350,7 @@ async function openLottery() {
   if (els.shopView) els.shopView.hidden = true;
   if (els.frameView) els.frameView.hidden = true;
   if (els.challengeView) els.challengeView.hidden = true;
+  if (els.petView) els.petView.hidden = true;
   if (els.lotteryView) els.lotteryView.hidden = false;
   if (els.lotteryConfigBanner) els.lotteryConfigBanner.hidden = !!ready;
   window.scrollTo(0, 0);
@@ -3769,6 +3857,8 @@ function showWall() {
   if (els.frameView) els.frameView.hidden = true;
   if (els.shopView) els.shopView.hidden = true;
   if (els.lotteryView) els.lotteryView.hidden = true;
+  if (els.challengeView) els.challengeView.hidden = true;
+  if (els.petView) { els.petView.hidden = true; if (window.PetPark) PetPark.close(); }
   els.wallView.hidden = false;
   window.scrollTo({ top: 0 });
   loadWall();
