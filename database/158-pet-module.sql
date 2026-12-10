@@ -245,13 +245,17 @@ insert into public.pet_species(pet_key, name, trait, copy, baby_img, adult_img, 
    'assets/pets/cat-black-baby.webp', 'assets/pets/cat-black-adult.webp', 'assets/pets/cat-black-skin.webp', true, '#8D9294', '#BFC2C1', false, 130),
   ('shark',        '银鳍鲨鱼', '果断型', '目标清晰、行动果断，遇到困难也勇往直前。',
    'assets/pets/shark-baby.webp', 'assets/pets/shark-adult.webp', 'assets/pets/shark-skin.webp', true, '#96AAB2', '#C7D4D8', false, 140),
-  -- 隐藏宠物：只有盲盒蛋能开出（素材由取材物种的三个阶段各自渐变映射重配色而来）
-  ('star-cheetah', '星光猎豹', '隐藏·闪耀', '只有盲盒蛋里才会出现的隐藏伙伴。',
-   'assets/pets/star-cheetah-baby.webp', 'assets/pets/star-cheetah-adult.webp', 'assets/pets/star-cheetah-skin.webp', true, '#F2B01E', '#FFF3C0', true, 900),
-  ('moon-wolf',    '月影灰狼', '隐藏·静谧', '只有盲盒蛋里才会出现的隐藏伙伴。',
-   'assets/pets/moon-wolf-baby.webp', 'assets/pets/moon-wolf-adult.webp', 'assets/pets/moon-wolf-skin.webp', true, '#6B5BD6', '#DCD6FF', true, 910),
-  ('candy-shark',  '糖果鲨鲨', '隐藏·梦幻', '只有盲盒蛋里才会出现的隐藏伙伴。',
-   'assets/pets/candy-shark-baby.webp', 'assets/pets/candy-shark-adult.webp', 'assets/pets/candy-shark-skin.webp', true, '#F47AA6', '#FFE3EF', true, 920)
+  -- 隐藏神兽：只有盲盒蛋能开出（独立设计的三阶段形象，不是普通宠物换色）
+  ('dragon',   '青霄小龙', '神兽·龙', '腾云驾雾的小神龙，藏着无限可能。',
+   'assets/pets/dragon-baby.webp', 'assets/pets/dragon-adult.webp', 'assets/pets/dragon-skin.webp', true, '#4FAE8A', '#E8C97A', true, 900),
+  ('qilin',    '瑞彩麒麟', '神兽·麒麟', '带来好运与祥瑞的温和神兽。',
+   'assets/pets/qilin-baby.webp', 'assets/pets/qilin-adult.webp', 'assets/pets/qilin-skin.webp', true, '#E3B85C', '#F5E9D0', true, 910),
+  ('phoenix',  '丹羽凤凰', '神兽·凤凰', '浴火重生，永远充满希望。',
+   'assets/pets/phoenix-baby.webp', 'assets/pets/phoenix-adult.webp', 'assets/pets/phoenix-skin.webp', true, '#F0743A', '#F7C560', true, 920),
+  ('suanni',   '沧溟狻猊', '神兽·狻猊', '喜静善守，最爱趴在书桌旁陪你。',
+   'assets/pets/suanni-baby.webp', 'assets/pets/suanni-adult.webp', 'assets/pets/suanni-skin.webp', true, '#4E6E96', '#D9DEE4', true, 930),
+  ('qiongqi',  '紫电穷奇', '神兽·穷奇', '调皮的小神兽，喜欢挑战难题。',
+   'assets/pets/qiongqi-baby.webp', 'assets/pets/qiongqi-adult.webp', 'assets/pets/qiongqi-skin.webp', true, '#5A4A66', '#C9A24A', true, 940)
 on conflict (pet_key) do update
   set name       = excluded.name,
       trait      = excluded.trait,
@@ -1447,8 +1451,8 @@ revoke execute on function public.pet_food_sync() from public, anon, authenticat
 -- ① 规则与图鉴：
 --    select level, need_food, scale from public.pet_level_rule order by level;
 --    select form, unlock_level, stage, label from public.pet_form_rule order by form;
---    select count(*) from public.pet_species;             -- 期望 17（14 普通 + 3 隐藏）
---    select count(*) from public.pet_species where is_hidden;  -- 期望 3
+--    select count(*) from public.pet_species;             -- 期望 19（14 普通 + 5 神兽）
+--    select count(*) from public.pet_species where is_hidden;  -- 期望 5（龙/麒麟/凤凰/狻猊/穷奇）
 -- ② 商店：
 --    select item_key, item_type, price from public.shop_item
 --     where item_type in ('pet_food','pet_egg') order by sort_order;  -- 期望 1 粮食 + 1 盲盒 + 14 指定蛋
