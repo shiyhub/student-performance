@@ -1,14 +1,18 @@
 /* ============================================================================
- * 宠物养成 · js/pet.js（v238 乐园版）
+ * 宠物养成 · js/pet.js（v239 乐园版 · 背包 / 孵化 / 共同生活区）
  * ----------------------------------------------------------------------------
- * 学生端宠物模块：领养 / 喂养 / 外观切换 / 抚摸微笑 / 买粮食 / 开蛋。
+ * 学生端宠物模块：领养 / 喂养 / 外观切换 / 抚摸微笑 / 买粮食 / 买蛋 / 背包 / 孵化。
  *
- * 界面结构（参考「班级宠物乐园」）：
- *   顶部：品牌 + 菜单（只有「培养」「商店」）+ 星光值/粮食
+ * 界面结构：
+ *   左侧常驻返回按钮（fixed，任何页面、任何滚动位置都在）
+ *   右侧常驻背包入口（fixed，带蛋数 / 道具数角标）
+ *   顶部：品牌 + 菜单（只有「培养」「商店」）+ 星光值 / 粮食
  *   左侧绿色信息卡：切换学生（正在看着）/ 宠物名 / XX 的伙伴 / LV + 喂食进度 /
- *                   粮食·抚摸·伙伴三个真实数据 / 外观切换 / 返回
- *   右侧白色舞台：每只宠物一个固定位置（slot），点哪只就看着哪只并摸它
+ *                   粮食·抚摸·伙伴三个真实数据 / 外观切换 / 今日表现
+ *   中间共同生活区：所有「已摆放」的宠物站在同一片草地上，按 slot 排队，
+ *                   体型随等级长大、彼此挨在一起；点哪只就看着哪只并摸它
  *   底部：只有「喂食」一个按钮（一次 10 粮食）
+ *   背包弹窗：伙伴（摆放 / 收回）/ 蛋（孵化 / 加速）/ 道具
  *
  * 依赖由 student.js 注入（init），本文件不直接碰 supabase：
  *   rpc(fn, args) -> Promise<data>     getWho() -> {cls, name}
@@ -25,6 +29,9 @@
  *   · 升级**不自动换外观**，由学生自己选
  *   · 抚摸每天 5 次，不改等级不改粮食，只根据当天表现给鼓励
  *   · 微笑是叠加的表情层：数据来自 js/pet-face.js（window.PET_FACE）
+ *   · 买蛋**不当场开**：蛋先进背包
+ *       - 指定蛋（40 星光值）：背包里用小型孵蛋器直接打开（永久道具，不消耗）
+ *       - 盲盒蛋（20 星光值）：孵化 6 小时；时空孵化箱 / 镊子各加速 3 小时（各 5 星光值）
  * ========================================================================== */
 (function () {
   'use strict';
@@ -52,7 +59,9 @@
   var st = {
     open: false,
     home: null,        // pet_get_home 的返回
+    bag: null,         // pet_get_bag 的返回
     seq: 0,            // 换人后丢弃上一位同学的迟到响应
+    bagSeq: 0,
     pick: '',          // 领养页当前选中的物种
     busy: false,       // 正在提交，避免连点
     tab: 'grow',       // grow 培养 / shop 商店
@@ -61,6 +70,9 @@
     smileTimer: 0,
     bubbleTimer: 0,
     modalKind: '',     // 当前弹窗类型（空 = 无弹窗）
+    bagOpen: false,    // 背包弹窗
+    bagTab: 'pets',    // pets 伙伴 / eggs 蛋 / items 道具
+    tickTimer: 0,      // 孵化倒计时
     shopSeq: 0
   };
   var el = {};
@@ -70,9 +82,20 @@
   function say(msg) { D.toast(msg); }
   function esc(s) { return D.esc(s); }
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function ico(name, cls) { return window.I && window.I[name] ? window.I[name](cls) : ''; }
 
   /* ---------- 小工具 ---------- */
   function smallSrc(src) { return String(src || '').replace(/\.webp$/, '-s.webp'); }
+
+  /* 剩余时间文案：5 小时 59 分 / 12 分 30 秒 / 8 秒 */
+  function fmtLeft(sec) {
+    var s = Math.max(0, Math.floor(num(sec)));
+    var hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    if (hh > 0) return hh + ' 小时 ' + p(mm) + ' 分';
+    if (mm > 0) return mm + ' 分 ' + p(ss) + ' 秒';
+    return ss + ' 秒';
+  }
 
   function speciesOf(key) {
     var list = (st.home && st.home.species) || [];
@@ -112,11 +135,19 @@
     return sm ? smallSrc(src) : src;
   }
 
+  /* 乐园里只显示「已摆放」的宠物；老数据没有 placed 字段时按已摆放处理 */
+  function placedPets(h) {
+    return (h.pets || []).filter(function (o) { return o.placed !== false; })
+      .sort(function (a, b) { return (num(a.slot) || 999) - (num(b.slot) || 999); });
+  }
+
   function activePet() {
     if (!st.home) return null;
+    var list = placedPets(st.home);
+    if (!list.length) return (st.home.pets && st.home.pets[0]) || null;
     var key = st.home.active_pet;
-    var p = key ? ownedOf(key) : null;
-    return p || (st.home.pets && st.home.pets[0]) || null;
+    for (var i = 0; i < list.length; i++) if (list[i].pet_key === key) return list[i];
+    return list[0];
   }
 
   function feedCost() { return num(st.home && st.home.feed_cost) || 10; }
@@ -143,6 +174,16 @@
     var s = r ? num(r.scale) : 1;
     return isFinite(s) && s > 0 ? s : 1;
   }
+
+  /* ---------- 背包小工具 ---------- */
+  function bagItem(key) {
+    var list = (st.bag && st.bag.items) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].item_key === key) return num(list[i].qty);
+    return 0;
+  }
+  function bagEggs() { return (st.bag && st.bag.eggs) || []; }
+  function bagEggCount() { return bagEggs().length; }
+  function toolCount() { return bagItem('timebox') + bagItem('tweezers'); }
 
   /* ---------- 微笑表情层 ---------- */
   function faceKeyOf(src) {
@@ -206,15 +247,15 @@
     svg.innerHTML = smileParts(face, dw, dh);
   }
   function layoutAllSmiles() {
-    if (!el.body) return;
-    var figs = el.body.querySelectorAll('.pet-fig');
+    var root = el.body || document;
+    var figs = root.querySelectorAll('.pet-fig');
     for (var i = 0; i < figs.length; i++) layoutSmile(figs[i]);
   }
 
   /* ---------- 加载 ---------- */
   function load() {
     var who = D.getWho();
-    if (!who.cls || !who.name || !D.online()) { st.home = null; render(); return Promise.resolve(null); }
+    if (!who.cls || !who.name || !D.online()) { st.home = null; st.bag = null; render(); return Promise.resolve(null); }
     var seq = ++st.seq;
     return D.rpc('pet_get_home', { p_class: who.cls, p_student: who.name })
       .then(function (d) {
@@ -231,6 +272,25 @@
       });
   }
 
+  function loadBag() {
+    var who = D.getWho();
+    if (!who.cls || !who.name || !D.online()) { st.bag = null; return Promise.resolve(null); }
+    var seq = ++st.bagSeq;
+    return D.rpc('pet_get_bag', { p_class: who.cls, p_student: who.name })
+      .then(function (d) {
+        if (seq !== st.bagSeq) return null;
+        st.bag = d && d.ok !== false ? d : null;
+        if (st.bagOpen) renderBag();
+        paintBagBadge();
+        return st.bag;
+      })
+      .catch(function () {
+        if (seq !== st.bagSeq) return null;
+        st.bag = null;
+        return null;
+      });
+  }
+
   /* ---------- 渲染：入口 ---------- */
   function render() {
     if (!el.body) return;
@@ -239,13 +299,41 @@
     if (!st.open) return;
     var h = st.home;
     if (!h) {
-      el.body.innerHTML = D.online()
+      el.body.innerHTML = shellHTML() + (D.online()
         ? '<div class="empty">宠物信息暂时读不到，请稍后刷新重试</div>'
-        : '';
+        : '');
+      bindShell();
       return;
     }
     if (!h.adopted || !(h.pets || []).length) { renderAdopt(h); return; }
     renderPark(h);
+  }
+
+  /* 左侧常驻返回 + 右侧常驻背包入口：任何页面（含领养页、商店页）都在 */
+  function shellHTML() {
+    var eggs = bagEggCount(), tools = toolCount();
+    return '' +
+      '<button type="button" class="pet-rail pet-rail-back" id="petBackBtn" aria-label="返回个人主页" title="返回个人主页">' +
+        '<span class="pet-rail-ico">‹</span><span class="pet-rail-txt">返回</span>' +
+      '</button>' +
+      '<button type="button" class="pet-rail pet-rail-bag" id="petBagBtn" aria-label="宠物背包" title="宠物背包">' +
+        '<span class="pet-rail-ico">' + ico('box') + '</span>' +
+        '<span class="pet-rail-txt">背包</span>' +
+        '<span class="pet-rail-badge" id="petBagBadge"' + (eggs + tools > 0 ? '' : ' hidden') + '>' + (eggs + tools) + '</span>' +
+      '</button>';
+  }
+  function bindShell() {
+    var b = $('petBackBtn');
+    if (b) b.addEventListener('click', function () { if (typeof D.onBack === 'function') D.onBack(); });
+    var g = $('petBagBtn');
+    if (g) g.addEventListener('click', openBag);
+  }
+  function paintBagBadge() {
+    var b = $('petBagBadge');
+    if (!b) return;
+    var n = bagEggCount() + toolCount();
+    b.textContent = n;
+    b.hidden = n <= 0;
   }
 
   /* ---------- 渲染：领养 ---------- */
@@ -253,7 +341,7 @@
     var list = (h.species || []).filter(function (s) { return !s.is_hidden; });
     var cur = speciesOf(st.pick);
     var who = D.getWho();
-    var html = '' +
+    var html = shellHTML() +
       '<section class="card pet-adopt">' +
         '<div class="pet-card-title">选一只伙伴<span class="pet-card-sub">' + esc(who.name) + ' 的第一只伙伴</span></div>' +
         '<div class="pet-adopt-tip">' +
@@ -277,6 +365,7 @@
         '</div>' +
       '</section>';
     el.body.innerHTML = html;
+    bindShell();
 
     Array.prototype.forEach.call(el.body.querySelectorAll('[data-adopt]'), function (b) {
       b.addEventListener('click', function () {
@@ -307,7 +396,7 @@
         st.pick = '';
         st.tab = 'grow';
         say('「' + (r.name || (sp && sp.name) || '伙伴') + '」来到你身边啦');
-        return load();
+        return load().then(function () { return loadBag(); });
       })
       .catch(function () {
         st.busy = false;
@@ -320,17 +409,13 @@
   /* ---------- 渲染：乐园 ---------- */
   function renderPark(h) {
     var p = activePet();
-    if (!p) { el.body.innerHTML = '<div class="empty">还没有伙伴，请刷新重试</div>'; return; }
-    var html = '' +
-      topBarHTML(h) +
+    var html = shellHTML() + topBarHTML(h) +
       (st.tab === 'shop'
-        ? '<div class="pet-shopwrap"><div class="pet-shophead">' +
-            '<div class="pet-shoptitle">宠物商店</div>' +
-            '<div class="pet-shopsub">用星光值换粮食、孵宠物蛋；新伙伴会自己排到乐园的下一个位置</div>' +
-          '</div><div id="petShopBox"></div></div>'
+        ? shopPageHTML()
         : '<div class="pet-main">' + sideHTML(h, p) + stageHTML(h, p) + '</div>');
     el.body.innerHTML = html;
 
+    bindShell();
     bindPark(h, p);
     if (st.tab === 'shop') renderShop($('petShopBox'), { petPage: true });
     layoutAllSmiles();
@@ -353,15 +438,8 @@
   }
 
   function sideHTML(h, p) {
-    var sp = speciesOf(p.pet_key) || {};
     var who = D.getWho();
-    var max = Number(p.level) >= 5;
-    var all = levelTimes(p), fed = fedTimes(p);
-    var pct = max ? 100 : (all > 0 ? Math.min(100, Math.round(fed / all * 100)) : 0);
-    var touchLeft = num((h.touch || {}).left);
-    var ownedN = (h.pets || []).length, allN = (h.species || []).length;
     var av = D.avatarOf(who.name) || '';
-
     var html = '';
     html += '<aside class="pet-side">';
     html += '<div class="pet-side-cap">正在看着</div>';
@@ -387,6 +465,23 @@
       html += '</div>';
     }
     html += '</div>';
+
+    /* 乐园里一只都没摆：只提示去背包 */
+    if (!p) {
+      html += '<div class="pet-petname">还没有伙伴在乐园里</div>' +
+        '<div class="pet-owner">' + esc(who.name) + ' 的乐园</div>' +
+        '<div class="pet-lv-tip">伙伴都收回背包了，打开背包把想见的那只摆出来吧。</div>' +
+        '<button type="button" class="pet-side-btn" id="petSideBag">打开背包</button>';
+      html += '</aside>';
+      return html;
+    }
+
+    var sp = speciesOf(p.pet_key) || {};
+    var max = Number(p.level) >= 5;
+    var all = levelTimes(p), fed = fedTimes(p);
+    var pct = max ? 100 : (all > 0 ? Math.min(100, Math.round(fed / all * 100)) : 0);
+    var touchLeft = num((h.touch || {}).left);
+    var ownedN = (h.pets || []).length, allN = (h.species || []).length;
 
     html += '<div class="pet-petname">' + esc(sp.name || p.name || p.pet_key) + '</div>';
     html += '<div class="pet-owner">' + esc(who.name) + ' 的伙伴' +
@@ -424,31 +519,37 @@
     /* 今日表现（真实数据） */
     html += '<div class="pet-todaybox">' + todayHTML(h.today) + '</div>';
 
-    html += '<button type="button" class="pet-backlink" id="petBackLink">返回个人主页<span>↗</span></button>';
     html += '</aside>';
     return html;
   }
 
+  /* 中间：共同生活区 —— 所有「已摆放」的宠物站在同一片草地上 */
   function stageHTML(h, p) {
-    var pets = (h.pets || []).slice().sort(function (a, b) {
-      return (num(a.slot) || 999) - (num(b.slot) || 999);
-    });
+    var pets = placedPets(h);
     var n = pets.length;
-    var cols = n <= 1 ? 1 : (n <= 4 ? 2 : (n <= 9 ? 3 : (n <= 16 ? 4 : 5)));
-    var base = n <= 1 ? 460 : (n <= 2 ? 300 : (n <= 4 ? 240 : (n <= 9 ? 170 : (n <= 16 ? 130 : 104))));
+    /* 宠物越多，基础体型越小；负外边距让它们挨在一起，像住在一起。
+       档位按「共同生活区一行能放几只」倒推：舞台内容宽约 716 个 --u 单位
+       （左信息卡 320 + 间距 14 + 舞台内边距 28 + 群组内边距 36），
+       每只占 base+8 个单位，相邻两只重叠 16 个单位。
+       一行放得下就放一行，放不下由 .pet-crowd 自动换行。 */
+    var base = n <= 1 ? 420 : (n <= 2 ? 330 : (n <= 3 ? 220 : (n <= 4 ? 166 : (n <= 8 ? 166 : (n <= 18 ? 110 : 82)))));
+    var gap = n <= 1 ? 0 : -8;
     var cost = feedCost();
     var foodBal = num((h.food || {}).balance);
-    var max = Number(p.level) >= 5;
-    var canFeed = !max && foodBal >= cost && needFood(p) > 0 && !st.busy;
 
     var html = '<section class="pet-stagecard">';
-    html += '<div class="pet-grid" style="--cols:' + cols + '">';
+    html += '<div class="pet-scene">';
+    html += '<div class="pet-scene-sky"><i class="pet-sun"></i><i class="pet-cloud c1"></i><i class="pet-cloud c2"></i></div>';
+    html += '<div class="pet-crowd" style="--crowd-gap:' + gap + '">';
+    if (!n) {
+      html += '<div class="pet-crowd-empty">乐园里还空着。<br>打开背包，把想见的伙伴摆出来吧。</div>';
+    }
     pets.forEach(function (o) {
       var sp = speciesOf(o.pet_key) || {};
-      var on = o.pet_key === p.pet_key;
+      var on = p && o.pet_key === p.pet_key;
       var src = imgOf(sp, o.form);
       html += '<button type="button" class="pet-slot' + (on ? ' on' : '') + '" data-pet="' + esc(o.pet_key) + '"' +
-        ' style="--figw:' + Math.round(base * scaleOf(o.level, o.tier)) + 'px">' +
+        ' style="--figw:' + Math.round(base * scaleOf(o.level, o.tier)) + '">' +
         '<span class="pet-slot-lv">Lv.' + num(o.level) + '</span>' +
         (on ? '<span class="pet-bubble" id="petBubble" hidden></span><span class="pet-hearts" id="petHearts"></span>' : '') +
         '<span class="pet-fig" data-smile="' + (st.smileKey === o.pet_key ? '1' : '0') + '">' +
@@ -458,29 +559,41 @@
         '<span class="pet-slot-name">' + esc(sp.name || o.pet_key) + '</span>' +
       '</button>';
     });
-    /* 还能再摆：点一下去商店 */
-    if (n < (h.species || []).length) {
-      html += '<button type="button" class="pet-slot is-empty" data-goto="shop">' +
-        '<span class="pet-slot-plus">＋</span>' +
-        '<span class="pet-slot-name">再添一位伙伴</span>' +
-      '</button>';
-    }
+    html += '</div>';
+    html += '<div class="pet-scene-ground"></div>';
     html += '</div>';
 
-    html += '<div class="pet-feedbar">' +
-      '<button type="button" class="pet-feedbtn" id="petFeedBtn"' + (canFeed ? '' : ' disabled') + '>' +
-        (max ? '已满级' : (foodBal < cost ? '粮食不够' : '喂食')) +
-        (max ? '' : '<i>一次 ' + cost + ' 粮食</i>') +
-      '</button>' +
-      '<div class="pet-feedtip">' +
-        (max ? '它已经长成最厉害的样子了'
-          : (foodBal < cost
-              ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
-              : '点一下宠物可以摸摸它，它会对你笑')) +
-      '</div>' +
-    '</div>';
+    if (p) {
+      var max = Number(p.level) >= 5;
+      var canFeed = !max && foodBal >= cost && needFood(p) > 0 && !st.busy;
+      html += '<div class="pet-feedbar">' +
+        '<button type="button" class="pet-feedbtn" id="petFeedBtn"' + (canFeed ? '' : ' disabled') + '>' +
+          (max ? '已满级' : (foodBal < cost ? '粮食不够' : '喂食')) +
+          (max ? '' : '<i>一次 ' + cost + ' 粮食</i>') +
+        '</button>' +
+        '<div class="pet-feedtip">' +
+          (max ? '它已经长成最厉害的样子了'
+            : (foodBal < cost
+                ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
+                : '点一下宠物可以摸摸它，它会对你笑')) +
+        '</div>' +
+      '</div>';
+    }
     html += '</section>';
     return html;
+  }
+
+  function shopPageHTML() {
+    var eggs = bagEggCount();
+    return '<div class="pet-shopwrap">' +
+      '<div class="pet-shophead">' +
+        '<div class="pet-shoptitle">宠物商店</div>' +
+        '<div class="pet-shopsub">用星光值换粮食、宠物蛋和孵化道具；买回来的蛋会放进背包</div>' +
+        (eggs ? '<button type="button" class="pet-shop-bagbtn" id="petShopBag">' + ico('box') +
+          '背包里有 ' + eggs + ' 颗蛋，去孵化</button>' : '') +
+      '</div>' +
+      '<div id="petShopBox"></div>' +
+    '</div>';
   }
 
   function todayHTML(t) {
@@ -534,8 +647,10 @@
       });
     }
 
-    var back = $('petBackLink');
-    if (back) back.addEventListener('click', function () { if (typeof D.onBack === 'function') D.onBack(); });
+    var sideBag = $('petSideBag');
+    if (sideBag) sideBag.addEventListener('click', openBag);
+    var shopBag = $('petShopBag');
+    if (shopBag) shopBag.addEventListener('click', openBag);
 
     Array.prototype.forEach.call(el.body.querySelectorAll('[data-form]'), function (b) {
       b.addEventListener('click', function () { setForm(Number(b.getAttribute('data-form'))); });
@@ -555,7 +670,7 @@
     var fb = $('petFeedBtn');
     if (fb) fb.addEventListener('click', feed);
 
-    /* 图片加载完 / 窗口变化都要重新贴一次表情层 */
+    /* 图片加载完要重新贴一次表情层 */
     Array.prototype.forEach.call(el.body.querySelectorAll('.pet-fig img'), function (im) {
       im.addEventListener('load', function () { layoutSmile(im.parentNode); });
     });
@@ -805,7 +920,7 @@
     opts = opts || {};
     var mark = opts.petPage ? 'data-pet-page' : 'data-pet-shop';
     var items = (D.getShopItems() || []).filter(function (x) {
-      return x.item_type === 'pet_food' || x.item_type === 'pet_egg';
+      return x.item_type === 'pet_food' || x.item_type === 'pet_egg' || x.item_type === 'pet_tool';
     });
     if (!items.length) {
       box.removeAttribute(mark);
@@ -833,6 +948,7 @@
 
     var foodItem = items.filter(function (x) { return x.item_type === 'pet_food'; })[0];
     var eggs = items.filter(function (x) { return x.item_type === 'pet_egg'; });
+    var tools = items.filter(function (x) { return x.item_type === 'pet_tool'; });
     var blind = eggs.filter(function (x) { return x.item_key === 'egg:blind'; })[0];
     var named = eggs.filter(function (x) { return x.item_key !== 'egg:blind'; });
     var star = D.getBalance() || (h ? num(h.star) : 0);
@@ -845,9 +961,10 @@
     html += '<section class="shop-group"><div class="shop-group-title">宠物粮食</div><div class="shop-grid">';
     if (foodItem) {
       html += tileHTML({
-        thumb: '<span class="shop-thumb" style="background:#fffaf2;color:#b8781a">' + (window.I ? I.leaf('ico-2x') : '') + '</span>',
+        thumb: '<span class="shop-thumb" style="background:#fffaf2;color:#b8781a">' + ico('leaf', 'ico-2x') + '</span>',
         name: foodItem.name,
         note: foodItem.note || '1 星光值换 1 份粮食',
+        price: null,
         btn: '<button type="button" class="shop-btn buy" data-pet-food="1">换 1 份</button>' +
              '<button type="button" class="shop-btn buy" data-pet-food="10">换 10 份</button>' +
              '<button type="button" class="shop-btn buy" data-pet-food="50">换 50 份</button>'
@@ -856,18 +973,21 @@
     html += '</div></section>';
 
     if (blind) {
-      html += '<section class="shop-group"><div class="shop-group-title">盲盒宠物蛋<span class="shop-group-tip">有机会开出神话伙伴</span></div><div class="shop-grid">' +
+      html += '<section class="shop-group"><div class="shop-group-title">盲盒宠物蛋' +
+        '<span class="shop-group-tip">需孵化 6 小时，可用道具加速</span></div><div class="shop-grid">' +
         tileHTML({
           thumb: '<span class="shop-thumb is-img"><img src="' + EGG_SRC + '" alt="" loading="lazy"></span>',
           name: blind.name,
           note: blind.note || '',
-          btn: buyBtnHTML(blind, star, '孵化')
+          price: priceTagHTML(blind),
+          btn: buyBtnHTML(blind, star, '买进背包')
         }) +
       '</div></section>';
     }
 
     if (named.length) {
-      html += '<section class="shop-group"><div class="shop-group-title">指定宠物蛋<span class="shop-group-tip">' + named.length + ' 种</span></div><div class="shop-grid">' +
+      html += '<section class="shop-group"><div class="shop-group-title">指定宠物蛋' +
+        '<span class="shop-group-tip">' + named.length + ' 种 · 背包里用孵蛋器直接打开</span></div><div class="shop-grid">' +
         named.map(function (it) {
           var key = String(it.item_key).replace(/^egg:/, '');
           var sp = speciesOf(key);
@@ -875,15 +995,36 @@
             thumb: '<span class="shop-thumb is-img"><img src="' + esc(sp ? smallSrc(sp.baby_img) : EGG_SRC) + '" alt="" loading="lazy"></span>',
             name: it.name,
             note: it.note || '',
+            price: priceTagHTML(it),
             btn: it.owned
               ? '<span class="shop-btn equipped">已拥有</span>'
-              : buyBtnHTML(it, star, '孵化')
+              : buyBtnHTML(it, star, '买进背包')
           });
         }).join('') +
       '</div></section>';
     }
 
-    html += '<div class="pet-rule">· 宠物蛋孵出的是 <b>Lv.1</b> 的新伙伴，会排到乐园的下一个位置<br>' +
+    if (tools.length) {
+      html += '<section class="shop-group"><div class="shop-group-title">孵化道具' +
+        '<span class="shop-group-tip">各加速 3 小时，可重复购买</span></div><div class="shop-grid">' +
+        tools.map(function (it) {
+          var held = num(it.held);
+          return tileHTML({
+            thumb: '<span class="shop-thumb" style="background:#eef4ff;color:#3b6fd6">' +
+              ico(/tweezers/.test(it.item_key) ? 'key' : 'hourglass', 'ico-2x') + '</span>',
+            name: it.name,
+            note: it.note || '',
+            price: priceTagHTML(it),
+            btn: buyBtnHTML(it, star, '购买') +
+              (held > 0 ? '<span class="shop-btn equipped">背包里有 ' + held + ' 个</span>' : '')
+          });
+        }).join('') +
+      '</div></section>';
+    }
+
+    html += '<div class="pet-rule">· 买回来的蛋会放进<b>背包</b>，不会当场孵出来<br>' +
+            '· <b>指定蛋</b>：在背包里用小型孵蛋器直接打开（永久道具，不消耗）<br>' +
+            '· <b>盲盒蛋</b>：孵化 6 小时；时空孵化箱 / 镊子各加速 3 小时<br>' +
             '· 盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b><br>' +
             '· 宠物类商品不参与首次兑换半价</div>';
 
@@ -894,7 +1035,10 @@
       b.addEventListener('click', function () { shopBuyFood(num(b.getAttribute('data-pet-food')), b); });
     });
     Array.prototype.forEach.call(box.querySelectorAll('[data-pet-egg]'), function (b) {
-      b.addEventListener('click', function () { shopBuyEgg(b.getAttribute('data-pet-egg'), b); });
+      b.addEventListener('click', function () { shopBuyItem(b.getAttribute('data-pet-egg'), b); });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-pet-tool]'), function (b) {
+      b.addEventListener('click', function () { shopBuyItem(b.getAttribute('data-pet-tool'), b); });
     });
   }
 
@@ -902,15 +1046,23 @@
     return '<div class="shop-item">' + o.thumb +
       '<div class="shop-name">' + esc(o.name) + '</div>' +
       (o.note ? '<div class="shop-note">' + esc(o.note) + '</div>' : '') +
+      (o.price || '') +
       '<div class="shop-btn-row">' + o.btn + '</div>' +
     '</div>';
+  }
+
+  /* 每种商品单独标出价格（蛋价是这次的重点） */
+  function priceTagHTML(it) {
+    var price = num(it.pay_price == null ? it.price : it.pay_price);
+    return '<div class="pet-pricetag">' + ico('star') + '<b>' + price + '</b><span>星光值</span></div>';
   }
 
   function buyBtnHTML(it, star, label) {
     var price = num(it.pay_price == null ? it.price : it.pay_price);
     var poor = star < price;
-    return '<button type="button" class="shop-btn buy' + (poor ? ' poor' : '') + '" data-pet-egg="' + esc(it.item_key) + '">' +
-      label + ' ' + (window.I ? I.star() : '') + price +
+    var attr = it.item_type === 'pet_tool' ? 'data-pet-tool' : 'data-pet-egg';
+    return '<button type="button" class="shop-btn buy' + (poor ? ' poor' : '') + '" ' + attr + '="' + esc(it.item_key) + '">' +
+      label +
     '</button>';
   }
 
@@ -921,7 +1073,8 @@
     buyFood(qty).then(function () { if (btn) btn.disabled = false; });
   }
 
-  function shopBuyEgg(itemKey, btn) {
+  /* 买蛋 / 买道具：都进背包，不当场开 */
+  function shopBuyItem(itemKey, btn) {
     if (st.busy) return;
     var who = D.getWho();
     if (!who.cls || !who.name) { say('请先选择你的名字'); return; }
@@ -935,23 +1088,29 @@
           sound('oops');
           if (res && res.reason === 'not_enough') say('还差 ' + Math.max(0, num(res.price) - num(res.balance)) + ' 星光值');
           else if (res && res.reason === 'owned') say('这只伙伴已经拥有啦');
-          else say('孵化失败，请稍后再试');
+          else if (res && res.reason === 'in_bag') say('背包里已经有这颗蛋了');
+          else say('购买失败，请稍后再试');
           if (D.onShopChanged) D.onShopChanged();
           return null;
         }
         if (D.onBalance && res.balance != null) D.onBalance(num(res.balance));
         sound('success');
-        /* 先重拉宠物主页（拿到新伙伴与粮食），再让平台商店刷新目录，最后揭晓 */
         return load().then(function () {
+          return loadBag();
+        }).then(function () {
           if (D.onShopChanged) D.onShopChanged();
-          showEgg(res.egg || {});
+          if (res.item_type === 'pet_egg') {
+            say(res.is_blind ? '盲盒蛋已放进背包，孵化 6 小时后可以打开' : '指定蛋已放进背包，打开背包就能孵化');
+          } else {
+            say('「' + (res.name || '道具') + '」已放进背包');
+          }
         });
       })
       .catch(function () {
         st.busy = false;
         if (btn) btn.disabled = false;
         sound('oops');
-        say('孵化失败，请检查网络后重试');
+        say('购买失败，请检查网络后重试');
       });
   }
 
@@ -978,6 +1137,308 @@
       tagCls: tagCls,
       actions: [{ label: '收下', cls: 'btn-primary', fn: closeModal }]
     });
+  }
+
+  /* ---------- 背包弹窗 ---------- */
+  function openBag() {
+    if (!st.home || !st.home.adopted) { say('先领养一只伙伴吧'); return; }
+    st.bagOpen = true;
+    sound('tap');
+    if (el.bagModal) el.bagModal.classList.add('show');
+    /* 蛋数多时默认落在「蛋」页签 */
+    if (bagEggCount() > 0) st.bagTab = 'eggs';
+    renderBag();
+    loadBag();
+  }
+  function closeBag() {
+    st.bagOpen = false;
+    if (el.bagModal) el.bagModal.classList.remove('show');
+    stopTick();
+  }
+
+  function renderBag() {
+    if (!el.bagCard) return;
+    var b = st.bag;
+    var pets = (b && b.pets) || [];
+    var eggs = bagEggs();
+    var inc = bagItem('incubator');
+    var tbox = bagItem('timebox');
+    var twz = bagItem('tweezers');
+
+    var html = '' +
+      '<div class="pet-bag-head">' +
+        '<div class="pet-bag-title">' + ico('box') + '宠物背包</div>' +
+        '<button type="button" class="pet-bag-x" id="petBagX" aria-label="关闭">×</button>' +
+      '</div>' +
+      '<div class="pet-bag-tabs" id="petBagTabs">' +
+        '<button type="button" data-bagtab="pets"' + (st.bagTab === 'pets' ? ' class="on"' : '') + '>伙伴 <i>' + pets.length + '</i></button>' +
+        '<button type="button" data-bagtab="eggs"' + (st.bagTab === 'eggs' ? ' class="on"' : '') + '>蛋 <i>' + eggs.length + '</i></button>' +
+        '<button type="button" data-bagtab="items"' + (st.bagTab === 'items' ? ' class="on"' : '') + '>道具 <i>' + (inc + tbox + twz) + '</i></button>' +
+      '</div>' +
+      '<div class="pet-bag-body" id="petBagBody"></div>';
+
+    el.bagCard.innerHTML = html;
+
+    var x = $('petBagX');
+    if (x) x.addEventListener('click', closeBag);
+    var tabs = $('petBagTabs');
+    if (tabs) {
+      tabs.addEventListener('click', function (e) {
+        var t = e.target.closest ? e.target.closest('[data-bagtab]') : null;
+        if (!t) return;
+        st.bagTab = t.getAttribute('data-bagtab');
+        sound('tap');
+        renderBag();
+      });
+    }
+    renderBagBody();
+  }
+
+  function renderBagBody() {
+    var box = $('petBagBody');
+    if (!box) return;
+    var b = st.bag;
+    if (!b) {
+      box.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在打开背包…</div>';
+      return;
+    }
+    var html = '';
+    if (st.bagTab === 'pets') html = bagPetsHTML(b);
+    else if (st.bagTab === 'eggs') html = bagEggsHTML(b);
+    else html = bagItemsHTML(b);
+    box.innerHTML = html;
+
+    /* 伙伴：摆放 / 收回 */
+    Array.prototype.forEach.call(box.querySelectorAll('[data-place]'), function (btn) {
+      btn.addEventListener('click', function () {
+        setPlaced(btn.getAttribute('data-place'), btn.getAttribute('data-put') === '1');
+      });
+    });
+    /* 蛋：孵化 / 加速 */
+    Array.prototype.forEach.call(box.querySelectorAll('[data-hatch]'), function (btn) {
+      btn.addEventListener('click', function () { hatchEgg(btn.getAttribute('data-hatch')); });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-speed]'), function (btn) {
+      btn.addEventListener('click', function () {
+        speedupEgg(btn.getAttribute('data-egg'), btn.getAttribute('data-speed'));
+      });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-bag-goto]'), function (btn) {
+      btn.addEventListener('click', function () {
+        closeBag();
+        st.tab = 'shop';
+        render();
+      });
+    });
+    startTick();
+  }
+
+  function bagPetsHTML(b) {
+    var pets = (b.pets || []);
+    if (!pets.length) {
+      return '<div class="pet-bag-empty">背包里还没有伙伴。</div>';
+    }
+    return '<div class="pet-bag-hint">摆在乐园里的伙伴会出现在共同生活区；收回背包的伙伴只留在这里。</div>' +
+      '<div class="pet-bag-grid">' +
+      pets.map(function (o) {
+        var sp = { baby_img: o.baby_img, adult_img: o.adult_img, skin_img: o.skin_img };
+        var put = o.placed !== false;
+        return '<div class="pet-bag-pet' + (put ? ' on' : '') + '">' +
+          '<span class="pet-bag-lv">Lv.' + num(o.level) + '</span>' +
+          '<span class="pet-bag-fig"><img src="' + esc(imgOf(sp, o.form)) + '" alt="" loading="lazy"></span>' +
+          '<span class="pet-bag-name">' + esc(o.name || o.pet_key) +
+            (o.is_hidden ? '<em class="pet-tag-mythic">神话</em>' : '') + '</span>' +
+          '<button type="button" class="pet-bag-btn' + (put ? ' off' : '') + '" data-place="' + esc(o.pet_key) + '" data-put="' + (put ? '0' : '1') + '">' +
+            (put ? '收回背包' : '摆到乐园') +
+          '</button>' +
+        '</div>';
+      }).join('') +
+      '</div>';
+  }
+
+  function bagEggsHTML(b) {
+    var eggs = bagEggs();
+    if (!eggs.length) {
+      return '<div class="pet-bag-empty">背包里没有蛋。<br>' +
+        '<button type="button" class="pet-bag-btn" data-bag-goto="1">去商店买一颗</button></div>';
+    }
+    var tbox = bagItem('timebox'), twz = bagItem('tweezers');
+    return '<div class="pet-bag-hint">指定蛋用小型孵蛋器直接打开；盲盒蛋要孵化 6 小时，可以用道具加速。</div>' +
+      '<div class="pet-bag-eggs">' +
+      eggs.map(function (e) {
+        var ready = !!e.ready;
+        var left = num(e.remain_sec);
+        var html = '<div class="pet-bag-egg' + (ready ? ' ready' : '') + '">' +
+          '<span class="pet-bag-eggfig">' +
+            (e.is_blind || !e.img
+              ? '<img src="' + EGG_SRC + '" alt="" loading="lazy">'
+              : '<img src="' + esc(e.img) + '" alt="" loading="lazy">') +
+          '</span>' +
+          '<div class="pet-bag-eggmain">' +
+            '<div class="pet-bag-eggname">' + esc(e.name || '宠物蛋') +
+              (e.is_blind ? '<em class="pet-tag-blind">盲盒</em>' : '<em class="pet-tag-named">指定</em>') +
+            '</div>';
+        if (e.is_blind) {
+          html += '<div class="pet-bag-eggstate" data-egg-state="' + esc(e.id) + '">' +
+            (ready ? '孵化完成，可以打开了' : '孵化中，还需 <b data-egg-left="' + esc(e.id) + '">' + fmtLeft(left) + '</b>') +
+          '</div>';
+          if (!ready) {
+            html += '<div class="pet-bag-eggtip">已加速 ' + Math.round(num(e.speedup_sec) / 3600) + ' 小时</div>';
+          }
+        } else {
+          html += '<div class="pet-bag-eggstate">用小型孵蛋器可以直接打开</div>';
+        }
+        html += '</div><div class="pet-bag-eggacts">';
+        if (ready) {
+          html += '<button type="button" class="pet-bag-btn primary" data-hatch="' + esc(e.id) + '">' +
+            (e.is_blind ? '打开' : '用孵蛋器打开') + '</button>';
+        } else {
+          html += '<button type="button" class="pet-bag-btn" data-speed="timebox" data-egg="' + esc(e.id) + '"' +
+            (tbox > 0 ? '' : ' disabled') + '>时空孵化箱 ×' + tbox + '</button>' +
+            '<button type="button" class="pet-bag-btn" data-speed="tweezers" data-egg="' + esc(e.id) + '"' +
+            (twz > 0 ? '' : ' disabled') + '>镊子 ×' + twz + '</button>' +
+            (tbox + twz === 0 ? '<button type="button" class="pet-bag-btn ghost" data-bag-goto="1">去买加速道具</button>' : '');
+        }
+        html += '</div></div>';
+        return html;
+      }).join('') +
+      '</div>';
+  }
+
+  function bagItemsHTML() {
+    var inc = bagItem('incubator'), tbox = bagItem('timebox'), twz = bagItem('tweezers');
+    return '<div class="pet-bag-items">' +
+      '<div class="pet-bag-item">' +
+        '<span class="pet-bag-itemico" style="background:#fff5e3;color:#c98a1b">' + ico('home', 'ico-2x') + '</span>' +
+        '<div class="pet-bag-itemmain">' +
+          '<div class="pet-bag-itemname">小型孵蛋器 <em class="pet-tag-perm">永久</em></div>' +
+          '<div class="pet-bag-itemnote">每人一个，打开指定蛋时使用，不会消耗</div>' +
+        '</div>' +
+        '<span class="pet-bag-qty">×' + inc + '</span>' +
+      '</div>' +
+      '<div class="pet-bag-item">' +
+        '<span class="pet-bag-itemico" style="background:#eef4ff;color:#3b6fd6">' + ico('hourglass', 'ico-2x') + '</span>' +
+        '<div class="pet-bag-itemmain">' +
+          '<div class="pet-bag-itemname">时空孵化箱</div>' +
+          '<div class="pet-bag-itemnote">让孵化中的盲盒蛋提前 3 小时出壳</div>' +
+        '</div>' +
+        '<span class="pet-bag-qty">×' + tbox + '</span>' +
+      '</div>' +
+      '<div class="pet-bag-item">' +
+        '<span class="pet-bag-itemico" style="background:#eef4ff;color:#3b6fd6">' + ico('key', 'ico-2x') + '</span>' +
+        '<div class="pet-bag-itemmain">' +
+          '<div class="pet-bag-itemname">镊子</div>' +
+          '<div class="pet-bag-itemnote">让孵化中的盲盒蛋提前 3 小时出壳</div>' +
+        '</div>' +
+        '<span class="pet-bag-qty">×' + twz + '</span>' +
+      '</div>' +
+      (tbox + twz === 0
+        ? '<button type="button" class="pet-bag-btn ghost" data-bag-goto="1">去商店买加速道具</button>'
+        : '') +
+    '</div>';
+  }
+
+  /* 孵化倒计时：每秒把剩余秒数减一，只改文字，不整块重画 */
+  function startTick() {
+    stopTick();
+    if (!st.bagOpen || st.bagTab !== 'eggs') return;
+    var eggs = bagEggs();
+    if (!eggs.some(function (e) { return !e.ready; })) return;
+    st.tickTimer = setInterval(function () {
+      if (!st.bagOpen) { stopTick(); return; }
+      var becameReady = false;
+      eggs.forEach(function (e) {
+        if (e.ready) return;
+        e.remain_sec = Math.max(0, num(e.remain_sec) - 1);
+        if (e.remain_sec <= 0) { e.ready = true; becameReady = true; }
+      });
+      if (becameReady) { renderBagBody(); return; }
+      eggs.forEach(function (e) {
+        if (e.ready) return;
+        var n = el.bagCard && el.bagCard.querySelector('[data-egg-left="' + e.id + '"]');
+        if (n) n.textContent = fmtLeft(e.remain_sec);
+      });
+    }, 1000);
+  }
+  function stopTick() {
+    if (st.tickTimer) { clearInterval(st.tickTimer); st.tickTimer = 0; }
+  }
+
+  function setPlaced(key, put) {
+    if (st.busy) return;
+    var who = D.getWho();
+    st.busy = true;
+    D.rpc('pet_set_placed', { p_class: who.cls, p_student: who.name, p_pet_key: key, p_placed: !!put })
+      .then(function (r) {
+        st.busy = false;
+        if (!r || r.ok === false) {
+          sound('oops');
+          say(r && r.reason === 'no_pet' ? '背包里没有这只伙伴' : '操作失败，请稍后再试');
+          return loadBag();
+        }
+        sound('pick');
+        say(put ? '已经摆到乐园里啦' : '已经收回背包');
+        return load().then(function () { return loadBag(); });
+      })
+      .catch(function () {
+        st.busy = false;
+        sound('oops');
+        say('操作失败，请检查网络后重试');
+      });
+  }
+
+  function hatchEgg(eggId) {
+    if (st.busy) return;
+    var who = D.getWho();
+    st.busy = true;
+    D.rpc('pet_bag_hatch', { p_class: who.cls, p_student: who.name, p_egg_id: eggId })
+      .then(function (r) {
+        st.busy = false;
+        if (!r || r.ok === false) {
+          sound('oops');
+          if (r && r.reason === 'not_ready') say('还没孵化好，还要 ' + fmtLeft(r.remain_sec));
+          else if (r && r.reason === 'already_used') say('这颗蛋已经打开过了');
+          else if (r && r.reason === 'no_incubator') say('背包里没有小型孵蛋器');
+          else say('孵化失败，请稍后再试');
+          return loadBag();
+        }
+        sound('success');
+        return load().then(function () { return loadBag(); }).then(function () {
+          if (D.onShopChanged) D.onShopChanged();
+          showEgg(r);
+        });
+      })
+      .catch(function () {
+        st.busy = false;
+        sound('oops');
+        say('孵化失败，请检查网络后重试');
+      });
+  }
+
+  function speedupEgg(eggId, tool) {
+    if (st.busy) return;
+    var who = D.getWho();
+    st.busy = true;
+    D.rpc('pet_bag_speedup', { p_class: who.cls, p_student: who.name, p_egg_id: eggId, p_tool: tool })
+      .then(function (r) {
+        st.busy = false;
+        if (!r || r.ok === false) {
+          sound('oops');
+          if (r && r.reason === 'no_tool') say('背包里没有这个道具，先去商店买一个');
+          else if (r && r.reason === 'already_ready') say('已经孵化完成了，不用再加速');
+          else if (r && r.reason === 'not_needed') say('指定蛋不用加速，直接打开就行');
+          else say('加速失败，请稍后再试');
+          return loadBag();
+        }
+        sound('pick');
+        say(r.ready ? '孵化完成，可以打开了' : '加速 3 小时，还需 ' + fmtLeft(r.remain_sec));
+        return loadBag();
+      })
+      .catch(function () {
+        st.busy = false;
+        sound('oops');
+        say('加速失败，请检查网络后重试');
+      });
   }
 
   /* ---------- 弹窗 ---------- */
@@ -1029,8 +1490,13 @@
     el.starLabel = $('petStarLabel');
     el.modal = $('petModal');
     el.card = $('petModalCard');
+    el.bagModal = $('petBagModal');
+    el.bagCard = $('petBagCard');
     if (el.modal) {
       el.modal.addEventListener('click', function (e) { if (e.target === el.modal) closeModal(); });
+    }
+    if (el.bagModal) {
+      el.bagModal.addEventListener('click', function (e) { if (e.target === el.bagModal) closeBag(); });
     }
     /* 窗口尺寸变了，宠物格子大小跟着变，表情层要重新贴 */
     var timer = 0;
@@ -1048,10 +1514,16 @@
     st.tab = 'grow';
     st.whoOpen = false;
     st.smileKey = '';
+    st.bag = null;
     clearTimeout(st.smileTimer);
     if (el.banner) el.banner.hidden = !!D.online();
-    if (el.body) el.body.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在找你的伙伴…</div>';
-    return load();
+    if (el.body) el.body.innerHTML = shellHTML() +
+      '<div class="loading-row"><span class="spinner"></span>正在找你的伙伴…</div>';
+    bindShell();
+    return load().then(function (h) {
+      if (h && h.adopted) return loadBag();
+      return null;
+    });
   }
 
   function close() {
@@ -1059,14 +1531,18 @@
     st.busy = false;
     st.whoOpen = false;
     st.smileKey = '';
+    st.bag = null;
     clearTimeout(st.bubbleTimer);
     clearTimeout(st.smileTimer);
+    stopTick();
     closeModal();
+    closeBag();
   }
 
-  /* 浏览器返回键：先收弹窗 / 下拉 / 商店页。返回 true 表示已处理 */
+  /* 浏览器返回键：先收弹窗 / 背包 / 下拉 / 商店页。返回 true 表示已处理 */
   function handleBack() {
     if (el.modal && el.modal.classList.contains('show')) { closeModal(); return true; }
+    if (st.bagOpen) { closeBag(); return true; }
     if (st.open && st.whoOpen) { st.whoOpen = false; render(); return true; }
     if (st.open && st.tab === 'shop') { st.tab = 'grow'; render(); return true; }
     return false;
@@ -1078,8 +1554,12 @@
     close: close,
     isOpen: function () { return st.open; },
     handleBack: handleBack,
-    refresh: function () { if (st.open) return load(); return Promise.resolve(null); },
+    refresh: function () {
+      if (!st.open) return Promise.resolve(null);
+      return load().then(function (h) { if (h && h.adopted) return loadBag(); return null; });
+    },
     renderShop: renderShop,
-    showEgg: showEgg
+    showEgg: showEgg,
+    openBag: openBag
   };
 })();

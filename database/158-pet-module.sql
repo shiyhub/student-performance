@@ -11,13 +11,19 @@
 --   · 每只宠物在乐园里占一个**固定位置**（pet_owned.slot），新伙伴自动排到下一个空位
 --   · 升级解锁新外观，学生可保持当前形态，也可在已解锁外观间自由切换
 --   · 粮食不足可在商店用星光值按 1:1 购买
---   · 商店可购买并开启「指定宠物蛋」与「盲盒蛋」，盲盒有概率开出隐藏神兽
 --   · 点击宠物 = 抚摸（每天 5 次）；读取当天表现，表现良好时触发鼓励反馈
+--   · **背包**：宠物、蛋、道具都在背包里；乐园只摆「已摆放」的宠物（pet_owned.placed）
+--   · **买蛋不再当场开**：蛋先进背包
+--       - 指定蛋（40 星光值）：在背包里用**小型孵蛋器**直接打开
+--       - 盲盒蛋（20 星光值）：需孵化 **6 小时**；可用道具加速
+--   · **道具**：小型孵蛋器（每人永久 1 个，不消耗、不售卖）
+--             时空孵化箱 / 镊子（各 5 星光值，各加速 3 小时，可重复购买）
 --
 -- 边界（重要）：
 --   · 本模块**不修改 student_info.xp**，不新增任何加分入口
---   · 买粮食 / 买蛋只消耗可消费星光值（star_spend），走 shop_order 留痕
+--   · 买粮食 / 买蛋 / 买道具只消耗可消费星光值（star_spend），走 shop_order 留痕
 --   · 新表全部开启 RLS 且不给 anon 任何 policy，只能经 security definer RPC 访问
+--   · pet_open_egg 是内部函数，**不给 anon 授权**（否则可以绕过购买直接开蛋）
 --
 -- 执行：Supabase → SQL Editor → 整段粘贴 → Run（单事务，失败全回滚）
 -- 前置：109 / 117 / 135 / 152 / 155 已执行
@@ -147,12 +153,14 @@ create table if not exists public.pet_owned (
   food_fed     int  not null default 0 check (food_fed >= 0),   -- 本级已喂粮食
   form         int  not null default 1 check (form between 1 and 3),
   slot         int  not null default 0 check (slot >= 0),      -- 乐园里的固定位置（1 起，0 = 未分配）
+  placed       boolean not null default true,                  -- 是否摆在乐园里（false = 收回背包）
   source       text not null default 'pick',                    -- pick / egg_pick / egg_blind
   acquired_at  timestamptz not null default now(),
   primary key (class, student_name, pet_key)
 );
 
 alter table public.pet_owned add column if not exists slot int not null default 0;
+alter table public.pet_owned add column if not exists placed boolean not null default true;
 
 create index if not exists idx_pet_owned_stu on public.pet_owned(class, student_name);
 
@@ -242,6 +250,52 @@ create index if not exists idx_pet_egg_log_stu
   on public.pet_egg_log(class, student_name, created_at desc);
 
 -- ------------------------------------------------------------
+-- 7b. 背包：还没孵出来的蛋
+--     · 买蛋不再当场开，蛋先进这里
+--     · 指定蛋：hatch_at 为 null → 在背包里用小型孵蛋器直接打开
+--     · 盲盒蛋：hatch_at = 购买时间 + 6 小时；可用道具加速
+-- ------------------------------------------------------------
+create table if not exists public.pet_egg_item (
+  id           uuid primary key default gen_random_uuid(),
+  class        text not null,
+  student_name text not null,
+  egg_key      text not null,                  -- egg:blind / egg:<pet_key>
+  is_blind     boolean not null default false,
+  hatch_at     timestamptz,                    -- null = 指定蛋，可直接开
+  speedup_sec  int  not null default 0 check (speedup_sec >= 0),  -- 累计已加速秒数（留痕）
+  status       text not null default 'waiting'
+                 check (status in ('waiting', 'used')),
+  cost         int  not null default 0,
+  created_at   timestamptz not null default now(),
+  used_at      timestamptz
+);
+
+create index if not exists idx_pet_egg_item_stu
+  on public.pet_egg_item(class, student_name, created_at desc);
+
+-- ------------------------------------------------------------
+-- 7c. 背包：道具
+--     · incubator 小型孵蛋器：每人永久 1 个，不消耗、不售卖
+--     · timebox   时空孵化箱：加速 3 小时，5 星光值
+--     · tweezers  镊子：加速 3 小时，5 星光值
+-- ------------------------------------------------------------
+create table if not exists public.pet_bag_item (
+  class        text not null,
+  student_name text not null,
+  item_key     text not null
+                 check (item_key in ('incubator', 'timebox', 'tweezers')),
+  qty          int  not null default 0 check (qty >= 0),
+  updated_at   timestamptz not null default now(),
+  primary key (class, student_name, item_key)
+);
+
+-- 每个学生开局自带一个小型孵蛋器（幂等；已有的不覆盖）
+insert into public.pet_bag_item(class, student_name, item_key, qty)
+select i.class, i.student_name, 'incubator', 1
+  from public.student_info i
+on conflict (class, student_name, item_key) do nothing;
+
+-- ------------------------------------------------------------
 -- 8. RLS：只给教师（authenticated）直连；anon 只能走 RPC
 -- ------------------------------------------------------------
 do $$
@@ -249,7 +303,8 @@ declare t text;
 begin
   foreach t in array array[
     'pet_species','pet_level_rule','pet_form_rule',
-    'pet_owned','pet_state','pet_food','pet_food_ledger','pet_egg_log'
+    'pet_owned','pet_state','pet_food','pet_food_ledger','pet_egg_log',
+    'pet_egg_item','pet_bag_item'
   ] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists p_%s_teacher on public.%I', t, t);
@@ -361,7 +416,7 @@ end $$;
 
 alter table public.shop_item
   add constraint shop_item_item_type_check
-  check (item_type in ('avatar', 'frame', 'daily', 'theme', 'pet_food', 'pet_egg'));
+  check (item_type in ('avatar', 'frame', 'daily', 'theme', 'pet_food', 'pet_egg', 'pet_tool'));
 
 -- 宠物粮食：1 星光值 = 1 份（批量购买走 pet_buy_food）
 insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled, note)
@@ -371,20 +426,29 @@ on conflict (item_key) do update
       group_name = excluded.group_name, sort_order = excluded.sort_order,
       enabled = true, note = excluded.note, updated_at = now();
 
--- 盲盒蛋
+-- 盲盒蛋（20 星光值）：买回来先进背包，需孵化 6 小时
 insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled, note)
-values ('egg:blind', 'pet_egg', '盲盒宠物蛋', 30, '宠物蛋', 5100, true, '随机孵出一只伙伴，有小概率开出隐藏宠物')
+values ('egg:blind', 'pet_egg', '盲盒宠物蛋', 20, '宠物蛋', 5100, true, '随机孵出一只伙伴，有小概率开出隐藏宠物；需孵化 6 小时，可用道具加速')
 on conflict (item_key) do update
   set item_type = excluded.item_type, name = excluded.name, price = excluded.price,
       group_name = excluded.group_name, sort_order = excluded.sort_order,
       enabled = true, note = excluded.note, updated_at = now();
 
--- 指定宠物蛋（只卖普通物种，隐藏宠物只能靠盲盒）
+-- 指定宠物蛋（40 星光值）：只卖普通物种，隐藏宠物只能靠盲盒
 insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled, note)
-select 'egg:' || s.pet_key, 'pet_egg', s.name || '宠物蛋', 50, '宠物蛋', 5200 + s.sort_order, true,
-       '孵出「' || s.name || '」'
+select 'egg:' || s.pet_key, 'pet_egg', s.name || '宠物蛋', 40, '宠物蛋', 5200 + s.sort_order, true,
+       '孵出「' || s.name || '」；在背包里用小型孵蛋器直接打开'
   from public.pet_species s
  where s.enabled and not s.is_hidden
+on conflict (item_key) do update
+  set item_type = excluded.item_type, name = excluded.name, price = excluded.price,
+      group_name = excluded.group_name, sort_order = excluded.sort_order,
+      enabled = true, note = excluded.note, updated_at = now();
+
+-- 孵化道具（各 5 星光值，各加速 3 小时；可重复购买）
+insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled, note)
+values ('tool:timebox', 'pet_tool', '时空孵化箱', 5, '宠物道具', 5300, true, '让正在孵化的盲盒蛋提前 3 小时出壳'),
+       ('tool:tweezers', 'pet_tool', '镊子', 5, '宠物道具', 5310, true, '让正在孵化的盲盒蛋提前 3 小时出壳')
 on conflict (item_key) do update
   set item_type = excluded.item_type, name = excluded.name, price = excluded.price,
       group_name = excluded.group_name, sort_order = excluded.sort_order,
@@ -624,6 +688,7 @@ begin
            'food_fed', o.food_fed,
            'form',     o.form,
            'slot',     o.slot,
+           'placed',   o.placed,
            'tier',     s.tier,
            'source',   o.source,
            'is_hidden', s.is_hidden,
@@ -1108,8 +1173,9 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 21. 开蛋（由 buy_shop_item 调用；也可单独调用）
+-- 21. 开蛋（**内部函数**，只给 pet_bag_hatch 调用）
 --     p_egg_key = 'egg:blind' 盲盒 / 'egg:<pet_key>' 指定
+--     不给 anon 授权：否则可以绕过购买直接开蛋
 -- ------------------------------------------------------------
 create or replace function public.pet_open_egg(
   p_class text, p_student text, p_egg_key text, p_cost int default 0
@@ -1240,7 +1306,324 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 22. buy_shop_item：加入 pet_food / pet_egg 两个分支
+-- 21b. 背包：保证每个学生都有小型孵蛋器（永久道具，不消耗）
+-- ------------------------------------------------------------
+create or replace function public.pet_bag_ensure(p_class text, p_student text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+begin
+  if v_class = '' or v_name = '' then
+    return;
+  end if;
+  insert into public.pet_bag_item(class, student_name, item_key, qty)
+  values (v_class, v_name, 'incubator', 1)
+  on conflict (class, student_name, item_key) do nothing;
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 21c. 背包：读取（宠物 / 蛋 / 道具）
+-- ------------------------------------------------------------
+create or replace function public.pet_get_bag(p_class text, p_student text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_pets  jsonb;
+  v_eggs  jsonb;
+  v_items jsonb;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if not exists (select 1 from public.student_info where class = v_class and student_name = v_name) then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_bag_ensure(v_class, v_name);
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'pet_key',  o.pet_key,
+           'name',     s.name,
+           'trait',    s.trait,
+           'level',    o.level,
+           'food_fed', o.food_fed,
+           'form',     o.form,
+           'slot',     o.slot,
+           'placed',   o.placed,
+           'tier',     s.tier,
+           'is_hidden', s.is_hidden,
+           'baby_img', s.baby_img,
+           'adult_img', s.adult_img,
+           'skin_img', s.skin_img,
+           'color',    s.color,
+           'color_alt', s.color_alt
+         ) order by o.slot, o.acquired_at), '[]'::jsonb)
+    into v_pets
+    from public.pet_owned o
+    join public.pet_species s on s.pet_key = o.pet_key
+   where o.class = v_class and o.student_name = v_name;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id',        e.id,
+           'egg_key',   e.egg_key,
+           'is_blind',  e.is_blind,
+           'pet_key',   case when e.is_blind then null else replace(e.egg_key, 'egg:', '') end,
+           'name',      case when e.is_blind then '盲盒宠物蛋'
+                             else coalesce(s.name, '') || '宠物蛋' end,
+           'img',       case when e.is_blind then ''
+                             else coalesce(s.baby_img, '') end,
+           'hatch_at',  e.hatch_at,
+           'ready',     (e.hatch_at is null or e.hatch_at <= now()),
+           'remain_sec', case when e.hatch_at is null then 0
+                              else greatest(0, ceil(extract(epoch from (e.hatch_at - now())))::int) end,
+           'speedup_sec', e.speedup_sec,
+           'created_at', e.created_at
+         ) order by e.created_at), '[]'::jsonb)
+    into v_eggs
+    from public.pet_egg_item e
+    left join public.pet_species s
+           on not e.is_blind and s.pet_key = replace(e.egg_key, 'egg:', '')
+   where e.class = v_class and e.student_name = v_name and e.status = 'waiting';
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'item_key', b.item_key,
+           'qty',      b.qty
+         ) order by b.item_key), '[]'::jsonb)
+    into v_items
+    from public.pet_bag_item b
+   where b.class = v_class and b.student_name = v_name;
+
+  return jsonb_build_object(
+    'ok', true,
+    'pets',  v_pets,
+    'eggs',  v_eggs,
+    'items', v_items,
+    'server_now', now()
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 21d. 背包：摆放 / 收回宠物（乐园里只显示 placed = true 的）
+-- ------------------------------------------------------------
+create or replace function public.pet_set_placed(
+  p_class text, p_student text, p_pet_key text, p_placed boolean default true
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_key   text := btrim(coalesce(p_pet_key, ''));
+  v_put   boolean := coalesce(p_placed, true);
+  v_state public.pet_state%rowtype;
+  v_next  text;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+
+  if not exists (select 1 from public.pet_owned
+                  where class = v_class and student_name = v_name and pet_key = v_key) then
+    return jsonb_build_object('ok', false, 'reason', 'no_pet');
+  end if;
+
+  update public.pet_owned
+     set placed = v_put
+   where class = v_class and student_name = v_name and pet_key = v_key;
+
+  -- 「正在看着」的那只被收回背包时，自动换成乐园里还摆着的第一只
+  select * into v_state from public.pet_state
+   where class = v_class and student_name = v_name;
+
+  if v_state.active_pet = v_key and not v_put then
+    select o.pet_key into v_next
+      from public.pet_owned o
+     where o.class = v_class and o.student_name = v_name and o.placed
+     order by o.slot, o.acquired_at
+     limit 1;
+
+    update public.pet_state
+       set active_pet = v_next,
+           updated_at = now()
+     where class = v_class and student_name = v_name;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'pet_key', v_key,
+    'placed',  v_put,
+    'active_pet', case when v_state.active_pet = v_key and not v_put then v_next
+                       else v_state.active_pet end
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 21e. 背包：开蛋
+--     · 指定蛋：hatch_at 为 null，用小型孵蛋器直接打开（孵蛋器永久，不消耗）
+--     · 盲盒蛋：必须等孵化时间到（6 小时），可用道具加速
+-- ------------------------------------------------------------
+create or replace function public.pet_bag_hatch(
+  p_class text, p_student text, p_egg_id uuid
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_egg   public.pet_egg_item%rowtype;
+  v_inc   int := 0;
+  v_res   jsonb;
+  v_left  int := 0;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+  perform public.pet_bag_ensure(v_class, v_name);
+
+  select * into v_egg from public.pet_egg_item
+   where id = p_egg_id and class = v_class and student_name = v_name
+   for update;
+
+  if v_egg.id is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_egg');
+  end if;
+  if v_egg.status <> 'waiting' then
+    return jsonb_build_object('ok', false, 'reason', 'already_used');
+  end if;
+
+  -- 盲盒蛋：孵化时间没到不能开
+  if v_egg.hatch_at is not null and v_egg.hatch_at > now() then
+    v_left := greatest(0, ceil(extract(epoch from (v_egg.hatch_at - now())))::int);
+    return jsonb_build_object('ok', false, 'reason', 'not_ready',
+                              'remain_sec', v_left, 'hatch_at', v_egg.hatch_at);
+  end if;
+
+  -- 指定蛋：必须有小型孵蛋器（永久道具，不消耗）
+  if not v_egg.is_blind then
+    select qty into v_inc from public.pet_bag_item
+     where class = v_class and student_name = v_name and item_key = 'incubator';
+    if coalesce(v_inc, 0) < 1 then
+      return jsonb_build_object('ok', false, 'reason', 'no_incubator');
+    end if;
+  end if;
+
+  v_res := public.pet_open_egg(v_class, v_name, v_egg.egg_key, v_egg.cost);
+
+  if not coalesce((v_res->>'ok')::boolean, false) then
+    return v_res;
+  end if;
+
+  update public.pet_egg_item
+     set status  = 'used',
+         used_at = now()
+   where id = v_egg.id;
+
+  return v_res || jsonb_build_object('egg_id', v_egg.id, 'is_blind', v_egg.is_blind);
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 21f. 背包：用道具给盲盒蛋加速（时空孵化箱 / 镊子，各减 3 小时）
+-- ------------------------------------------------------------
+create or replace function public.pet_bag_speedup(
+  p_class text, p_student text, p_egg_id uuid, p_tool text
+) returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  c_speed constant interval := interval '3 hours';
+  v_class text := btrim(coalesce(p_class, ''));
+  v_name  text := btrim(coalesce(p_student, ''));
+  v_tool  text := btrim(coalesce(p_tool, ''));
+  v_egg   public.pet_egg_item%rowtype;
+  v_qty   int := 0;
+  v_new   timestamptz;
+begin
+  if v_class = '' or v_name = '' then
+    return jsonb_build_object('ok', false, 'reason', 'no_student');
+  end if;
+  if v_tool not in ('timebox', 'tweezers') then
+    return jsonb_build_object('ok', false, 'reason', 'bad_tool');
+  end if;
+
+  perform public.pet_lock(v_class, v_name);
+
+  select * into v_egg from public.pet_egg_item
+   where id = p_egg_id and class = v_class and student_name = v_name
+   for update;
+
+  if v_egg.id is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_egg');
+  end if;
+  if v_egg.status <> 'waiting' then
+    return jsonb_build_object('ok', false, 'reason', 'already_used');
+  end if;
+  if not v_egg.is_blind then
+    return jsonb_build_object('ok', false, 'reason', 'not_needed');
+  end if;
+  if v_egg.hatch_at is null or v_egg.hatch_at <= now() then
+    return jsonb_build_object('ok', false, 'reason', 'already_ready');
+  end if;
+
+  select qty into v_qty from public.pet_bag_item
+   where class = v_class and student_name = v_name and item_key = v_tool
+   for update;
+
+  if coalesce(v_qty, 0) < 1 then
+    return jsonb_build_object('ok', false, 'reason', 'no_tool', 'tool', v_tool);
+  end if;
+
+  update public.pet_bag_item
+     set qty        = qty - 1,
+         updated_at = now()
+   where class = v_class and student_name = v_name and item_key = v_tool;
+
+  -- 减 3 小时，但不会把时间减到「现在」之前
+  v_new := greatest(now(), v_egg.hatch_at - c_speed);
+
+  update public.pet_egg_item
+     set hatch_at    = v_new,
+         speedup_sec = speedup_sec + 10800
+   where id = v_egg.id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'egg_id', v_egg.id,
+    'tool',   v_tool,
+    'tool_left', v_qty - 1,
+    'hatch_at', v_new,
+    'ready',   v_new <= now(),
+    'remain_sec', greatest(0, ceil(extract(epoch from (v_new - now())))::int)
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------
+-- 22. buy_shop_item：加入 pet_food / pet_egg / pet_tool 三个分支
+--     · 买蛋**不再当场开**，蛋进背包（盲盒蛋开始 6 小时孵化）
 --     （完整保留 152 的日常卡 14 天冷却逻辑；本段必须最后执行）
 -- ------------------------------------------------------------
 create or replace function public.buy_shop_item(p_class text, p_student text, p_item_key text)
@@ -1259,8 +1642,10 @@ declare
   v_held  int;
   v_cid   uuid;
   v_oid   uuid;
+  v_eid   uuid;
+  v_tool  text;
+  v_qty   int;
   v_last  timestamptz;
-  v_egg   jsonb;
   v_bal   int;
 begin
   if v_class = '' or v_name = '' then
@@ -1290,7 +1675,8 @@ begin
                 where class = v_class and student_name = v_name);
 
   -- 宠物类商品不参与首次半价
-  v_pay := case when v_first and it.price > 0 and it.item_type not in ('pet_food', 'pet_egg')
+  v_pay := case when v_first and it.price > 0
+                  and it.item_type not in ('pet_food', 'pet_egg', 'pet_tool')
                 then ceil(it.price / 2.0)::int else it.price end;
 
   -- 日常卡：14 天冷却，冷却期内不允许购买
@@ -1338,8 +1724,24 @@ begin
                               'balance', case when v_sp is null then null else (v_sp->>'balance')::int end);
   end if;
 
-  -- 宠物蛋：先扣星光值，再开蛋；开蛋失败则把星光值原路退回，不留半单
+  -- 宠物蛋：**不再当场开**，扣星光值后把蛋放进背包
+  --     · 盲盒蛋：开始 6 小时孵化（hatch_at = now() + 6 小时）
+  --     · 指定蛋：hatch_at 为 null，在背包里用小型孵蛋器直接打开
   if it.item_type = 'pet_egg' then
+    -- 指定蛋：已拥有该伙伴，或背包里已经有同一颗蛋 → 不卖
+    if it.item_key <> 'egg:blind' then
+      if exists (select 1 from public.pet_owned
+                  where class = v_class and student_name = v_name
+                    and pet_key = replace(it.item_key, 'egg:', '')) then
+        return jsonb_build_object('ok', false, 'reason', 'owned');
+      end if;
+      if exists (select 1 from public.pet_egg_item
+                  where class = v_class and student_name = v_name
+                    and egg_key = it.item_key and status = 'waiting') then
+        return jsonb_build_object('ok', false, 'reason', 'in_bag');
+      end if;
+    end if;
+
     if v_pay > 0 then
       v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：' || it.name, 'spend');
       if not coalesce((v_sp->>'ok')::boolean, false) then
@@ -1348,21 +1750,11 @@ begin
       end if;
     end if;
 
-    v_egg := public.pet_open_egg(v_class, v_name, it.item_key, v_pay);
-    if not coalesce((v_egg->>'ok')::boolean, false) then
-      if v_pay > 0 then
-        update public.student_wallet
-           set balance     = balance + v_pay,
-               total_spent = greatest(0, total_spent - v_pay),
-               updated_at  = now()
-         where class = v_class and student_name = v_name
-        returning balance into v_bal;
-
-        insert into public.star_ledger(class, student_name, amount, balance_after, reason, source)
-        values (v_class, v_name, v_pay, coalesce(v_bal, v_pay), '兑换失败退回：' || it.name, 'adjust');
-      end if;
-      return v_egg;
-    end if;
+    insert into public.pet_egg_item(class, student_name, egg_key, is_blind, hatch_at, cost)
+    values (v_class, v_name, it.item_key, it.item_key = 'egg:blind',
+            case when it.item_key = 'egg:blind' then now() + interval '6 hours' else null end,
+            v_pay)
+    returning id into v_eid;
 
     insert into public.shop_order(class, student_name, item_key, item_type, item_name,
                                   qty, unit_price, star_spent, status, refund_status, source, ref_key)
@@ -1373,7 +1765,44 @@ begin
     return jsonb_build_object('ok', true, 'order_id', v_oid, 'item_key', it.item_key,
                               'item_type', it.item_type, 'name', it.name, 'price', v_pay,
                               'balance', case when v_sp is null then null else (v_sp->>'balance')::int end,
-                              'egg', v_egg);
+                              'egg_id', v_eid,
+                              'is_blind', it.item_key = 'egg:blind',
+                              'hatch_at', case when it.item_key = 'egg:blind'
+                                               then now() + interval '6 hours' else null end);
+  end if;
+
+  -- 孵化道具：时空孵化箱 / 镊子（各加速 3 小时，可重复购买，叠加数量）
+  if it.item_type = 'pet_tool' then
+    v_tool := replace(it.item_key, 'tool:', '');
+    if v_tool not in ('timebox', 'tweezers') then
+      return jsonb_build_object('ok', false, 'reason', 'bad_item');
+    end if;
+
+    if v_pay > 0 then
+      v_sp := public.star_spend(v_class, v_name, v_pay, '兑换：' || it.name, 'spend');
+      if not coalesce((v_sp->>'ok')::boolean, false) then
+        return jsonb_build_object('ok', false, 'reason', 'not_enough',
+                                  'balance', coalesce((v_sp->>'balance')::int, 0), 'price', v_pay);
+      end if;
+    end if;
+
+    insert into public.pet_bag_item(class, student_name, item_key, qty)
+    values (v_class, v_name, v_tool, 1)
+    on conflict (class, student_name, item_key) do update
+      set qty        = public.pet_bag_item.qty + 1,
+          updated_at = now()
+    returning qty into v_qty;
+
+    insert into public.shop_order(class, student_name, item_key, item_type, item_name,
+                                  qty, unit_price, star_spent, status, refund_status, source, ref_key)
+    values (v_class, v_name, it.item_key, it.item_type, it.name,
+            1, v_pay, v_pay, 'active', 'none', 'purchase', 'buy:' || gen_random_uuid()::text)
+    returning id into v_oid;
+
+    return jsonb_build_object('ok', true, 'order_id', v_oid, 'item_key', it.item_key,
+                              'item_type', it.item_type, 'name', it.name, 'price', v_pay,
+                              'balance', case when v_sp is null then null else (v_sp->>'balance')::int end,
+                              'tool', v_tool, 'held', v_qty);
   end if;
 
   -- 日常卡：可重复购买，不进库存表
@@ -1498,7 +1927,7 @@ begin
            'name', s.name,
            'price', s.price,
            'pay_price', case when v_first and s.price > 0
-                              and s.item_type not in ('pet_food', 'pet_egg')
+                              and s.item_type not in ('pet_food', 'pet_egg', 'pet_tool')
                              then ceil(s.price / 2.0)::int else s.price end,
            'group_name', s.group_name,
            'sort_order', s.sort_order,
@@ -1507,6 +1936,10 @@ begin
                      select count(*) from public.student_coupon c
                       where c.class = v_class and c.student_name = v_name
                         and c.item_key = s.item_key and c.status = 'unused')::int
+                   when s.item_type = 'pet_tool' then coalesce((
+                     select b.qty from public.pet_bag_item b
+                      where b.class = v_class and b.student_name = v_name
+                        and b.item_key = replace(s.item_key, 'tool:', '')), 0)
                    else 0 end,
            'cooldown_left', case when s.item_type = 'daily' then coalesce((
                      select greatest(0, ceil(extract(epoch from (max(c.issued_at) + interval '14 days' - now())) / 86400.0))::int
@@ -1515,12 +1948,15 @@ begin
                         and c.item_key = s.item_key), 0)
                    else 0 end,
            'owned', case
-                      when s.item_type = 'daily' then false
-                      when s.item_type = 'pet_food' then false
+                      when s.item_type in ('daily', 'pet_food', 'pet_tool') then false
                       when s.item_type = 'pet_egg' then exists (
                             select 1 from public.pet_owned o
                              where o.class = v_class and o.student_name = v_name
                                and o.pet_key = replace(s.item_key, 'egg:', ''))
+                        or exists (
+                            select 1 from public.pet_egg_item e
+                             where e.class = v_class and e.student_name = v_name
+                               and e.egg_key = s.item_key and e.status = 'waiting')
                       else (s.item_key = v_av and s.item_type = 'avatar')
                         or (s.item_key = v_fr and s.item_type = 'frame')
                         or exists (select 1 from public.student_inventory iv
@@ -1559,9 +1995,15 @@ grant execute on function public.pet_set_form(text, text, text, integer)       t
 grant execute on function public.pet_set_active(text, text, text)              to anon, authenticated;
 grant execute on function public.pet_touch(text, text, text)                  to anon, authenticated;
 grant execute on function public.pet_buy_food(text, text, integer)             to anon, authenticated;
-grant execute on function public.pet_open_egg(text, text, text, integer)         to anon, authenticated;
 grant execute on function public.pet_today_mood(text, text)                    to anon, authenticated;
+grant execute on function public.pet_get_bag(text, text)                       to anon, authenticated;
+grant execute on function public.pet_set_placed(text, text, text, boolean)     to anon, authenticated;
+grant execute on function public.pet_bag_hatch(text, text, uuid)               to anon, authenticated;
+grant execute on function public.pet_bag_speedup(text, text, uuid, text)       to anon, authenticated;
 
+-- 内部函数：一律不给 anon（否则可以绕过购买直接开蛋 / 直接加道具）
+revoke execute on function public.pet_open_egg(text, text, text, integer) from public, anon, authenticated;
+revoke execute on function public.pet_bag_ensure(text, text) from public, anon, authenticated;
 revoke execute on function public.pet_lock(text, text) from public, anon, authenticated;
 revoke execute on function public.pet_food_ensure(text, text) from public, anon, authenticated;
 revoke execute on function public.pet_food_sync() from public, anon, authenticated;
@@ -1581,7 +2023,15 @@ revoke execute on function public.pet_food_sync() from public, anon, authenticat
 --     where slot > 0 group by 1,2,3 having count(*) > 1;
 -- ② 商店：
 --    select item_key, item_type, price from public.shop_item
---     where item_type in ('pet_food','pet_egg') order by sort_order;  -- 期望 1 粮食 + 1 盲盒 + 14 指定蛋
+--     where item_type in ('pet_food','pet_egg','pet_tool') order by sort_order;
+--    -- 期望 1 粮食(1) + 1 盲盒蛋(20) + 14 指定蛋(40) + 时空孵化箱(5) + 镊子(5)
+-- ②b 背包（每位学生都应有 1 个小型孵蛋器）：
+--    select class, student_name, item_key, qty from public.pet_bag_item order by 1,2,3;
+--    select class, student_name, egg_key, is_blind, hatch_at, status
+--      from public.pet_egg_item order by created_at desc limit 20;
+--    -- 盲盒蛋 hatch_at 应为购买时间 + 6 小时；指定蛋 hatch_at 为 null
+-- ②c 道具不会被加速扣成负数（必须 0 行）：
+--    select * from public.pet_bag_item where qty < 0;
 -- ③ 粮食恒等式（必须全部为 0 行）：
 --    select * from public.pet_food
 --     where balance <> total_gained + total_bought - total_fed - total_revoked;
