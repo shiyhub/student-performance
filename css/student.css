@@ -2065,6 +2065,15 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .card-theme[data-t="scene-valley"]     { background-image: url("../assets/themes/scene-valley.webp"); }
 .card-theme[data-t="scene-pink"]       { background-image: url("../assets/themes/scene-pink.webp"); }
 .card-theme[data-t="scene-lava"]       { background-image: url("../assets/themes/scene-lava.webp"); }
+/* v235：5 套「场景」补充主题（插画向），接在 18 套实景之后。
+   素材统一 480×452（按卡片比例 1.06 出图），取景口径与 v205 一致：
+   先按高度 452 缩放，再按主体位置左右偏移裁切（左裁 21%~24% 或居中），
+   人脸统一落在头像圆（横向 30%~70%）右侧或下方之外，不会被圆压住。 */
+.card-theme[data-t="scene-newspaper"] { background-image: url("../assets/themes/scene-newspaper.webp"); }
+.card-theme[data-t="scene-crossing"]  { background-image: url("../assets/themes/scene-crossing.webp"); }
+.card-theme[data-t="scene-courtyard"] { background-image: url("../assets/themes/scene-courtyard.webp"); }
+.card-theme[data-t="scene-sword"]     { background-image: url("../assets/themes/scene-sword.webp"); }
+.card-theme[data-t="scene-dove"]      { background-image: url("../assets/themes/scene-dove.webp"); }
 /* v206：4 套「合影」主题。素材底图是原图 cover 模糊后的同色延伸，前景是完整合影照片，
    所以卡片上看到的是整张图（人物一个不少），头像圆落在上方的柔光区。 */
 .card-theme[data-t="crew1"]            { background-image: url("../assets/themes/crew1.webp"); }
@@ -2174,6 +2183,37 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
   --ct-fg: #43263a; --ct-fg-sh: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.86);
   --ct-star-bg: rgba(255,255,255,.95); --ct-star-fg: #8a3f6a;
   --ct-badge-bg: rgba(255,255,255,.96); --ct-badge-fg: #7a3a5e; }
+
+/* v235：5 套补充场景主题，配色按「姓名带（卡片 y 67%~80%）」实测明暗分两组——
+   旧报花墙（米色报纸 + 红花）与白鸽花信（米白纸 + 红墨）用深梅字 + 白描边，
+   道口云涌（深蓝水面）、苔庭石阶（深绿石阶）、剑来江湖（青黑水墨）用白字 + 暗影。
+   剑来江湖的姓名正好压在白色书法字上，暗影比其余四套加厚一档，白字才不糊。 */
+[data-ct="scene-newspaper"] {
+  --ct-bg: #e6ddc9; --ct-line: rgba(255,255,255,.58);
+  --ct-fg: #3b2c1d; --ct-fg-sh: 0 1px 0 rgba(255,250,240,.96), 0 0 4px rgba(255,250,240,.88);
+  --ct-star-bg: rgba(255,252,246,.95); --ct-star-fg: #7a5230;
+  --ct-badge-bg: rgba(255,252,246,.96); --ct-badge-fg: #6a4a2a; }
+[data-ct="scene-crossing"] {
+  --ct-bg: #1b3f66; --ct-line: rgba(200,225,255,.30);
+  --ct-fg: #fff; --ct-fg-sh: 0 1px 2px rgba(4,16,32,.94), 0 0 5px rgba(4,16,32,.62);
+  --ct-star-bg: rgba(12,30,52,.90); --ct-star-fg: #d8ecff;
+  --ct-badge-bg: rgba(244,250,255,.95); --ct-badge-fg: #1e3a5c; }
+[data-ct="scene-courtyard"] {
+  --ct-bg: #16301f; --ct-line: rgba(190,225,190,.26);
+  --ct-fg: #fff; --ct-fg-sh: 0 1px 2px rgba(4,14,8,.94), 0 0 5px rgba(4,14,8,.62);
+  --ct-star-bg: rgba(12,28,18,.90); --ct-star-fg: #ffe0a8;
+  --ct-badge-bg: rgba(246,252,246,.95); --ct-badge-fg: #2f4a34; }
+[data-ct="scene-sword"] {
+  --ct-bg: #0b1a20; --ct-line: rgba(190,230,235,.28);
+  --ct-fg: #fff;
+  --ct-fg-sh: 0 1px 3px rgba(0,0,0,.98), 0 0 7px rgba(0,8,12,.88), 0 0 2px rgba(0,0,0,1);
+  --ct-star-bg: rgba(8,22,28,.92); --ct-star-fg: #cfeaf2;
+  --ct-badge-bg: rgba(240,252,255,.95); --ct-badge-fg: #17414a; }
+[data-ct="scene-dove"] {
+  --ct-bg: #efe3d8; --ct-line: rgba(255,255,255,.60);
+  --ct-fg: #43283c; --ct-fg-sh: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.88);
+  --ct-star-bg: rgba(255,255,255,.95); --ct-star-fg: #8a3f5c;
+  --ct-badge-bg: rgba(255,255,255,.96); --ct-badge-fg: #7a3a52; }
 
 /* v206：4 套合影主题。姓名带压在照片下部（人物胸口/腿部），
    按底部条带的实际明暗分两组——白底/白裙（crew1、crew4）用深字 + 白描边，

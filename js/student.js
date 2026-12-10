@@ -150,7 +150,7 @@ const AVATAR_SM_KEYS = new Set([
   'poster1','poster2','poster3','poster4','poster5',
   'poster6','poster7','poster8','poster9','poster10',
   /* v203：两张横向插画裁出的头像，512 主图 + 128 缩略图成对 */
-  'portrait1','portrait2',
+  'portrait1','portrait2','portrait3','portrait4',
   /* v205：7 张漫画头像，512 主图 + 256 缩略图成对 */
   'comic1','comic2','comic3','comic4','comic5','comic6','comic7',
   /* v221：5 张拟人漫画头像（白袍兽人 / 独眼星帽 / 铁面医师 / 鸭舌帽猴 / 雪团小鸟） */
@@ -288,7 +288,14 @@ const CARD_THEMES = [
   { key: 'wing4', name: '赤焰穿云', file: 'wing4.webp', desc: '加力尾焰' },
   { key: 'wing5', name: '垂天铁翼', file: 'wing5.webp', desc: '仰视铁鸟' },
   { key: 'wing6', name: '碧空掠影', file: 'wing6.webp', desc: '高空侧飞' },
-  { key: 'wing7', name: '葵海铁犁', file: 'wing7.webp', desc: '花田铁甲' }
+  { key: 'wing7', name: '葵海铁犁', file: 'wing7.webp', desc: '花田铁甲' },
+  /* v235：5 套补充场景主题（插画向，用户定制素材）。
+     取景按 v205 口径：按高 452 缩放后左右偏移裁切，人脸落在头像圆右侧或下方之外。 */
+  { key: 'scene-newspaper', name: '旧报花墙', file: 'scene-newspaper.webp', desc: '旧报繁花' },
+  { key: 'scene-crossing',  name: '道口云涌', file: 'scene-crossing.webp',  desc: '夏日道口' },
+  { key: 'scene-courtyard', name: '苔庭石阶', file: 'scene-courtyard.webp', desc: '绿荫石阶' },
+  { key: 'scene-sword',     name: '剑来江湖', file: 'scene-sword.webp',     desc: '水墨剑气' },
+  { key: 'scene-dove',      name: '白鸽花信', file: 'scene-dove.webp',      desc: '蓝发白鸽' }
 ];
 const CARD_THEME_BASE = 'assets/themes/';
 function cardThemeFile(key) {
@@ -374,10 +381,10 @@ const SOLO_AVATAR_KEYS = ['bunny','doll','flower','gothic','horn','lotus','twin'
 /* v197：补上 game18（像素·勇者）与 poster1-10（海报头像）——
    这两批是 129/130 号脚本后来上架的，正则没跟上，导致 isImgKey 判假、
    avatarForName 回退成按姓名哈希分配的小动物头像（像素勇者会显示成海豚/小狗）。 */
-const IMG_KEY_RE = /^(girl[1-8]|boy[1-8]|neutral[1-8]|animal([1-9]|1[0-9]|2[0-4])|sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|1[0-9])|comic([1-9]|1[0-2])|up[0-9a-f]{8,16}|bunny|doll|flower|gothic|horn|lotus|twin)$/;
+const IMG_KEY_RE = /^(girl[1-8]|boy[1-8]|neutral[1-8]|animal([1-9]|1[0-9]|2[0-4])|sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|[12][0-9])|comic([1-9]|1[0-2])|up[0-9a-f]{8,16}|bunny|doll|flower|gothic|horn|lotus|twin)$/;
 function isImgKey(k) { return IMG_KEY_RE.test(String(k || '')); }
 function isAnimalKey(k) { return /^animal([1-9]|1[0-9]|2[0-4])$/.test(String(k || '')); }
-function isNewKey(k) { return /^(sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|1[0-9])|comic([1-9]|1[0-2])|up[0-9a-f]{8,16})$/.test(String(k || '')); }
+function isNewKey(k) { return /^(sweet([1-9]|1[0-9]|2[0-2])|game([1-9]|1[0-8])|poster([1-9]|10)|nature[1-8]|mecha[1-5]|warrior[1-6]|fantasy([1-9]|1[0-1])|xian[1-5]|chibi[1-4]|moe([1-9]|10)|portrait([1-9]|[12][0-9])|comic([1-9]|1[0-2])|up[0-9a-f]{8,16})$/.test(String(k || '')); }
 
 /* v140：旧 Q 版头像（cyber/mecha/rider/ultra×8）已删除，历史已选学生自动迁移到对应新款写实头像 */
 const LEGACY_AVATAR_MAP = {

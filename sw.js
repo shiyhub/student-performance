@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v146';
+const CACHE = 'sp-cache-v147';
 const ASSETS = [
   './',
   './index.html',
@@ -361,10 +361,20 @@ const ASSETS = [
   './assets/themes/wing5.webp',
   './assets/themes/wing6.webp',
   './assets/themes/wing7.webp',
+  /* v235：5 套补充场景主题 */
+  './assets/themes/scene-newspaper.webp',
+  './assets/themes/scene-crossing.webp',
+  './assets/themes/scene-courtyard.webp',
+  './assets/themes/scene-sword.webp',
+  './assets/themes/scene-dove.webp',
   './assets/avatars/portrait1.webp',
   './assets/avatars/portrait1-s.webp',
   './assets/avatars/portrait2.webp',
   './assets/avatars/portrait2-s.webp',
+  './assets/avatars/portrait3.webp',
+  './assets/avatars/portrait3-s.webp',
+  './assets/avatars/portrait4.webp',
+  './assets/avatars/portrait4-s.webp',
   './assets/avatars/comic1.webp',
   './assets/avatars/comic1-s.webp',
   './assets/avatars/comic2.webp',
