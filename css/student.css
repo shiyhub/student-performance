@@ -3277,3 +3277,86 @@ body.pi-lock { overflow: hidden; }
   .en-letter { width: 40px; height: 40px; font-size: 17px; }
   .en-pk-opt { min-height: 50px; }
 }
+
+/* ============================================================
+   v241：座位表切换（宠物乐园换人 / 点名面板共用，与班级打卡、违纪同一张座位表）
+   · 7 行 × 6 列，空位保留虚线框；没排座位的同学进「未排座位」池
+   · 点座位表以外区域（或按 Esc）自动收起
+   ============================================================ */
+.seat-board {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: calc(var(--u, 1px) * 8);
+}
+.seat-cell {
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: calc(var(--u, 1px) * 46);
+  padding: calc(var(--u, 1px) * 6) calc(var(--u, 1px) * 4);
+  border-radius: calc(var(--u, 1px) * 12);
+  border: 1.5px solid #e3e9f3; background: #fff;
+  font: inherit; font-size: calc(var(--u, 1px) * 15); font-weight: 700;
+  color: var(--ink, #1f2b46); line-height: 1.25; text-align: center;
+  cursor: pointer; transition: transform .12s, border-color .15s, background .15s;
+}
+.seat-cell:hover { border-color: #9adcd0; background: #f4fdfa; }
+.seat-cell:active { transform: scale(.97); }
+.seat-cell.empty {
+  border-style: dashed; background: transparent; color: #c8d1e2; cursor: default;
+}
+.seat-cell.me { border-color: var(--primary, #12b8a6); background: #e9faf6; color: var(--primary-d, #0d9488); }
+.seat-cell.me em {
+  font-style: normal; font-size: .78em; font-weight: 800;
+  background: var(--primary, #12b8a6); color: #fff;
+  border-radius: 999px; padding: 0 6px;
+}
+.seat-cell.dim, .seat-chip.dim { opacity: .28; }
+.seat-pool-tip {
+  margin: calc(var(--u, 1px) * 12) 0 calc(var(--u, 1px) * 6);
+  font-size: calc(var(--u, 1px) * 13); font-weight: 700; color: #8a97ae;
+}
+.seat-pool { display: flex; flex-wrap: wrap; gap: calc(var(--u, 1px) * 8); }
+.seat-chip {
+  padding: calc(var(--u, 1px) * 7) calc(var(--u, 1px) * 12);
+  border-radius: 999px; border: 1.5px solid #e3e9f3; background: #fff;
+  font: inherit; font-size: calc(var(--u, 1px) * 14); font-weight: 700; color: var(--ink, #1f2b46);
+  cursor: pointer;
+}
+.seat-chip:hover { border-color: #9adcd0; background: #f4fdfa; }
+.seat-chip.me { border-color: var(--primary, #12b8a6); background: #e9faf6; color: var(--primary-d, #0d9488); }
+.seat-empty {
+  padding: calc(var(--u, 1px) * 18) calc(var(--u, 1px) * 6);
+  text-align: center; font-size: calc(var(--u, 1px) * 13.5); color: #8a97ae;
+}
+
+/* 座位表切换浮层（挂在 body 上，任何页面都能开） */
+.seatpick-mask {
+  --u: clamp(1px, min(calc(100vw / 1280), calc(100vh / 700)), 3px);
+  position: fixed; inset: 0; z-index: 1200;
+  display: flex; align-items: center; justify-content: center;
+  padding: calc(var(--u) * 16);
+  background: rgba(20, 28, 46, .42);
+}
+.seatpick-mask[hidden] { display: none; }
+.seatpick-card {
+  width: min(calc(var(--u) * 780), 100%); max-height: 88vh; overflow: auto;
+  background: #fff; border-radius: calc(var(--u) * 20);
+  padding: calc(var(--u) * 16) calc(var(--u) * 18) calc(var(--u) * 18);
+  box-shadow: 0 calc(var(--u) * 20) calc(var(--u) * 60) rgba(20, 28, 46, .28);
+}
+.seatpick-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: calc(var(--u) * 4);
+}
+.seatpick-head b { font-size: calc(var(--u) * 18); color: var(--ink, #1f2b46); }
+.seatpick-close {
+  width: calc(var(--u) * 32); height: calc(var(--u) * 32); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #f1f4fa; color: #5c6b85; cursor: pointer;
+}
+.seatpick-close:hover { background: #e6ebf5; }
+.seatpick-close .ico { width: calc(var(--u) * 16); height: calc(var(--u) * 16); }
+.seatpick-sub {
+  font-size: calc(var(--u) * 13); color: #8a97ae; margin-bottom: calc(var(--u) * 12);
+}
+
+/* 点名面板：没有搜索词时按座位表排 */
+.np-grid.is-seat { display: block; }

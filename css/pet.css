@@ -165,25 +165,9 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pet-who-caret { flex: 0 0 auto; font-size: calc(var(--u) * 13); color: #8a9490; }
-.pet-who-list {
-  position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + var(--u) * 6);
-  background: #fff; border-radius: calc(var(--u) * 16); padding: calc(var(--u) * 10);
-  box-shadow: 0 calc(var(--u) * 12) calc(var(--u) * 28) rgba(20, 60, 50, .22);
-  max-height: calc(var(--u) * 280); overflow: auto;
-}
-.pet-who-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--u) * 6); }
-.pet-who-item {
-  padding: calc(var(--u) * 8) calc(var(--u) * 4);
-  border-radius: calc(var(--u) * 10); background: #f4f8f6;
-  font-size: calc(var(--u) * 13); font-weight: 700; color: #17282a;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.pet-who-item:hover { background: #e1fbf6; }
-.pet-who-empty { font-size: calc(var(--u) * 12.5); color: var(--ink-2); padding: calc(var(--u) * 6) calc(var(--u) * 4); }
-.pet-who-more {
-  width: 100%; margin-top: calc(var(--u) * 8); padding: calc(var(--u) * 8);
-  border-radius: calc(var(--u) * 10);
-  background: #15191a; color: #fff; font-size: calc(var(--u) * 13); font-weight: 800;
+.pet-who-hint {
+  margin-top: calc(var(--u) * 6); padding-left: calc(var(--u) * 4);
+  font-size: calc(var(--u) * 11.5); font-weight: 700; color: rgba(0, 0, 0, .45);
 }
 
 .pet-petname {
@@ -286,49 +270,12 @@
   container-type: inline-size;
   border-radius: calc(var(--u) * 22);
   overflow: hidden;
-  background: linear-gradient(180deg, #d8eeff 0%, #eaf7ff 48%, #dff4d6 66%, #c4eab0 100%);
+  /* 背景图：柔和绘本风的天空 + 远山 + 草地（assets/pets/scene-bg.webp）。
+     图没加载出来时退化成同色系渐变，不会白板。 */
+  background:
+    url("../assets/pets/scene-bg.webp") center 15% / cover no-repeat,
+    linear-gradient(180deg, #d8eeff 0%, #eaf7ff 48%, #dff4d6 66%, #c4eab0 100%);
 }
-.pet-scene-sky { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
-.pet-sun {
-  position: absolute; top: calc(var(--u) * 22); right: calc(var(--u) * 34);
-  width: calc(var(--u) * 66); height: calc(var(--u) * 66); border-radius: 50%;
-  background: radial-gradient(circle at 36% 34%, #fff8d2 0%, #ffd75e 58%, #ffb938 100%);
-  box-shadow: 0 0 calc(var(--u) * 34) rgba(255, 200, 80, .55);
-}
-.pet-cloud { position: absolute; border-radius: 999px; background: #fff; opacity: .92; }
-.pet-cloud::before, .pet-cloud::after {
-  content: ''; position: absolute; background: #fff; border-radius: 50%;
-}
-.pet-cloud.c1 {
-  top: calc(var(--u) * 36); left: calc(var(--u) * 46);
-  width: calc(var(--u) * 112); height: calc(var(--u) * 34);
-}
-.pet-cloud.c1::before {
-  width: calc(var(--u) * 46); height: calc(var(--u) * 46);
-  left: calc(var(--u) * 16); top: calc(var(--u) * -22);
-}
-.pet-cloud.c1::after {
-  width: calc(var(--u) * 58); height: calc(var(--u) * 58);
-  left: calc(var(--u) * 46); top: calc(var(--u) * -30);
-}
-.pet-cloud.c2 {
-  top: calc(var(--u) * 98); left: 38%; opacity: .72;
-  width: calc(var(--u) * 84); height: calc(var(--u) * 26);
-}
-.pet-cloud.c2::before {
-  width: calc(var(--u) * 34); height: calc(var(--u) * 34);
-  left: calc(var(--u) * 12); top: calc(var(--u) * -16);
-}
-.pet-cloud.c2::after {
-  width: calc(var(--u) * 44); height: calc(var(--u) * 44);
-  left: calc(var(--u) * 34); top: calc(var(--u) * -22);
-}
-.pet-scene-ground {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 34%; z-index: 0;
-  background: linear-gradient(180deg, #c9edb3 0%, #a5dc8e 100%);
-  border-radius: 50% 50% 0 0 / calc(var(--u) * 46) calc(var(--u) * 46) 0 0;
-}
-
 /* 群组：多只宠物挨在一起（负外边距），体型由 JS 写入 --figw（无单位数值） */
 .pet-crowd {
   position: relative; z-index: 2;
@@ -396,8 +343,18 @@
   background: radial-gradient(closest-side, rgba(50, 82, 30, .22), rgba(50, 82, 30, 0));
   z-index: -1; pointer-events: none;
 }
+/* 待机呼吸：一直轻微鼓动，多只宠物按 --i 错开相位，不会整排同步 */
+.pet-fig.idle {
+  transform-origin: 50% 100%;
+  animation: petBreathe 3.8s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.9s);
+}
+/* 一次性动画：写在 idle 之后，播完由 JS 摘掉类名回到 idle */
 .pet-fig.jump { animation: petJump .55s ease; }
 .pet-fig.wiggle { animation: petWiggle .6s ease; }
+.pet-fig.squash { animation: petSquash .5s ease; }
+.pet-fig.shake { animation: petShake .75s ease-in-out; }
+.pet-fig.coquettish { animation: petCoquettish 1.15s ease; }
 .pet-smile { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 @keyframes petJump {
   0% { transform: translateY(0) scale(1); }
@@ -411,6 +368,42 @@
   20% { transform: rotate(-6deg); }
   45% { transform: rotate(6deg); }
   70% { transform: rotate(-3deg); }
+}
+/* 待机：吸气鼓一点、呼气扁一点（脚底不动） */
+@keyframes petBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.025, .975); }
+}
+/* 挤压：先压扁再弹回（被摸到 / 开心） */
+@keyframes petSquash {
+  0% { transform: scale(1, 1); }
+  22% { transform: scale(1.12, .86); }
+  50% { transform: scale(.94, 1.08); }
+  75% { transform: scale(1.04, .97); }
+  100% { transform: scale(1, 1); }
+}
+/* 抖动：讨要食物时左右晃 */
+@keyframes petShake {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  12% { transform: translateX(calc(var(--u) * -9)) rotate(-4deg); }
+  28% { transform: translateX(calc(var(--u) * 9)) rotate(4deg); }
+  44% { transform: translateX(calc(var(--u) * -7)) rotate(-3deg); }
+  60% { transform: translateX(calc(var(--u) * 7)) rotate(3deg); }
+  76% { transform: translateX(calc(var(--u) * -4)) rotate(-1.5deg); }
+  90% { transform: translateX(calc(var(--u) * 2)) rotate(1deg); }
+}
+/* 撒娇：歪头 + 小跳 + 挤压，节奏慢一点 */
+@keyframes petCoquettish {
+  0% { transform: translateY(0) rotate(0) scale(1, 1); }
+  18% { transform: translateY(calc(var(--u) * -12)) rotate(-8deg) scale(1.06, .94); }
+  38% { transform: translateY(0) rotate(8deg) scale(.95, 1.06); }
+  58% { transform: translateY(calc(var(--u) * -7)) rotate(-5deg) scale(1.04, .97); }
+  78% { transform: translateY(0) rotate(4deg) scale(.98, 1.02); }
+  100% { transform: translateY(0) rotate(0) scale(1, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-fig.idle { animation: none; }
+  .pet-fig.coquettish, .pet-fig.shake { animation-duration: .01s; }
 }
 
 /* 抚摸 / 鼓励气泡与飘心（挂在「正在看着」的那一只上） */
@@ -854,7 +847,6 @@
   .pet-chips { justify-content: center; }
   .pet-brand { font-size: 18px; }
   .pet-petname { font-size: 26px; }
-  .pet-who-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pet-feedbtn { min-width: 200px; }
   .pet-bag-egg { flex-wrap: wrap; }
   .pet-bag-eggacts { width: 100%; flex-direction: row; flex-wrap: wrap; }

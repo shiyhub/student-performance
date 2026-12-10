@@ -21,6 +21,8 @@
  *   onShopChanged()                    买完让平台商店刷新
  *   getRoster() -> [姓名]              switchStudent(name)  换人（走 pickName）
  *   openPicker(cb)                     名单读不到时的兜底点名面板
+ *   openSeatPicker(opts)               座位表换人浮层（点外部自动收起）
+ *   isSeatPickerOpen() / closeSeatPicker()
  *   avatarOf(name) -> 图片地址或 ''    onBack()  返回个人主页
  *
  * 口径（与 database/158-pet-module.sql 一致，前端不得自行推导）：
@@ -50,11 +52,35 @@
     getRoster: function () { return []; },
     switchStudent: null,
     openPicker: null,
+    openSeatPicker: null,
+    isSeatPickerOpen: null,
+    closeSeatPicker: null,
     avatarOf: function () { return ''; },
     onBack: null
   };
 
   var EGG_SRC = 'assets/pets/egg.webp';
+
+  /* 抚摸次数用完后的台词：先讨要食物；讨要不成 → 撒娇 + 夸主人（多套，轮着来不连重） */
+  var BEG_LINES = [
+    '主人～我肚子咕咕叫啦，赏我一口粮食嘛！',
+    '摸我可以，但能顺便喂我一口吗？我饿得直晃悠～',
+    '今天还没吃饱呢，喂我一口好不好？',
+    '闻到粮食的香味了！主人最好了，赏一口嘛～',
+    '肚子都瘪下去啦，求投喂！',
+    '我这么乖，不值得一口粮食吗？'
+  ];
+  var FLATTER_LINES = [
+    '没吃到也没关系～谁让主人今天这么好看，我不忍心生气。',
+    '哼～不给就不给，反正我家主人是全班最棒的！',
+    '主人今天表现超赞，我饿着肚子也开心～',
+    '不给粮食我就……就夸你一句吧：主人最聪明啦！',
+    '好吧好吧～主人这么努力，我陪你一起加油！',
+    '虽然肚子咕咕叫，但主人笑起来真好看，我不生气～',
+    '主人是不是把粮食偷偷藏起来啦？算啦，你那么厉害，藏哪儿我都服气～',
+    '撒娇也没用的话……那我就继续夸你，夸到你不好意思喂我为止！'
+  ];
+  var FIG_ANIMS = ['jump', 'wiggle', 'squash', 'shake', 'coquettish'];
 
   var st = {
     open: false,
@@ -73,11 +99,66 @@
     bagOpen: false,    // 背包弹窗
     bagTab: 'pets',    // pets 伙伴 / eggs 蛋 / items 道具
     tickTimer: 0,      // 孵化倒计时
-    shopSeq: 0
+    shopSeq: 0,
+    beg: null,         // { key, stage }  stage 1 = 讨要中 / 2 = 撒娇
+    begTimer: 0,
+    lastLine: { beg: -1, flat: -1 }
   };
   var el = {};
 
   function $(id) { return document.getElementById(id); }
+  /* 给某只宠物播一段动画：先清掉上一段，播完回到待机呼吸 */
+  function animFig(key, cls) {
+    if (!el.body) return null;
+    var slot = key
+      ? el.body.querySelector('.pet-slot[data-pet="' + key + '"]')
+      : el.body.querySelector('.pet-slot.on');
+    var fig = slot && slot.querySelector('.pet-fig');
+    if (!fig) return null;
+    FIG_ANIMS.forEach(function (c) { fig.classList.remove(c); });
+    fig.classList.remove('idle');
+    void fig.offsetWidth;
+    fig.classList.add(cls);
+    return fig;
+  }
+
+  function pickLine(arr, kind) {
+    var last = st.lastLine[kind];
+    var i = Math.floor(Math.random() * arr.length);
+    if (i === last) i = (i + 1) % arr.length;   // 不连着重同一句
+    st.lastLine[kind] = i;
+    return arr[i];
+  }
+
+  /* 讨要食物：抖动 + 讨要台词；3 秒内没喂上 → 自动转撒娇 */
+  function begFood(key) {
+    if (!ownedOf(key)) return;
+    st.beg = { key: key, stage: 1 };
+    animFig(key, 'shake');
+    sound('tap');
+    bubble(pickLine(BEG_LINES, 'beg'), false);
+    clearTimeout(st.begTimer);
+    st.begTimer = setTimeout(function () {
+      if (!st.beg || st.beg.key !== key || st.beg.stage !== 1) return;
+      flatter(key);
+    }, 3000);
+  }
+
+  /* 讨要没成功：撒娇 + 夸主人 */
+  function flatter(key) {
+    st.beg = { key: key, stage: 2 };
+    clearTimeout(st.begTimer);
+    animFig(key, 'coquettish');
+    sound('pick');
+    hearts();
+    bubble(pickLine(FLATTER_LINES, 'flat'), true);
+  }
+
+  function endBeg() {
+    clearTimeout(st.begTimer);
+    st.beg = null;
+  }
+
   function sound(name) { if (D.sfx && typeof D.sfx[name] === 'function') { try { D.sfx[name](); } catch (e) {} } }
   function say(msg) { D.toast(msg); }
   function esc(s) { return D.esc(s); }
@@ -444,27 +525,15 @@
     html += '<aside class="pet-side">';
     html += '<div class="pet-side-cap">正在看着</div>';
 
-    /* 左上角：切换学生 */
+    /* 左上角：切换学生 —— 点开座位表（点座位表以外区域自动收起） */
     html += '<div class="pet-who-wrap">' +
-      '<button type="button" class="pet-who" id="petWhoBtn" aria-expanded="' + (st.whoOpen ? 'true' : 'false') + '">' +
+      '<button type="button" class="pet-who" id="petWhoBtn" title="点开座位表切换同学">' +
         '<span class="pet-who-av">' + (av ? '<img src="' + esc(av) + '" alt="">' : '<i>' + esc((who.name || '?').slice(0, 1)) + '</i>') + '</span>' +
         '<span class="pet-who-txt"><em>当前同学</em><b>' + esc(who.name) + '</b></span>' +
-        '<span class="pet-who-caret">' + (st.whoOpen ? '▴' : '▾') + '</span>' +
-      '</button>';
-    if (st.whoOpen) {
-      var roster = (D.getRoster() || []).filter(function (n) { return n && n !== who.name; });
-      html += '<div class="pet-who-list" id="petWhoList">';
-      if (roster.length) {
-        html += '<div class="pet-who-grid">' + roster.map(function (n) {
-          return '<button type="button" class="pet-who-item" data-who="' + esc(n) + '">' + esc(n) + '</button>';
-        }).join('') + '</div>';
-      } else {
-        html += '<div class="pet-who-empty">名单还没加载出来</div>';
-      }
-      html += '<button type="button" class="pet-who-more" id="petWhoMore">打开全班点名面板</button>';
-      html += '</div>';
-    }
-    html += '</div>';
+        '<span class="pet-who-caret">▾</span>' +
+      '</button>' +
+      '<div class="pet-who-hint">点一下换人 · 按座位找最快</div>' +
+    '</div>';
 
     /* 乐园里一只都没摆：只提示去背包 */
     if (!p) {
@@ -539,20 +608,19 @@
 
     var html = '<section class="pet-stagecard">';
     html += '<div class="pet-scene">';
-    html += '<div class="pet-scene-sky"><i class="pet-sun"></i><i class="pet-cloud c1"></i><i class="pet-cloud c2"></i></div>';
     html += '<div class="pet-crowd" style="--crowd-gap:' + gap + '">';
     if (!n) {
       html += '<div class="pet-crowd-empty">乐园里还空着。<br>打开背包，把想见的伙伴摆出来吧。</div>';
     }
-    pets.forEach(function (o) {
+    pets.forEach(function (o, idx) {
       var sp = speciesOf(o.pet_key) || {};
       var on = p && o.pet_key === p.pet_key;
       var src = imgOf(sp, o.form);
       html += '<button type="button" class="pet-slot' + (on ? ' on' : '') + '" data-pet="' + esc(o.pet_key) + '"' +
-        ' style="--figw:' + Math.round(base * scaleOf(o.level, o.tier)) + '">' +
+        ' style="--figw:' + Math.round(base * scaleOf(o.level, o.tier)) + ';--i:' + idx + '">' +
         '<span class="pet-slot-lv">Lv.' + num(o.level) + '</span>' +
         (on ? '<span class="pet-bubble" id="petBubble" hidden></span><span class="pet-hearts" id="petHearts"></span>' : '') +
-        '<span class="pet-fig" data-smile="' + (st.smileKey === o.pet_key ? '1' : '0') + '">' +
+        '<span class="pet-fig idle" data-smile="' + (st.smileKey === o.pet_key ? '1' : '0') + '">' +
           '<img src="' + esc(src) + '" alt="' + esc(sp.name || o.pet_key) + '">' +
           '<svg class="pet-smile" aria-hidden="true"></svg>' +
         '</span>' +
@@ -560,7 +628,6 @@
       '</button>';
     });
     html += '</div>';
-    html += '<div class="pet-scene-ground"></div>';
     html += '</div>';
 
     if (p) {
@@ -629,20 +696,18 @@
     var whoBtn = $('petWhoBtn');
     if (whoBtn) {
       whoBtn.addEventListener('click', function () {
-        st.whoOpen = !st.whoOpen;
         sound('tap');
-        render();
-      });
-    }
-    var whoList = $('petWhoList');
-    if (whoList) {
-      whoList.addEventListener('click', function (e) {
-        var b = e.target.closest ? e.target.closest('[data-who]') : null;
-        if (b) { switchStudent(b.getAttribute('data-who')); return; }
-        if (e.target && e.target.id === 'petWhoMore') {
-          st.whoOpen = false;
-          render();
-          if (typeof D.openPicker === 'function') D.openPicker();
+        var w = D.getWho();
+        if (typeof D.openSeatPicker === 'function') {
+          D.openSeatPicker({
+            title: '切换同学',
+            sub: (w.cls ? w.cls + ' · ' : '') + '点座位上的名字',
+            me: w.name,
+            roster: (typeof D.getRoster === 'function' && D.getRoster()) || [],
+            onPick: function (nm) { switchStudent(nm); }
+          });
+        } else if (typeof D.openPicker === 'function') {
+          D.openPicker();
         }
       });
     }
@@ -674,11 +739,22 @@
     Array.prototype.forEach.call(el.body.querySelectorAll('.pet-fig img'), function (im) {
       im.addEventListener('load', function () { layoutSmile(im.parentNode); });
     });
+
+    /* 一次性动画播完 → 回到待机呼吸（否则会一直停在最后一帧） */
+    Array.prototype.forEach.call(el.body.querySelectorAll('.pet-fig'), function (fig) {
+      fig.addEventListener('animationend', function (e) {
+        if (e.target !== fig) return;
+        if (!FIG_ANIMS.some(function (c) { return fig.classList.contains(c); })) return;
+        FIG_ANIMS.forEach(function (c) { fig.classList.remove(c); });
+        fig.classList.add('idle');
+      });
+    });
   }
 
   function switchStudent(name) {
     st.whoOpen = false;
     st.smileKey = '';
+    endBeg();
     if (typeof D.switchStudent === 'function') { D.switchStudent(name); return; }
     say('请先在主页选择名字');
   }
@@ -692,6 +768,12 @@
       h.active_pet = key;      // 先本地切「正在看着」，服务端由 pet_touch 落库
       st.smileKey = '';
       render();
+    }
+    /* 今天已经摸够了：不再打扰服务器，直接「讨要食物 → 讨要不成继续撒娇」 */
+    if (h.touch && num(h.touch.left) <= 0) {
+      if (st.beg && st.beg.key === key) flatter(key);   // 讨要中 / 撒娇中再点一次：换一句继续撒娇
+      else begFood(key);
+      return;
     }
     touch(key);
   }
@@ -707,9 +789,9 @@
         if (h.active_pet !== key) h.active_pet = key;
         if (!r || r.ok === false) {
           if (r && r.reason === 'touch_limit') {
-            sound('tap');
+            if (h.touch) h.touch.left = 0;
             render();
-            bubble('今天摸够啦，明天再来', false);
+            begFood(key);
           } else if (r && r.reason === 'not_adopted') {
             say('先领养一只伙伴吧');
             return load();
@@ -724,6 +806,7 @@
         st.smileKey = key;
         render();
         startSmile(key);
+        animFig(key, 'squash');
         var sp = speciesOf(key) || {};
         var name = sp.name || '伙伴';
         var t = r.today || {};
@@ -805,6 +888,7 @@
           return load();
         }
         var up = num(r.level) > num(r.level_before);
+        endBeg();   // 讨要成功，别再撒娇了
         return load().then(function () { afterFeed(r, up); });
       })
       .catch(function () {
@@ -817,9 +901,7 @@
 
   function afterFeed(r, up) {
     var sp = speciesOf(r.pet_key) || {};
-    var slot = el.body && el.body.querySelector('.pet-slot.on');
-    var fig = slot && slot.querySelector('.pet-fig');
-    if (fig) { fig.classList.remove('jump'); void fig.offsetWidth; fig.classList.add('jump'); }
+    animFig(r.pet_key, 'jump');
     if (!up) {
       sound('tap');
       var left = needTimes(ownedOf(r.pet_key));
@@ -873,8 +955,7 @@
         }
         sound('pick');
         return load().then(function () {
-          var fig = el.body && el.body.querySelector('.pet-slot.on .pet-fig');
-          if (fig) { fig.classList.remove('wiggle'); void fig.offsetWidth; fig.classList.add('wiggle'); }
+          animFig(null, 'wiggle');
           bubble('换上「' + (r.label || '') + '」啦', false);
         });
       })
@@ -1553,7 +1634,10 @@
   function handleBack() {
     if (el.modal && el.modal.classList.contains('show')) { closeModal(); return true; }
     if (st.bagOpen) { closeBag(); return true; }
-    if (st.open && st.whoOpen) { st.whoOpen = false; render(); return true; }
+    if (typeof D.isSeatPickerOpen === 'function' && D.isSeatPickerOpen()) {
+      if (typeof D.closeSeatPicker === 'function') D.closeSeatPicker();
+      return true;
+    }
     if (st.open && st.tab === 'shop') { st.tab = 'grow'; render(); return true; }
     return false;
   }

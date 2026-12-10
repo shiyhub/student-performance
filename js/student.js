@@ -980,6 +980,149 @@ function prefetchClassOnce(cls) {
   }, 1500);
 }
 
+/* ---------------- v241：座位表切换（统一点名 / 换人入口） ----------------
+   40 人共用一台教室白板，找人最快的方式是「按座位找」。
+   · 7 行 × 6 列，与教师端座位编排、违纪端点名、班级打卡同源（seat_grid，anon 可读）
+   · 名单里没排座位的同学放进「未排座位」池
+   · 点座位表以外区域（或按 Esc / 关闭按钮）自动收起
+   · 选中后统一走 pickName()，与原有名单调动流程完全一致（不改任何身份逻辑） */
+const SEAT_COLS = 6;
+const SEAT_MIN_ROWS = 7;
+let seatMapCache = {};      // { 班级: { 姓名: 行*6+列 } }
+let seatPickerMask = null;
+
+async function loadSeatMap(cls) {
+  const c = String(cls || '').trim();
+  if (!c) return {};
+  if (c === state.currentClass && state.seatMap && Object.keys(state.seatMap).length) return state.seatMap;
+  if (seatMapCache[c]) return seatMapCache[c];
+  const m = {};
+  try {
+    const r = await withTimeout(
+      supabase.from('seat_grid').select('seat_row,seat_col,student_name').eq('class', c), DATA_TIMEOUT);
+    if (!r.error && Array.isArray(r.data)) {
+      r.data.forEach(s => { m[s.student_name] = Number(s.seat_row) * SEAT_COLS + Number(s.seat_col); });
+    }
+  } catch (e) { /* 读不到就按名单顺序排 */ }
+  seatMapCache[c] = m;
+  return m;
+}
+
+/* 座位表 HTML：返回 <div class="seat-board"> + 未排座位池；attr 是按钮上的属性名 */
+function seatBoardHTML(opts) {
+  const o = opts || {};
+  const names = (o.roster || []).map(n => String(n || '').trim()).filter(Boolean);
+  if (!names.length) return '';
+  const seatMap = o.seatMap || {};
+  const me = String(o.me || '').trim();
+  const kw = String(o.kw || '').trim();
+  const attr = o.attr || 'data-seat-pick';
+  const inList = new Set(names);
+  const slot2name = Object.create(null);
+  let maxSlot = -1;
+  Object.keys(seatMap).forEach(n => {
+    const s = Number(seatMap[n]);
+    if (!inList.has(n) || !Number.isFinite(s) || s < 0) return;
+    slot2name[s] = n;
+    if (s > maxSlot) maxSlot = s;
+  });
+  const hasSeat = maxSlot >= 0;
+  const rows = hasSeat
+    ? Math.max(SEAT_MIN_ROWS, Math.floor(maxSlot / SEAT_COLS) + 1)
+    : Math.max(SEAT_MIN_ROWS, Math.ceil(names.length / SEAT_COLS));
+  const placed = new Set();
+  let html = '<div class="seat-board">';
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < SEAT_COLS; c++) {
+      const nm = hasSeat ? slot2name[r * SEAT_COLS + c] : names[r * SEAT_COLS + c];
+      if (!nm) { html += '<div class="seat-cell empty">·</div>'; continue; }
+      placed.add(nm);
+      const dim = kw && !nm.includes(kw);
+      html += `<button type="button" class="seat-cell${nm === me ? ' me' : ''}${dim ? ' dim' : ''}" ${attr}="${esc(nm)}">` +
+        (nm === me ? '<em>我</em>' : '') + esc(nm) + '</button>';
+    }
+  }
+  html += '</div>';
+  const rest = names.filter(n => !placed.has(n));
+  if (rest.length) {
+    html += `<div class="seat-pool-tip">未排座位（${rest.length} 人）</div><div class="seat-pool">` +
+      rest.map(n => {
+        const dim = kw && !n.includes(kw);
+        return `<button type="button" class="seat-chip${n === me ? ' me' : ''}${dim ? ' dim' : ''}" ${attr}="${esc(n)}">${esc(n)}</button>`;
+      }).join('') + '</div>';
+  }
+  return html;
+}
+
+function ensureSeatPicker() {
+  if (seatPickerMask) return seatPickerMask;
+  const mask = document.createElement('div');
+  mask.className = 'seatpick-mask';
+  mask.hidden = true;
+  mask.innerHTML =
+    '<div class="seatpick-card" role="dialog" aria-modal="true" aria-label="选择同学">' +
+      '<div class="seatpick-head"><b id="seatpickTitle">切换同学</b>' +
+        '<button type="button" class="seatpick-close" id="seatpickClose" aria-label="关闭">' +
+        '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></div>' +
+      '<div class="seatpick-sub" id="seatpickSub"></div>' +
+      '<div class="seatpick-body" id="seatpickBody"></div>' +
+    '</div>';
+  document.body.appendChild(mask);
+  // 点座位表以外区域 → 自动收起
+  mask.addEventListener('click', e => {
+    if (e.target === mask) { sfx.back(); closeSeatPicker(); return; }
+    const b = e.target.closest ? e.target.closest('[data-seat-pick]') : null;
+    if (b) {
+      const nm = b.getAttribute('data-seat-pick');
+      const cb = state._seatPickCb;
+      closeSeatPicker();
+      if (typeof cb === 'function') { try { cb(nm); } catch (err) {} }
+      else pickName(nm);
+    }
+  });
+  document.getElementById('seatpickClose').addEventListener('click', () => { sfx.back(); closeSeatPicker(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && seatPickerMask && !seatPickerMask.hidden) closeSeatPicker();
+  });
+  seatPickerMask = mask;
+  return mask;
+}
+
+function closeSeatPicker() {
+  if (seatPickerMask) seatPickerMask.hidden = true;
+  state._seatPickCb = null;
+}
+
+function isSeatPickerOpen() {
+  return !!(seatPickerMask && !seatPickerMask.hidden);
+}
+
+/* 打开座位表。opts: { title, sub, cls, me, roster, onPick }；不给 roster 就用墙上名单 */
+async function openSeatPicker(opts) {
+  const o = opts || {};
+  const mask = ensureSeatPicker();
+  const cls = String(o.cls || state.currentClass || (els.inpClass && els.inpClass.value) || '').trim();
+  const me = String(o.me != null ? o.me : (els.inpName && els.inpName.value) || '').trim();
+  let roster = (o.roster || []).map(n => String(n || '').trim()).filter(Boolean);
+  if (!roster.length) roster = (state.roster || []).map(r => String(r.student_name || '').trim()).filter(Boolean);
+  state._seatPickCb = typeof o.onPick === 'function' ? o.onPick : null;
+  const title = document.getElementById('seatpickTitle');
+  const sub = document.getElementById('seatpickSub');
+  const body = document.getElementById('seatpickBody');
+  if (title) title.textContent = o.title || '切换同学';
+  if (sub) sub.textContent = o.sub || (cls ? cls + ' · 点座位上的名字' : '点座位上的名字');
+  mask.hidden = false;
+  if (!roster.length) {
+    body.innerHTML = '<div class="seat-empty">还没读到同学名单，先回班级墙刷新一下</div>';
+    return true;
+  }
+  body.innerHTML = '<div class="seat-empty">正在排座位…</div>';
+  const seatMap = await loadSeatMap(cls);
+  if (mask.hidden) return true;   // 等座位的时候已经被收起来了
+  body.innerHTML = seatBoardHTML({ roster, seatMap, me, attr: 'data-seat-pick' });
+  return true;
+}
+
 /* ---------------- v179：点名面板（替代原「设备信任门」） ----------------
    40 人共用一台教室白板，效率优先：
    · 不再要求手输姓名、不再拿名单做校验、不再拦截进墙
@@ -987,6 +1130,12 @@ function prefetchClassOnce(cls) {
    · 名单没加载出来时可就地手写名字（不做校验，直接提交，失败会有明确提示） */
 let pickerRoster = [];
 let pickerClass = '';
+let pickerSeatMap = {};   // v241：点名面板用的座位表（{ 姓名: 行*6+列 }）
+
+async function loadPickerSeats(cls) {
+  pickerSeatMap = await loadSeatMap(cls || pickerClass);
+  renderPickerGrid();
+}
 
 function openNamePicker(opts) {
   const box = document.getElementById('namePicker');
@@ -1009,6 +1158,7 @@ function openNamePicker(opts) {
   if (m) m.value = '';
   box.hidden = false;
   loadPickerRoster(pickerClass);
+  loadPickerSeats(pickerClass);
   if (s) setTimeout(() => { try { s.focus(); } catch (e) {} }, 30);
   return true;
 }
@@ -1050,10 +1200,21 @@ function renderPickerGrid() {
   if (!grid) return;
   const kw = (document.getElementById('npSearch') || {}).value || '';
   const me = (els.inpName && els.inpName.value || '').trim();
-  const names = pickerRoster.filter(n => !kw || n.includes(kw.trim()));
-  grid.innerHTML = names.map(n =>
-    `<button type="button" class="np-name${n === me ? ' is-me' : ''}" data-np="${esc(n)}">${esc(n)}</button>`).join('');
-  if (empty) empty.hidden = !!names.length;
+  const key = kw.trim();
+  if (!key) {
+    // v241：没有搜索词时按座位表排（和宠物乐园 / 打卡 / 违纪同一张座位表）
+    grid.className = 'np-grid is-seat';
+    grid.innerHTML = pickerRoster.length
+      ? seatBoardHTML({ roster: pickerRoster, seatMap: pickerSeatMap, me, attr: 'data-np' })
+      : '';
+  } else {
+    const names = pickerRoster.filter(n => n.includes(key));
+    grid.className = 'np-grid';
+    grid.innerHTML = names.map(n =>
+      `<button type="button" class="np-name${n === me ? ' is-me' : ''}" data-np="${esc(n)}">${esc(n)}</button>`).join('');
+  }
+  const shown = grid.querySelectorAll('[data-np]').length;
+  if (empty) empty.hidden = !!shown;
   $$('[data-np]', grid).forEach(b => b.addEventListener('click', () => pickName(b.dataset.np)));
 }
 
@@ -1988,7 +2149,10 @@ function bindEvents() {
   if (npBox) {
     document.getElementById('npClose').addEventListener('click', () => { sfx.back(); closeNamePicker(); });
     npBox.addEventListener('click', e => { if (e.target === npBox) { sfx.back(); closeNamePicker(); } });
-    document.getElementById('npClass').addEventListener('change', e => loadPickerRoster(e.target.value));
+    document.getElementById('npClass').addEventListener('change', e => {
+      loadPickerRoster(e.target.value);
+      loadPickerSeats(e.target.value);
+    });
     document.getElementById('npSearch').addEventListener('input', renderPickerGrid);
     const manualGo = () => {
       const v = (document.getElementById('npManual').value || '').trim();
@@ -2187,6 +2351,10 @@ function bindEvents() {
         pickName(name);
       },
       openPicker: () => { openNamePicker({}); },
+      // v241：切换同学统一走座位表（点外部自动收起）；选中后仍然走 pickName
+      openSeatPicker: opts => openSeatPicker(opts),
+      isSeatPickerOpen: () => isSeatPickerOpen(),
+      closeSeatPicker: () => closeSeatPicker(),
       avatarOf: name => {
         const nm = String(name || '').trim();
         const me = (els.inpName && els.inpName.value || '').trim();

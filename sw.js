@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v145';
+const CACHE = 'sp-cache-v146';
 const ASSETS = [
   './',
   './index.html',
@@ -475,6 +475,7 @@ const ASSETS = [
   './assets/pets/rabbit-baby.webp',
   './assets/pets/rabbit-skin-s.webp',
   './assets/pets/rabbit-skin.webp',
+  './assets/pets/scene-bg.webp',
   './assets/pets/seal-adult-s.webp',
   './assets/pets/seal-adult.webp',
   './assets/pets/seal-baby-s.webp',
