@@ -87,7 +87,6 @@
     open: false,
     home: null,        // pet_get_home 的返回
     bag: null,         // pet_get_bag 的返回
-    pity: null,        // pet_get_pity 的返回（盲盒保底记录器，每人独立）
     seq: 0,            // 换人后丢弃上一位同学的迟到响应
     bagSeq: 0,
     pick: '',          // 领养页当前选中的物种
@@ -340,13 +339,11 @@
     var who = D.getWho();
     if (!who.cls || !who.name || !D.online()) { st.home = null; st.bag = null; render(); return Promise.resolve(null); }
     var seq = ++st.seq;
-    st.pity = null;                             // 换人 / 重读时先清掉上一位的保底记录器
     return D.rpc('pet_get_home', { p_class: who.cls, p_student: who.name })
       .then(function (d) {
         if (seq !== st.seq) return null;          // 换人了，丢弃旧响应
         st.home = d && d.ok !== false ? d : null;
         render();
-        loadPity();
         return st.home;
       })
       .catch(function () {
@@ -374,44 +371,6 @@
         st.bag = null;
         return null;
       });
-  }
-
-  /* 盲盒保底记录器（每名学生独立）：抽取次数 / 连续未出神话 / 当前概率 / 最近结果 */
-  function loadPity() {
-    var who = D.getWho();
-    if (!who.cls || !who.name || !D.online()) { st.pity = null; return Promise.resolve(null); }
-    var seq = st.seq;
-    return D.rpc('pet_get_pity', { p_class: who.cls, p_student: who.name })
-      .then(function (d) {
-        if (seq !== st.seq) return null;          // 换人了，丢弃旧响应
-        st.pity = d && d.ok !== false ? d : null;
-        paintPity();
-        return st.pity;
-      })
-      .catch(function () { return null; });
-  }
-
-  function pct(v) { return Math.round(num(v) * 1000) / 10; }
-
-  function pityHTML() {
-    var p = st.pity;
-    if (!p) return '<div class="pet-pity"><div class="pet-pity-line">保底信息读取中…</div></div>';
-    var streak = num(p.miss_streak);
-    var left = num(p.draws_to_pity);
-    var tip = p.next_forced
-      ? '已连续 <b>' + streak + '</b> 次未出神话，<b>下一次盲盒必出神话</b>'
-      : '再连续 <b>' + left + '</b> 次不出神话，第 ' + (left + 1) + ' 次必出神话';
-    return '<div class="pet-pity">' +
-      '<div class="pet-pity-line">已抽盲盒 <b>' + num(p.total_draws) + '</b> 次 · 连续未出神话 <b>' + streak + '</b> 次</div>' +
-      '<div class="pet-pity-line">当前概率：神话 <b>' + pct(p.mythic_rate) + '%</b> / 普通 <b>' + pct(p.normal_rate) + '%</b></div>' +
-      '<div class="pet-pity-line pet-pity-tip">' + tip + '</div>' +
-    '</div>';
-  }
-
-  /* 商店里可能同时存在乐园商店页和平台商店宠物分类两块，全部就地刷新，不整块重画 */
-  function paintPity() {
-    var boxes = document.querySelectorAll('.pet-pity-box');
-    for (var i = 0; i < boxes.length; i++) boxes[i].innerHTML = pityHTML();
   }
 
   /* 背包里的种子：数量来自商店目录（get_shop_catalog 的 held），不另开接口 */
@@ -1123,9 +1082,7 @@
           price: priceTagHTML(blind),
           btn: buyBtnHTML(blind, star, '买进背包')
         }) +
-      '</div>' +
-      '<div class="pet-pity-box">' + pityHTML() + '</div>' +
-      '</section>';
+      '</div></section>';
     }
 
     if (named.length) {
@@ -1183,8 +1140,7 @@
       '</div></section>';
     }
 
-    html += '<div class="pet-rule">盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b>；' +
-      '每开出一次普通伙伴，神话概率 <b>+4%</b>，连续 7 次未出神话时第 8 次必出神话。</div>';
+    html += '<div class="pet-rule">盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b></div>';
 
     box.setAttribute(mark, '1');
     box.innerHTML = html;
@@ -1201,8 +1157,6 @@
     Array.prototype.forEach.call(box.querySelectorAll('[data-pet-seed]'), function (b) {
       b.addEventListener('click', function () { shopBuyItem(b.getAttribute('data-pet-seed'), b); });
     });
-    /* 保底记录器还没读过就先读一次，读完就地刷新（不整块重画） */
-    if (!st.pity && D.online() && D.getWho().cls) loadPity();
   }
 
   function tileHTML(o) {
@@ -1302,22 +1256,6 @@
     else if (egg.duplicated) { tag = '重复 · 折算 ' + (num(egg.food_compensation) || 15) + ' 份粮食'; tagCls = ' dup-tag'; }
     else { tag = '新伙伴'; }
 
-    /* 盲盒才带保底信息：这次是保底 / 概率重置 / 概率又涨了 */
-    var note = '';
-    if (egg.pity) {
-      var p = egg.pity;
-      if (p.forced) {
-        note = '保底生效：已连续 7 次未出神话，这一次必出神话。概率已重置为 4% / 96%。';
-      } else if (egg.is_mythic || egg.is_hidden) {
-        note = '开出神话！神话概率已重置为 4% / 96%。';
-      } else if (p.next_forced) {
-        note = '神话概率升到 ' + pct(p.mythic_rate) + '%，下一次盲盒必出神话。';
-      } else {
-        note = '神话概率升到 ' + pct(p.mythic_rate) + '%（普通 ' + pct(p.normal_rate) + '%），' +
-          '再连续 ' + num(p.draws_to_pity) + ' 次不出神话就必出。';
-      }
-    }
-
     openModal({
       kind: 'egg',
       shiny: !!egg.is_hidden,
@@ -1326,7 +1264,6 @@
       sub: egg.duplicated
         ? '这只你已经有了，' + (num(egg.food_compensation) || 15) + ' 份粮食已经放进背包。'
         : (sp.copy ? esc(sp.copy) : '它来到你身边啦，已排到乐园的下一个位置。'),
-      note: note,
       img: img,
       tag: tag,
       tagCls: tagCls,
@@ -1665,7 +1602,6 @@
     if (o.tag) html += '<span class="pet-modal-tag' + (o.tagCls || '') + '">' + o.tag + '</span>';
     html += '<h3>' + o.title + '</h3>';
     if (o.sub) html += '<div class="pet-modal-sub">' + o.sub + '</div>';
-    if (o.note) html += '<div class="pet-modal-note">' + esc(o.note) + '</div>';
     html += '<img id="petModalImg" class="' + (o.eggFirst ? 'pet-modal-egg' : '') + '" src="' +
       (o.eggFirst ? EGG_SRC : esc(o.img || '')) + '" alt="">';
     html += '<div class="pet-modal-actions" id="petModalActions"></div>';
@@ -1732,7 +1668,6 @@
     st.whoOpen = false;
     st.smileKey = '';
     st.bag = null;
-    st.pity = null;
     clearTimeout(st.smileTimer);
     if (el.banner) el.banner.hidden = !!D.online();
     if (el.body) el.body.innerHTML = shellHTML() +
@@ -1750,7 +1685,6 @@
     st.whoOpen = false;
     st.smileKey = '';
     st.bag = null;
-    st.pity = null;
     clearTimeout(st.bubbleTimer);
     clearTimeout(st.smileTimer);
     stopTick();
