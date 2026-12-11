@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v150';
+const CACHE = 'sp-cache-v151';
 const ASSETS = [
   './',
   './index.html',
@@ -399,6 +399,19 @@ const ASSETS = [
   './assets/avatars/comic11-s.webp',
   './assets/avatars/comic12.webp',
   './assets/avatars/comic12-s.webp',
+  // v246：6 张新头像（漫画头像 comic13~15 / 游戏风 game19~21），512 主图 + 256 缩略图成对
+  './assets/avatars/comic13.webp',
+  './assets/avatars/comic13-s.webp',
+  './assets/avatars/comic14.webp',
+  './assets/avatars/comic14-s.webp',
+  './assets/avatars/comic15.webp',
+  './assets/avatars/comic15-s.webp',
+  './assets/avatars/game19.webp',
+  './assets/avatars/game19-s.webp',
+  './assets/avatars/game20.webp',
+  './assets/avatars/game20-s.webp',
+  './assets/avatars/game21.webp',
+  './assets/avatars/game21-s.webp',
   // v243：三种植物种子（商店 / 背包用）
   './assets/plants/dandelion.webp',
   './assets/plants/dandelion-s.webp',
