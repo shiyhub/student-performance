@@ -2,8 +2,8 @@
 -- 162-avatars-comic13-game19.sql
 --   上架 6 张新头像，全部归入【现有分类】，不新建分类，统一 36 星光值。
 --
---     · comic13 白帽 / comic14 线稿 / comic15 铅笔   → 分类「漫画头像」
---     · game19  护目·蓝管 / game20 护目·夜行 / game21 护目·花房 → 分类「游戏风」
+--     · comic13 冬晴 / comic14 留白 / comic15 银霜   → 分类「漫画头像」
+--     · game19  护目·极光 / game20 护目·远行 / game21 护目·花房 → 分类「游戏风」
 --
 --   分类名不写死：直接沿用线上 comic12 / game17 所在的那个分类，
 --   找不到才退回「漫画头像」/「游戏风」，确保不会因为名字不一致而冒出新分类。
@@ -63,11 +63,11 @@ begin
 
   insert into public.shop_item(item_key, item_type, name, price, group_name, sort_order, enabled)
   values
-    ('comic13', 'avatar', '白帽',       36, v_comic, 1352, true),
-    ('comic14', 'avatar', '线稿',       36, v_comic, 1353, true),
-    ('comic15', 'avatar', '铅笔',       36, v_comic, 1354, true),
-    ('game19',  'avatar', '护目·蓝管',  36, v_game,  1219, true),
-    ('game20',  'avatar', '护目·夜行',  36, v_game,  1220, true),
+    ('comic13', 'avatar', '冬晴',       36, v_comic, 1352, true),
+    ('comic14', 'avatar', '留白',       36, v_comic, 1353, true),
+    ('comic15', 'avatar', '银霜',       36, v_comic, 1354, true),
+    ('game19',  'avatar', '护目·极光',  36, v_game,  1219, true),
+    ('game20',  'avatar', '护目·远行',  36, v_game,  1220, true),
     ('game21',  'avatar', '护目·花房',  36, v_game,  1221, true)
   on conflict (item_key) do update
     set item_type  = excluded.item_type,
