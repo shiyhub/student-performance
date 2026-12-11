@@ -5365,9 +5365,14 @@ if (els.btnArchive) els.btnArchive.addEventListener('click', doArchiveAll);
    v107：筛选增强 —— 关键字 / 商品类型 / 回退状态 / 星光区间 / 排序
          依赖 138-shop-order-filters.sql 的 14 参 get_shop_orders
    ============================================================ */
-const SHOP = { rows: [], total: 0, page: 0, size: 20, current: null, items: [], loaded: false, quick: 'all' };
+const SHOP = { rows: [], total: 0, page: 0, size: 20, current: null, items: [], loaded: false, quick: 'all', idem: '' };
 
-const SHOP_TYPE_TEXT = { avatar: '头像', frame: '头像框', daily: '日常卡', theme: '卡片主题' };
+const SHOP_TYPE_TEXT = {
+  avatar: '头像', frame: '头像框', daily: '日常卡', theme: '卡片主题',
+  pet_food: '宠物粮食', pet_egg: '宠物蛋', pet_tool: '孵化道具', plant_seed: '植物种子'
+};
+/* 宠物类订单里，目前只有粮食做了回退（161 号 SQL）；蛋 / 道具 / 种子先不给回退入口 */
+const SHOP_PET_OTHER = { pet_egg: 1, pet_tool: 1, plant_seed: 1 };
 const SHOP_STATUS_STYLE = {
   active:   { text: '已生效', cls: 'ok' },
   refunded: { text: '已回退', cls: 'refunded' },
@@ -5380,8 +5385,22 @@ const SHOP_REASON_TEXT = {
   coupon_used: '日常卡已被使用，不能回退',
   no_reason: '必须填写回退原因',
   unauthorized: '登录状态失效，请重新登录',
-  bad_item: '商品不存在或已下架'
+  bad_item: '商品不存在或已下架',
+  not_pet_food: '这不是粮食订单',
+  use_pet_refund: '宠物类订单请走专用回退',
+  food_used: '粮食已经被喂掉，可收回的量不够，整单不能回退',
+  ledger_mismatch: '粮食累计购买数对不上这笔订单，请先核对流水',
+  no_food_row: '该学生还没有粮食账户',
+  idem_conflict: '幂等键被另一笔订单占用，请重新打开回退窗口'
 };
+
+/* 回退幂等键：同一次弹窗里重复点击只生效一次 */
+function shopIdemKey() {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  } catch (e) {}
+  return 'idem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+}
 
 function shopTypeText(t) { return SHOP_TYPE_TEXT[t] || '商品'; }
 
@@ -5389,6 +5408,7 @@ function shopCanRefund(r) {
   if (!r) return false;
   if (r.status !== 'active') return false;
   if (r.item_type === 'daily' && r.coupon_status === 'used') return false;
+  if (SHOP_PET_OTHER[r.item_type]) return false;      // 蛋 / 道具 / 种子暂不支持
   return true;
 }
 
@@ -5398,6 +5418,7 @@ function shopBlockText(r) {
   if (r.status === 'void') return '已作废';
   if (r.status !== 'active') return '不可回退';
   if (r.item_type === 'daily' && r.coupon_status === 'used') return '日常卡已使用';
+  if (SHOP_PET_OTHER[r.item_type]) return '暂不支持';
   return '—';
 }
 
@@ -5789,7 +5810,11 @@ function showShopRefundError(msg) {
 
 async function openShopRefund(orderId) {
   if (!els.shopRefundModal || !orderId) return;
+  const row = (SHOP.rows || []).find(x => String(x.id) === String(orderId)) || {};
+  const type = row.item_type || '';
+  const isFood = type === 'pet_food';
   SHOP.current = null;
+  SHOP.idem = shopIdemKey();
   showShopRefundError('');
   if (els.shopRefundReason) { els.shopRefundReason.value = ''; els.shopRefundReason.disabled = false; }
   if (els.shopRefundImpact) els.shopRefundImpact.innerHTML = '<div class="text-muted">正在核对影响范围…</div>';
@@ -5797,13 +5822,25 @@ async function openShopRefund(orderId) {
   els.shopRefundModal.classList.add('show');
   Nav.push('shopRefund');
 
+  if (SHOP_PET_OTHER[type]) {
+    if (els.shopRefundImpact) {
+      els.shopRefundImpact.innerHTML =
+        '<div class="banner banner-warn">宠物蛋 / 孵化道具 / 植物种子暂时不支持回退。' +
+        '只有宠物粮食可以回退（会把粮食和已经吃掉的成长值一起收回）。</div>';
+    }
+    if (els.shopRefundReason) els.shopRefundReason.disabled = true;
+    return;
+  }
+
   let d = null;
   try {
-    const r = await supabase.rpc('shop_refund_impact', { p_order_id: orderId });
+    const r = await supabase.rpc(isFood ? 'pet_food_refund_impact' : 'shop_refund_impact', { p_order_id: orderId });
     if (r.error) {
       if (els.shopRefundImpact) {
         els.shopRefundImpact.innerHTML = shopNeedSql(r.error.message)
-          ? '<div class="banner banner-warn">尚未安装 135 号 SQL，无法回退。请先执行 <b>database/135-shop-order-refund.sql</b>。</div>'
+          ? (isFood
+              ? '<div class="banner banner-warn">尚未安装 161 号 SQL，无法回退粮食。请先执行 <b>database/161-pet-food-refund.sql</b>。</div>'
+              : '<div class="banner banner-warn">尚未安装 135 号 SQL，无法回退。请先执行 <b>database/135-shop-order-refund.sql</b>。</div>')
           : `<div class="banner banner-error">读取失败：${esc(r.error.message)}</div>`;
       }
       return;
@@ -5856,6 +5893,31 @@ function renderShopRefundImpact(d) {
     ? `<b class="shop-star">+${d.stars} 点</b>（余额 ${d.balance_before} → ${d.balance_after}）`
     : '该单未消耗星光值（0 点）'));
   rows.push(line('累计消费', `${d.total_spent_before} → ${d.total_spent_after} 点`));
+
+  if (d.plan) {
+    const pl = d.plan || {};
+    const pets = pl.pets || [];
+    rows.push(line('粮食余额', `扣回 <b>${Number(pl.food_from_balance) || 0}</b> 份（余额 ${Number(pl.food_balance) || 0} → ${(Number(pl.food_balance) || 0) - (Number(pl.food_from_balance) || 0)}）`));
+    if (pets.length) {
+      rows.push(line('宠物成长值', `已喂掉的粮食要一起收回，共 <b>${Number(pl.food_from_pets) || 0}</b> 份`));
+      pets.forEach(pt => {
+        const lv = pt.level_before === pt.level_after
+          ? `等级 ${pt.level_before} 不变`
+          : `等级 ${pt.level_before} → <b>${pt.level_after}</b>`;
+        const form = pt.form_before === pt.form_after ? '' : `，外观 ${pt.form_before} 阶 → <b>${pt.form_after}</b> 阶`;
+        rows.push(line('　' + esc(pt.name || pt.pet_key),
+          `扣回 ${Number(pt.food_clawback) || 0} 份 · ${lv}${form} · 本级已喂 ${pt.food_fed_before} → ${pt.food_fed_after}`));
+      });
+    } else {
+      rows.push(line('宠物成长值', '粮食还在余额里，成长值不用动'));
+    }
+    rows.push(line('粮食流水', '新增 1 条扣回流水（可追溯）'));
+    els.shopRefundImpact.innerHTML =
+      `<div class="shop-impact-head">${esc(o.student_name || '')} · ${esc(o.item_name || '')}</div>
+       <div class="shop-impact">${rows.join('')}</div>
+       <div class="banner banner-warn shop-refund-warn">回退后不可撤销：星光值会退回学生余额；买来的粮食会被收回，已经喂给宠物的部分会从成长值里扣回来（等级和外观可能降档）。</div>`;
+    return;
+  }
   rows.push(line('衣柜物品', d.inventory_action === 'removed' ? '从衣柜移除这件商品' : '衣柜中已无这件商品'));
   rows.push(line('当前佩戴', d.equip_action
     ? `正在佩戴，将自动卸下${d.equip_reset_to ? '（' + esc(d.equip_reset_to) + '）' : ''}`
@@ -5878,6 +5940,7 @@ function renderShopRefundImpact(d) {
 function closeShopRefund() {
   if (els.shopRefundModal) els.shopRefundModal.classList.remove('show');
   SHOP.current = null;
+  SHOP.idem = '';
   showShopRefundError('');
   if (els.shopRefundReason) els.shopRefundReason.value = '';
 }
@@ -5896,8 +5959,14 @@ async function doShopRefund() {
 
   const o = d.order;
   const stars = Number(d.stars) || 0;
+  const isFood = o.item_type === 'pet_food' && !!d.plan;
+  const pl = d.plan || {};
   const tip = `确认回退这笔购买？\n\n学生：${o.student_name}（${o.class}）\n商品：${o.item_name}\n` +
     `返还星光：${stars} 点（余额 ${d.balance_before} → ${d.balance_after}）\n` +
+    (isFood
+      ? `收回粮食：${Number(pl.food_from_balance) || 0} 份（从余额扣）\n` +
+        (Number(pl.food_from_pets) > 0 ? `扣回成长值：${Number(pl.food_from_pets)} 份（等级 / 外观可能降档）\n` : '')
+      : '') +
     (d.equip_action ? '该商品正在佩戴，将自动卸下\n' : '') +
     (o.item_type === 'daily' && d.coupon_action === 'removed' ? '将收回 1 张未使用的日常卡\n' : '') +
     `\n回退后不可撤销，确定继续吗？`;
@@ -5906,14 +5975,14 @@ async function doShopRefund() {
   const btn = els.btnShopRefundConfirm;
   if (btn) btn.disabled = true;
   try {
-    const r = await supabase.rpc('refund_shop_order', {
-      p_order_id: o.id,
-      p_operator: ((els.userEmail && els.userEmail.textContent) || '').trim() || null,
-      p_reason: reason
-    });
+    const operator = ((els.userEmail && els.userEmail.textContent) || '').trim() || null;
+    const r = await supabase.rpc(isFood ? 'refund_pet_food_order' : 'refund_shop_order',
+      isFood
+        ? { p_order_id: o.id, p_operator: operator, p_reason: reason, p_idem_key: SHOP.idem || null }
+        : { p_order_id: o.id, p_operator: operator, p_reason: reason });
     if (r.error) {
       showShopRefundError(shopNeedSql(r.error.message)
-        ? '尚未安装 135 号 SQL，无法回退。'
+        ? (isFood ? '尚未安装 161 号 SQL，无法回退粮食。' : '尚未安装 135 号 SQL，无法回退。')
         : '回退失败：' + r.error.message);
       return;
     }
@@ -5923,7 +5992,10 @@ async function doShopRefund() {
       return;
     }
     closeShopRefund();
-    toast(`已回退：${res.student_name || o.student_name} · ${res.item_name || o.item_name}，返还 ${res.stars_refunded || stars} 点星光值`);
+    toast(isFood
+      ? `已回退：${res.student_name || o.student_name} · ${res.item_name || o.item_name}，返还 ${res.stars_refunded || stars} 点星光值` +
+        (Number(res.food_from_pets) > 0 ? `，扣回成长值 ${res.food_from_pets} 份粮食` : '')
+      : `已回退：${res.student_name || o.student_name} · ${res.item_name || o.item_name}，返还 ${res.stars_refunded || stars} 点星光值`);
     const target = (SHOP.rows.length === 1 && SHOP.page > 0) ? SHOP.page - 1 : SHOP.page;
     await loadShopOrders(target);
     await loadShopAudit();
