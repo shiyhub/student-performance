@@ -858,3 +858,34 @@
   .pet-slot { padding-top: 34px; }
   .pet-bag-eggfig { width: 56px; height: 56px; }
 }
+
+/* ---------- v243：植物种子 / 盲盒保底（平台商店的宠物分类也会用到，故不加 #petView 前缀） ---------- */
+.pet-shop-note {
+  font-size: calc(var(--u) * 11.5); line-height: 1.5; color: #7f8f88;
+  text-align: center; margin: calc(var(--u) * 2) 0;
+}
+.pet-pity-box { margin-top: calc(var(--u) * 12); }
+.pet-pity {
+  background: linear-gradient(135deg, #f6f2ff, #eef4ff);
+  border: 1px solid #ddd6f7; border-radius: calc(var(--u) * 14);
+  padding: calc(var(--u) * 10) calc(var(--u) * 14);
+  font-size: calc(var(--u) * 13); line-height: 1.8; color: #4b4a6b;
+  text-align: center;
+}
+.pet-pity-line b { color: #6b4fd6; }
+.pet-pity-tip { color: #8a5a12; font-weight: 700; }
+.pet-pity-tip b { color: #d9480f; }
+
+.pet-bag-sub {
+  margin: calc(var(--u) * 8) 0 calc(var(--u) * 2);
+  font-size: calc(var(--u) * 13); font-weight: 800; color: var(--ink-2);
+}
+.pet-bag-itemico.is-img { background: #f3f8ef; overflow: hidden; }
+.pet-bag-itemico.is-img img { width: 100%; height: 100%; object-fit: contain; }
+
+.pet-modal .pet-modal-note {
+  font-size: calc(var(--u) * 12.5); line-height: 1.6; color: #5b46b8;
+  background: #f6f2ff; border-radius: calc(var(--u) * 10);
+  padding: calc(var(--u) * 8) calc(var(--u) * 10);
+  margin-bottom: calc(var(--u) * 10);
+}

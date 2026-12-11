@@ -2347,6 +2347,8 @@ function bindEvents() {
       },
       getShopItems: () => state.shopItems || [],
       getShopMeta: () => state.shopMeta || null,
+      // 宠物背包里的种子数量来自商店目录，打开背包前先刷新一次
+      refreshShop: () => loadShopCatalog(),
       getBalance: () => Number(state.wallet.balance) || 0,
       // v238：乐园左上角切换学生 —— 名单取墙上已加载的（剔测试学生），换人走 pickName
       getRoster: () => (state.roster || [])

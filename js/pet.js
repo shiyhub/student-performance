@@ -47,6 +47,7 @@
     esc: function (s) { return String(s == null ? '' : s); },
     onBalance: null,
     getShopItems: function () { return []; },
+    refreshShop: null,                     // 刷新商店目录（背包里的种子数量要用）
     getBalance: function () { return 0; },
     onShopChanged: null,
     getRoster: function () { return []; },
@@ -86,6 +87,7 @@
     open: false,
     home: null,        // pet_get_home 的返回
     bag: null,         // pet_get_bag 的返回
+    pity: null,        // pet_get_pity 的返回（盲盒保底记录器，每人独立）
     seq: 0,            // 换人后丢弃上一位同学的迟到响应
     bagSeq: 0,
     pick: '',          // 领养页当前选中的物种
@@ -338,11 +340,13 @@
     var who = D.getWho();
     if (!who.cls || !who.name || !D.online()) { st.home = null; st.bag = null; render(); return Promise.resolve(null); }
     var seq = ++st.seq;
+    st.pity = null;                             // 换人 / 重读时先清掉上一位的保底记录器
     return D.rpc('pet_get_home', { p_class: who.cls, p_student: who.name })
       .then(function (d) {
         if (seq !== st.seq) return null;          // 换人了，丢弃旧响应
         st.home = d && d.ok !== false ? d : null;
         render();
+        loadPity();
         return st.home;
       })
       .catch(function () {
@@ -370,6 +374,54 @@
         st.bag = null;
         return null;
       });
+  }
+
+  /* 盲盒保底记录器（每名学生独立）：抽取次数 / 连续未出神话 / 当前概率 / 最近结果 */
+  function loadPity() {
+    var who = D.getWho();
+    if (!who.cls || !who.name || !D.online()) { st.pity = null; return Promise.resolve(null); }
+    var seq = st.seq;
+    return D.rpc('pet_get_pity', { p_class: who.cls, p_student: who.name })
+      .then(function (d) {
+        if (seq !== st.seq) return null;          // 换人了，丢弃旧响应
+        st.pity = d && d.ok !== false ? d : null;
+        paintPity();
+        return st.pity;
+      })
+      .catch(function () { return null; });
+  }
+
+  function pct(v) { return Math.round(num(v) * 1000) / 10; }
+
+  function pityHTML() {
+    var p = st.pity;
+    if (!p) return '<div class="pet-pity"><div class="pet-pity-line">保底信息读取中…</div></div>';
+    var streak = num(p.miss_streak);
+    var left = num(p.draws_to_pity);
+    var tip = p.next_forced
+      ? '已连续 <b>' + streak + '</b> 次未出神话，<b>下一次盲盒必出神话</b>'
+      : '再连续 <b>' + left + '</b> 次不出神话，第 ' + (left + 1) + ' 次必出神话';
+    return '<div class="pet-pity">' +
+      '<div class="pet-pity-line">已抽盲盒 <b>' + num(p.total_draws) + '</b> 次 · 连续未出神话 <b>' + streak + '</b> 次</div>' +
+      '<div class="pet-pity-line">当前概率：神话 <b>' + pct(p.mythic_rate) + '%</b> / 普通 <b>' + pct(p.normal_rate) + '%</b></div>' +
+      '<div class="pet-pity-line pet-pity-tip">' + tip + '</div>' +
+    '</div>';
+  }
+
+  /* 商店里可能同时存在乐园商店页和平台商店宠物分类两块，全部就地刷新，不整块重画 */
+  function paintPity() {
+    var boxes = document.querySelectorAll('.pet-pity-box');
+    for (var i = 0; i < boxes.length; i++) boxes[i].innerHTML = pityHTML();
+  }
+
+  /* 背包里的种子：数量来自商店目录（get_shop_catalog 的 held），不另开接口 */
+  function bagSeeds() {
+    return (D.getShopItems() || []).filter(function (x) {
+      return x.item_type === 'plant_seed' && num(x.held) > 0;
+    });
+  }
+  function seedCount() {
+    return bagSeeds().reduce(function (n, x) { return n + num(x.held); }, 0);
   }
 
   /* ---------- 渲染：入口 ---------- */
@@ -1001,7 +1053,8 @@
     opts = opts || {};
     var mark = opts.petPage ? 'data-pet-page' : 'data-pet-shop';
     var items = (D.getShopItems() || []).filter(function (x) {
-      return x.item_type === 'pet_food' || x.item_type === 'pet_egg' || x.item_type === 'pet_tool';
+      return x.item_type === 'pet_food' || x.item_type === 'pet_egg' ||
+             x.item_type === 'pet_tool' || x.item_type === 'plant_seed';
     });
     if (!items.length) {
       box.removeAttribute(mark);
@@ -1030,6 +1083,7 @@
     var foodItem = items.filter(function (x) { return x.item_type === 'pet_food'; })[0];
     var eggs = items.filter(function (x) { return x.item_type === 'pet_egg'; });
     var tools = items.filter(function (x) { return x.item_type === 'pet_tool'; });
+    var seeds = items.filter(function (x) { return x.item_type === 'plant_seed'; });
     var blind = eggs.filter(function (x) { return x.item_key === 'egg:blind'; })[0];
     var named = eggs.filter(function (x) { return x.item_key !== 'egg:blind'; });
     var star = D.getBalance() || (h ? num(h.star) : 0);
@@ -1069,7 +1123,9 @@
           price: priceTagHTML(blind),
           btn: buyBtnHTML(blind, star, '买进背包')
         }) +
-      '</div></section>';
+      '</div>' +
+      '<div class="pet-pity-box">' + pityHTML() + '</div>' +
+      '</section>';
     }
 
     if (named.length) {
@@ -1107,7 +1163,28 @@
       '</div></section>';
     }
 
-    html += '<div class="pet-rule">盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b></div>';
+    if (seeds.length) {
+      html += '<section class="shop-group"><div class="shop-group-title">植物种子' +
+        '<span class="shop-group-tip">每颗 5 星光值 · 买回来放进背包</span></div><div class="shop-grid">' +
+        seeds.map(function (it) {
+          var held = num(it.held);
+          var src = it.img_small || it.img || '';
+          return tileHTML({
+            thumb: src
+              ? '<span class="shop-thumb is-img"><img src="' + esc(src) + '" alt="" loading="lazy"></span>'
+              : '<span class="shop-thumb" style="background:#eef8ea;color:#4c9a3f">' + ico('leaf', 'ico-2x') + '</span>',
+            name: it.name,
+            note: it.note || '',
+            price: priceTagHTML(it),
+            btn: buyBtnHTML(it, star, '买种子') +
+              (held > 0 ? '<span class="shop-btn equipped">背包里有 ' + held + ' 颗</span>' : '')
+          });
+        }).join('') +
+      '</div></section>';
+    }
+
+    html += '<div class="pet-rule">盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b>；' +
+      '每开出一次普通伙伴，神话概率 <b>+4%</b>，连续 7 次未出神话时第 8 次必出神话。</div>';
 
     box.setAttribute(mark, '1');
     box.innerHTML = html;
@@ -1121,11 +1198,17 @@
     Array.prototype.forEach.call(box.querySelectorAll('[data-pet-tool]'), function (b) {
       b.addEventListener('click', function () { shopBuyItem(b.getAttribute('data-pet-tool'), b); });
     });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-pet-seed]'), function (b) {
+      b.addEventListener('click', function () { shopBuyItem(b.getAttribute('data-pet-seed'), b); });
+    });
+    /* 保底记录器还没读过就先读一次，读完就地刷新（不整块重画） */
+    if (!st.pity && D.online() && D.getWho().cls) loadPity();
   }
 
   function tileHTML(o) {
     return '<div class="shop-item">' + o.thumb +
       '<div class="shop-name">' + esc(o.name) + '</div>' +
+      (o.note ? '<div class="pet-shop-note">' + esc(o.note) + '</div>' : '') +
       (o.price || '') +
       '<div class="shop-btn-row">' + o.btn + '</div>' +
     '</div>';
@@ -1151,7 +1234,9 @@
   function buyBtnHTML(it, star, label) {
     var price = num(it.pay_price == null ? it.price : it.pay_price);
     var poor = star < price;
-    var attr = it.item_type === 'pet_tool' ? 'data-pet-tool' : 'data-pet-egg';
+    var attr = it.item_type === 'pet_tool' ? 'data-pet-tool'
+             : it.item_type === 'plant_seed' ? 'data-pet-seed'
+             : 'data-pet-egg';
     return '<button type="button" class="shop-btn buy' + (poor ? ' poor' : '') + '" ' + attr + '="' + esc(it.item_key) + '">' +
       label +
     '</button>';
@@ -1192,6 +1277,8 @@
           if (D.onShopChanged) D.onShopChanged();
           if (res.item_type === 'pet_egg') {
             say(res.is_blind ? '盲盒蛋已放进背包，孵化 6 小时后可以打开' : '指定蛋已放进背包，打开背包就能孵化');
+          } else if (res.item_type === 'plant_seed') {
+            say('「' + (res.name || '种子') + '」已放进背包');
           } else {
             say('「' + (res.name || '道具') + '」已放进背包');
           }
@@ -1215,6 +1302,22 @@
     else if (egg.duplicated) { tag = '重复 · 折算 ' + (num(egg.food_compensation) || 15) + ' 份粮食'; tagCls = ' dup-tag'; }
     else { tag = '新伙伴'; }
 
+    /* 盲盒才带保底信息：这次是保底 / 概率重置 / 概率又涨了 */
+    var note = '';
+    if (egg.pity) {
+      var p = egg.pity;
+      if (p.forced) {
+        note = '保底生效：已连续 7 次未出神话，这一次必出神话。概率已重置为 4% / 96%。';
+      } else if (egg.is_mythic || egg.is_hidden) {
+        note = '开出神话！神话概率已重置为 4% / 96%。';
+      } else if (p.next_forced) {
+        note = '神话概率升到 ' + pct(p.mythic_rate) + '%，下一次盲盒必出神话。';
+      } else {
+        note = '神话概率升到 ' + pct(p.mythic_rate) + '%（普通 ' + pct(p.normal_rate) + '%），' +
+          '再连续 ' + num(p.draws_to_pity) + ' 次不出神话就必出。';
+      }
+    }
+
     openModal({
       kind: 'egg',
       shiny: !!egg.is_hidden,
@@ -1223,6 +1326,7 @@
       sub: egg.duplicated
         ? '这只你已经有了，' + (num(egg.food_compensation) || 15) + ' 份粮食已经放进背包。'
         : (sp.copy ? esc(sp.copy) : '它来到你身边啦，已排到乐园的下一个位置。'),
+      note: note,
       img: img,
       tag: tag,
       tagCls: tagCls,
@@ -1239,7 +1343,11 @@
     /* 蛋数多时默认落在「蛋」页签 */
     if (bagEggCount() > 0) st.bagTab = 'eggs';
     renderBag();
-    loadBag();
+    /* 种子数量来自商店目录，先刷新目录再读背包，读完重画（数量才是最新的） */
+    Promise.resolve(D.refreshShop ? D.refreshShop() : null)
+      .then(function () { return loadBag(); })
+      .then(function () { if (st.bagOpen) renderBag(); })
+      .catch(function () {});
   }
   function closeBag() {
     st.bagOpen = false;
@@ -1264,7 +1372,7 @@
       '<div class="pet-bag-tabs" id="petBagTabs">' +
         '<button type="button" data-bagtab="pets"' + (st.bagTab === 'pets' ? ' class="on"' : '') + '>伙伴 <i>' + pets.length + '</i></button>' +
         '<button type="button" data-bagtab="eggs"' + (st.bagTab === 'eggs' ? ' class="on"' : '') + '>蛋 <i>' + eggs.length + '</i></button>' +
-        '<button type="button" data-bagtab="items"' + (st.bagTab === 'items' ? ' class="on"' : '') + '>道具 <i>' + (inc + tbox + twz) + '</i></button>' +
+        '<button type="button" data-bagtab="items"' + (st.bagTab === 'items' ? ' class="on"' : '') + '>道具·种子 <i>' + (inc + tbox + twz + seedCount()) + '</i></button>' +
       '</div>' +
       '<div class="pet-bag-body" id="petBagBody"></div>';
 
@@ -1398,6 +1506,7 @@
 
   function bagItemsHTML() {
     var inc = bagItem('incubator'), tbox = bagItem('timebox'), twz = bagItem('tweezers');
+    var seeds = bagSeeds();
     return '<div class="pet-bag-items">' +
       '<div class="pet-bag-item">' +
         '<span class="pet-bag-itemico" style="background:#fff5e3;color:#c98a1b">' + ico('home', 'ico-2x') + '</span>' +
@@ -1423,6 +1532,22 @@
         '</div>' +
         '<span class="pet-bag-qty">×' + twz + '</span>' +
       '</div>' +
+      (seeds.length
+        ? '<div class="pet-bag-sub">植物种子</div>' +
+          seeds.map(function (s) {
+            var src = s.img_small || s.img || '';
+            return '<div class="pet-bag-item">' +
+              '<span class="pet-bag-itemico is-img">' +
+                (src ? '<img src="' + esc(src) + '" alt="" loading="lazy">' : ico('leaf', 'ico-2x')) +
+              '</span>' +
+              '<div class="pet-bag-itemmain">' +
+                '<div class="pet-bag-itemname">' + esc(s.name) + '</div>' +
+                '<div class="pet-bag-itemnote">' + esc(s.note || '') + '</div>' +
+              '</div>' +
+              '<span class="pet-bag-qty">×' + num(s.held) + '</span>' +
+            '</div>';
+          }).join('')
+        : '') +
       (tbox + twz === 0
         ? '<button type="button" class="pet-bag-btn ghost" data-bag-goto="1">去商店买加速道具</button>'
         : '') +
@@ -1540,6 +1665,7 @@
     if (o.tag) html += '<span class="pet-modal-tag' + (o.tagCls || '') + '">' + o.tag + '</span>';
     html += '<h3>' + o.title + '</h3>';
     if (o.sub) html += '<div class="pet-modal-sub">' + o.sub + '</div>';
+    if (o.note) html += '<div class="pet-modal-note">' + esc(o.note) + '</div>';
     html += '<img id="petModalImg" class="' + (o.eggFirst ? 'pet-modal-egg' : '') + '" src="' +
       (o.eggFirst ? EGG_SRC : esc(o.img || '')) + '" alt="">';
     html += '<div class="pet-modal-actions" id="petModalActions"></div>';
@@ -1606,6 +1732,7 @@
     st.whoOpen = false;
     st.smileKey = '';
     st.bag = null;
+    st.pity = null;
     clearTimeout(st.smileTimer);
     if (el.banner) el.banner.hidden = !!D.online();
     if (el.body) el.body.innerHTML = shellHTML() +
@@ -1623,6 +1750,7 @@
     st.whoOpen = false;
     st.smileKey = '';
     st.bag = null;
+    st.pity = null;
     clearTimeout(st.bubbleTimer);
     clearTimeout(st.smileTimer);
     stopTick();
