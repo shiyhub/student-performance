@@ -200,20 +200,36 @@
     for (i = 0; i < list.length; i++) if (Number(list[i].level) === lv) return list[i];
     return null;
   }
-  function formOf(form) {
-    var list = (st.home && st.home.forms) || [];
+  /* 外观表按 tier 取：普通/神话 3 个，天灾级 4 个（baby / grow / mature / ultimate） */
+  function formTable(tier) {
+    var h = st.home || {};
+    var tr = String(tier || 'normal');
+    var list = tr === 'disaster' ? (h.forms_disaster || []) : null;
+    if (!list || !list.length) list = h.forms || [];
+    return list;
+  }
+  function formOf(form, tier) {
+    var list = formTable(tier);
     for (var i = 0; i < list.length; i++) if (Number(list[i].form) === Number(form)) return list[i];
     return null;
   }
+  /* 老数据里没有 stages 映射时，按阶段名回退到三张老字段 */
+  function stageSrc(sp, stage) {
+    var s = String(stage || 'baby');
+    var map = sp.stages || null;
+    var src = (map && map[s]) || '';
+    if (src) return src;
+    if (s === 'baby') src = sp.baby_img || sp.adult_img || '';
+    else if (s === 'grow' || s === 'adult') src = sp.adult_img || sp.baby_img || '';
+    else src = sp.skin_img || sp.adult_img || sp.baby_img || '';
+    return src;
+  }
 
-  /* 某个物种在某个外观下用哪张图：skin 缺失时回退成年体 */
+  /* 某个物种在某个外观下用哪张图：优先 stages 映射，缺失时回退老字段 */
   function imgOf(sp, form, sm) {
     if (!sp) return '';
-    var f = formOf(form) || { stage: 'baby' };
-    var src = '';
-    if (f.stage === 'skin') src = sp.skin_img || sp.adult_img || sp.baby_img;
-    else if (f.stage === 'adult') src = sp.adult_img || sp.baby_img;
-    else src = sp.baby_img || sp.adult_img;
+    var f = formOf(form, sp.tier) || { stage: 'baby' };
+    var src = stageSrc(sp, f.stage);
     return sm ? smallSrc(src) : src;
   }
 
@@ -383,9 +399,33 @@
     return bagSeeds().reduce(function (n, x) { return n + num(x.held); }, 0);
   }
 
+  /* 素材缺失时逐级退到低阶图；最底层也失败就隐藏图片，避免破图占位 */
+  function bindImgFallback() {
+    var root = el.body;
+    if (!root || root.dataset.imgfb === '1') return;
+    root.dataset.imgfb = '1';
+    root.addEventListener('error', function (ev) {
+      var img = ev.target;
+      if (!img || img.tagName !== 'IMG') return;
+      var n = Number(img.dataset.fb || 0);
+      if (n >= 4) { img.style.visibility = 'hidden'; return; }
+      img.dataset.fb = String(n + 1);
+      var cur = img.getAttribute('src') || '';
+      var alt = cur
+        .replace(/-ultimate\.webp$/i, '-mature.webp')
+        .replace(/-mature\.webp$/i, '-grow.webp')
+        .replace(/-grow\.webp$/i, '-baby.webp')
+        .replace(/-skin\.webp$/i, '-adult.webp')
+        .replace(/-s\.webp$/i, '.webp');
+      if (alt === cur) { img.style.visibility = 'hidden'; return; }
+      img.setAttribute('src', alt);
+    }, true);
+  }
+
   /* ---------- 渲染：入口 ---------- */
   function render() {
     if (!el.body) return;
+    bindImgFallback();
     if (el.banner) el.banner.hidden = !!D.online();
     /* 宠物页没打开时（平台商店的宠物分类在读图鉴）不重画页面 */
     if (!st.open) return;
@@ -565,7 +605,9 @@
 
     html += '<div class="pet-petname">' + esc(sp.name || p.name || p.pet_key) + '</div>';
     html += '<div class="pet-owner">' + esc(who.name) + ' 的伙伴' +
-      (p.is_hidden ? '<span class="pet-tag-mythic">神话</span>' : '') + '</div>';
+      (p.is_hidden
+        ? '<span class="' + (String(p.tier) === 'disaster' ? 'pet-tag-disaster">天灾' : 'pet-tag-mythic">神话') + '</span>'
+        : '') + '</div>';
 
     html += '<div class="pet-lvline">' +
       '<span class="pet-lv">LV.' + num(p.level) + '</span>' +
@@ -586,7 +628,7 @@
 
     /* 外观切换 */
     html += '<div class="pet-formchips">' +
-      (h.forms || []).map(function (f) {
+      formTable(p.tier).map(function (f) {
         var locked = num(p.level) < num(f.unlock_level);
         var on = Number(f.form) === Number(p.form);
         return '<button type="button" class="pet-formchip' + (on ? ' on' : '') + (locked ? ' locked' : '') + '"' +
@@ -922,7 +964,7 @@
     sound('success');
     var unlock = num(r.unlocked_form);
     if (unlock > 0) {
-      var f = formOf(unlock) || { label: '新外观' };
+      var f = formOf(unlock, sp.tier) || { label: '新外观' };
       openModal({
         kind: 'levelup',
         shiny: true,
@@ -1250,9 +1292,12 @@
   function showEgg(egg) {
     var sp = speciesOf(egg.pet_key) || {};
     var name = egg.name || sp.name || '新伙伴';
-    var img = sp.adult_img || sp.baby_img || EGG_SRC;
+    var img = (sp.stages ? imgOf(sp, 1) : '') || sp.adult_img || sp.baby_img || EGG_SRC;
     var tag = '', tagCls = '';
-    if (egg.is_hidden) { tag = '神话伙伴'; tagCls = ' hidden-tag'; }
+    if (egg.is_hidden) {
+      if (String(sp.tier) === 'disaster') { tag = '天灾伙伴'; tagCls = ' disaster-tag'; }
+      else { tag = '神话伙伴'; tagCls = ' hidden-tag'; }
+    }
     else if (egg.duplicated) { tag = '重复 · 折算 ' + (num(egg.food_compensation) || 15) + ' 份粮食'; tagCls = ' dup-tag'; }
     else { tag = '新伙伴'; }
 
@@ -1377,13 +1422,14 @@
     return '<div class="pet-bag-hint">摆在乐园里的伙伴会出现在共同生活区；收回背包的伙伴只留在这里。</div>' +
       '<div class="pet-bag-grid">' +
       pets.map(function (o) {
-        var sp = { baby_img: o.baby_img, adult_img: o.adult_img, skin_img: o.skin_img };
+        var sp = { baby_img: o.baby_img, adult_img: o.adult_img, skin_img: o.skin_img,
+                   stages: o.stages, tier: o.tier };
         var put = o.placed !== false;
         return '<div class="pet-bag-pet' + (put ? ' on' : '') + '">' +
           '<span class="pet-bag-lv">Lv.' + num(o.level) + '</span>' +
           '<span class="pet-bag-fig"><img src="' + esc(imgOf(sp, o.form)) + '" alt="" loading="lazy"></span>' +
           '<span class="pet-bag-name">' + esc(o.name || o.pet_key) +
-            (o.is_hidden ? '<em class="pet-tag-mythic">神话</em>' : '') + '</span>' +
+            (o.is_hidden ? '<em class="' + (String(o.tier) === 'disaster' ? 'pet-tag-disaster">天灾' : 'pet-tag-mythic">神话') + '</em>' : '') + '</span>' +
           '<button type="button" class="pet-bag-btn' + (put ? ' off' : '') + '" data-place="' + esc(o.pet_key) + '" data-put="' + (put ? '0' : '1') + '">' +
             (put ? '收回背包' : '摆到乐园') +
           '</button>' +

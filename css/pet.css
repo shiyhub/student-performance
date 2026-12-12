@@ -184,6 +184,13 @@
   background: linear-gradient(135deg, #ffe9b8, #ffd37a); border-radius: 999px;
   padding: calc(var(--u) * 1) calc(var(--u) * 9);
 }
+/* 天灾级：与神话级同档，配色用暗红区分 */
+.pet-tag-disaster {
+  font-style: normal;
+  font-size: calc(var(--u) * 11); font-weight: 800; color: #fff2ec;
+  background: linear-gradient(135deg, #8d2213, #cc3a1e); border-radius: 999px;
+  padding: calc(var(--u) * 1) calc(var(--u) * 9);
+}
 
 .pet-lvline { display: flex; align-items: baseline; gap: calc(var(--u) * 8); margin-top: calc(var(--u) * 18); }
 .pet-lv { font-size: calc(var(--u) * 30); font-weight: 900; line-height: 1; }
@@ -627,6 +634,7 @@
 }
 .pet-modal-tag.hidden-tag { background: linear-gradient(135deg, #ffe9b8, #ffd37a); color: #8a5a10; }
 .pet-modal-tag.dup-tag { background: #fff5e3; color: #a3631b; }
+.pet-modal-tag.disaster-tag { background: linear-gradient(135deg, #8d2213, #cc3a1e); color: #fff2ec; }
 .pet-modal-actions { display: flex; gap: calc(var(--u) * 10); margin-top: calc(var(--u) * 16); }
 .pet-modal-actions .btn { flex: 1 1 0; }
 
