@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v151';
+const CACHE = 'sp-cache-v152';
 const ASSETS = [
   './',
   './index.html',
@@ -536,6 +536,10 @@ const ASSETS = [
   './assets/pets/wolf-baby.webp',
   './assets/pets/wolf-skin-s.webp',
   './assets/pets/wolf-skin.webp',
+  // v247：宠物微笑精灵图运行时（精灵图本身不进预缓存，首次用到时按需缓存）
+  './css/pet-smile.css',
+  './js/pet-smile-data.js',
+  './js/pet-smile-sprite.js',
 ];
 
 /* v170：预缓存分层 + 限并发

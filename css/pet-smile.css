@@ -1,0 +1,33 @@
+/* 宠物微笑精灵图（预渲染关键帧）
+ * 每只宠物一张 3 帧横排精灵图：半闭眼 → 闭眼笑 → 撒娇笑（红晕 + 吐舌）
+ * 运行时不做任何计算，只用 step-end 关键帧来回切帧；不微笑时这一层不存在，显示原图。
+ * 配合 js/pet-smile-sprite.js 使用。
+ */
+
+.pet-smile-sprite {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  /* 帧位置用百分比：0% = 第 1 帧，50% = 第 2 帧，100% = 第 3 帧 */
+  animation: petSmileSeq 2600ms step-end 1 both;
+}
+
+/* 顺序：半闭 → 闭眼笑 → 撒娇 → 闭眼笑 → 半闭 → 淡出露出原图 */
+@keyframes petSmileSeq {
+  0%   { background-position: 0% 0; }
+  6%   { background-position: 50% 0; }
+  36%  { background-position: 100% 0; }
+  70%  { background-position: 50% 0; }
+  84%  { background-position: 0% 0; }
+  96%  { opacity: 0; }
+}
+
+/* 尊重「减少动态效果」的系统设置：直接停在闭眼笑一帧 */
+@media (prefers-reduced-motion: reduce) {
+  .pet-smile-sprite {
+    animation: none;
+    background-position: 50% 0;
+  }
+}
