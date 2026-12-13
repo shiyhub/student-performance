@@ -878,3 +878,210 @@
 }
 .pet-bag-itemico.is-img { background: #f3f8ef; overflow: hidden; }
 .pet-bag-itemico.is-img img { width: 100%; height: 100%; object-fit: contain; }
+
+/* ---------- 弹窗层级 ------------------------------------------------------
+ * 背包开着时点「打开」，结果弹窗必须从背包上面弹出来。
+ * 这里只给一个默认基准：实际层级由 JS 的 raiseLayer() 按「后开的在上」写 inline，
+ * 不要再写 !important，否则内联层级被压回、新加的兑换/克隆弹窗会被背包盖住。
+ */
+#petBagModal { z-index: 900; }
+#petModal    { z-index: 1100; }
+
+/* 三只时强制同一行：宽度由 JS 的 fitCrowd() 按舞台实际可用宽度收敛 */
+.pet-crowd.is3 { flex-wrap: nowrap; }
+/* 三只的卡片最窄会到 60px 上下，名字要收一档才不会全变成省略号 */
+.pet-crowd.is3 .pet-slot-name { font-size: calc(var(--u) * 11); letter-spacing: -.2px; }
+.pet-crowd.is3 .pet-slot-lv { font-size: calc(var(--u) * 10); padding: calc(var(--u) * 1) calc(var(--u) * 6); }
+@media (max-width: 559px) {
+  .pet-crowd.is3 .pet-slot-name { font-size: 10.5px; letter-spacing: -.3px; }
+  .pet-crowd.is3 .pet-slot-lv { font-size: 10px; }
+}
+
+/* ---------- 星宠能量 / 兑换 ------------------------------------------------- */
+.pet-chip-btn {
+  height: calc(var(--u) * 26);
+  padding: 0 calc(var(--u) * 10);
+  border: calc(var(--u) * 1) solid #e8d9b8;
+  border-radius: calc(var(--u) * 13);
+  background: #fffdf6;
+  color: #a1520f;
+  font: inherit;
+  font-size: calc(var(--u) * 12);
+  font-weight: 700;
+  cursor: pointer;
+}
+.pet-chip-btn:hover { background: #fff4dd; }
+.pet-chip-btn:active { transform: scale(.96); }
+.pet-chip.x-energy b { color: #2a8c82; }
+
+.pet-exwrap { display: grid; gap: calc(var(--u) * 10); }
+.pet-exline { font-size: calc(var(--u) * 14); color: #38494b; }
+.pet-exline b { color: #2a8c82; font-size: calc(var(--u) * 17); }
+.pet-exhint { font-size: calc(var(--u) * 12); color: #8a8a78; }
+.pet-exrow { display: flex; align-items: center; gap: calc(var(--u) * 8); }
+.pet-exrow span { font-size: calc(var(--u) * 12); color: #8a8a78; }
+.pet-exinput {
+  width: calc(var(--u) * 120);
+  height: calc(var(--u) * 34);
+  padding: 0 calc(var(--u) * 10);
+  border: calc(var(--u) * 1) solid #d9cdb2;
+  border-radius: calc(var(--u) * 8);
+  font: inherit;
+  font-size: calc(var(--u) * 15);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: #fff;
+  color: #17282a;
+}
+.pet-exchips { display: flex; gap: calc(var(--u) * 6); flex-wrap: wrap; }
+.pet-exchip {
+  padding: calc(var(--u) * 4) calc(var(--u) * 12);
+  border: calc(var(--u) * 1) solid #e8d9b8;
+  border-radius: calc(var(--u) * 12);
+  background: #fffdf6;
+  color: #a1520f;
+  font: inherit;
+  font-size: calc(var(--u) * 12);
+  font-weight: 700;
+  cursor: pointer;
+}
+.pet-exchip:hover { background: #fff4dd; }
+
+/* ---------- 星宠商店：能量条 ---------------------------------------------- */
+.pet-energybar {
+  display: flex; align-items: center; gap: calc(var(--u) * 10);
+  margin-bottom: calc(var(--u) * 10);
+  padding: calc(var(--u) * 10) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 12);
+  background: #eef7f4;
+  border: calc(var(--u) * 1) solid #cfe6df;
+}
+.pet-energybar-main { font-size: calc(var(--u) * 13); color: #1f5f58; font-weight: 700; }
+.pet-energybar-main b { font-size: calc(var(--u) * 18); color: #2a8c82; }
+.pet-energybar-gene { font-size: calc(var(--u) * 12); color: #4f7069; }
+.pet-energybar-gene b { font-size: calc(var(--u) * 14); color: #2a8c82; }
+.pet-energybar-btn {
+  margin-left: auto;
+  padding: calc(var(--u) * 6) calc(var(--u) * 14);
+  border: 0; border-radius: calc(var(--u) * 10);
+  background: #2a8c82; color: #fff;
+  font: inherit; font-size: calc(var(--u) * 12); font-weight: 700;
+  cursor: pointer;
+}
+.pet-energybar-btn i { font-style: normal; opacity: .8; margin-left: calc(var(--u) * 4); }
+.pet-energybar-btn:disabled { background: #b9ccc7; cursor: not-allowed; }
+.pet-shop-tip {
+  margin-bottom: calc(var(--u) * 12);
+  font-size: calc(var(--u) * 12);
+  color: #8a8a78;
+}
+
+/* ---------- 图鉴 ----------------------------------------------------------- */
+.pet-codex-top {
+  display: flex; align-items: center; gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 10) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 12);
+  background: #f6f2e6;
+  border: calc(var(--u) * 1) solid #e6dcc4;
+}
+.pet-codex-count { font-size: calc(var(--u) * 13); font-weight: 700; color: #38494b; }
+.pet-codex-count b { font-size: calc(var(--u) * 18); color: #2a8c82; }
+.pet-codex-count i { font-style: normal; font-size: calc(var(--u) * 12); color: #8a8a78; }
+.pet-codex-gene { font-size: calc(var(--u) * 12); color: #4f7069; }
+.pet-codex-gene b { color: #2a8c82; }
+.pet-codex-genebtn {
+  margin-left: auto;
+  padding: calc(var(--u) * 6) calc(var(--u) * 12);
+  border: 0; border-radius: calc(var(--u) * 10);
+  background: #2a8c82; color: #fff;
+  font: inherit; font-size: calc(var(--u) * 12); font-weight: 700;
+  cursor: pointer;
+}
+.pet-codex-genebtn:disabled { background: #b9ccc7; cursor: not-allowed; }
+
+.pet-codex-miles {
+  display: flex; gap: calc(var(--u) * 5); flex-wrap: wrap;
+  margin: calc(var(--u) * 10) 0;
+}
+.pet-mile {
+  display: flex; align-items: baseline; gap: calc(var(--u) * 3);
+  padding: calc(var(--u) * 5) calc(var(--u) * 9);
+  border: calc(var(--u) * 1) solid #e6dcc4;
+  border-radius: calc(var(--u) * 10);
+  background: #fffdf6;
+  font: inherit; color: #8a8a78;
+  cursor: pointer;
+}
+.pet-mile b { font-size: calc(var(--u) * 13); color: #6b6b5a; }
+.pet-mile i { font-style: normal; font-size: calc(var(--u) * 11); color: #2a8c82; }
+.pet-mile u { text-decoration: none; font-size: calc(var(--u) * 10); color: #b6b6a2; }
+.pet-mile.can { border-color: #2a8c82; background: #eef7f4; color: #1f5f58; }
+.pet-mile.can b { color: #17615a; }
+.pet-mile.done { opacity: .55; cursor: default; }
+.pet-mile:disabled { cursor: default; }
+
+.pet-codex-group { margin-top: calc(var(--u) * 14); }
+.pet-codex-title {
+  display: flex; align-items: center; gap: calc(var(--u) * 8);
+  font-size: calc(var(--u) * 13);
+  font-weight: 700;
+  color: #38494b;
+  margin-bottom: calc(var(--u) * 8);
+}
+.pet-codex-title span {
+  padding: calc(var(--u) * 2) calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 8);
+  font-size: calc(var(--u) * 11);
+  background: #eceae0;
+  color: #4a5a5c;
+}
+.pet-codex-title span.pet-codex-mythic { background: #f6ecdc; color: #a1520f; }
+.pet-codex-title span.pet-codex-disaster { background: #f7e2de; color: #8E3A34; }
+.pet-codex-title i { font-style: normal; font-size: calc(var(--u) * 12); color: #8a8a78; }
+
+.pet-codex-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--u) * 10);
+}
+@media (max-width: 899px) { .pet-codex-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 559px) { .pet-codex-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.pet-codex-card {
+  display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 12);
+  background: #fffdf6;
+  border: calc(var(--u) * 1) solid #eee6d2;
+}
+.pet-codex-card.is-grey { filter: grayscale(1); opacity: .6; }
+.pet-codex-card.is-grey .pet-codex-fig { background: #f2efe6; }
+.pet-codex-fig {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: calc(var(--u) * 10);
+  background: #fbf7ec;
+  overflow: hidden;
+}
+.pet-codex-fig img { width: 100%; height: 100%; object-fit: contain; }
+.pet-codex-name {
+  font-size: calc(var(--u) * 12);
+  color: #38494b;
+  max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pet-codex-lv { font-size: calc(var(--u) * 10); color: #8a8a78; }
+.pet-codex-btn {
+  margin-top: calc(var(--u) * 2);
+  padding: calc(var(--u) * 3) calc(var(--u) * 10);
+  border: calc(var(--u) * 1) solid #d9cdb2;
+  border-radius: calc(var(--u) * 9);
+  background: #fff;
+  color: #a1520f;
+  font: inherit; font-size: calc(var(--u) * 11); font-weight: 700;
+  cursor: pointer;
+}
+.pet-codex-btn.poor { color: #b6b6a2; border-color: #ece6d8; }
+.pet-codex-btn.on { color: #2a8c82; border-color: #cfe6df; background: #eef7f4; cursor: default; }
+.pet-codex-btn.lock { color: #8a8a78; border-color: #ece6d8; background: #f8f6ef; cursor: default; }
