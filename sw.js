@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v157';
+const CACHE = 'sp-cache-v158';
 const ASSETS = [
   './',
   './index.html',
@@ -635,6 +635,15 @@ const ASSETS = [
   // v247：宠物微笑精灵图运行时（精灵图本身不进预缓存，首次用到时按需缓存）
   './css/pet-smile.css',
   './js/pet-smile-data.js',
+  // v275: decoder / reset encoder item icons + brand logo
+  './assets/items/decoder-512.webp',
+  './assets/items/incubator-512.webp',
+  './assets/items/cloner-512.webp',
+  './assets/items/reset-512.webp',
+  './assets/items/gene-512.webp',
+  './assets/items/timebox-512.webp',
+  './assets/items/tweezers-512.webp',
+  './assets/brand/xingchong-logo-1024.webp',
   './js/pet-smile-sprite.js',
 ];
 

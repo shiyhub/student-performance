@@ -61,6 +61,31 @@
   };
 
   var EGG_SRC = 'assets/pets/egg.webp';
+  var BRAND_SRC = 'assets/brand/xingchong-logo-1024.webp';
+
+  /* 背包道具图标：线上 512 位图，key 与素材文件名并非一一对应 */
+  var ITEM_ICON = {
+    decoder: 'decoder',
+    incubator: 'incubator',
+    dna_cloner: 'cloner',
+    reset: 'reset',
+    gene: 'gene',
+    timebox: 'timebox',
+    tweezers: 'tweezers'
+  };
+
+  /* 回收价目只用于界面预估，实际到账以 pet_recycle 的返回为准 */
+  var RESET_PRICE = { normal: 25, mythic: 40, disaster: 40 };
+  var RESET_COOL = 28800;
+
+  function itemIcon(key) {
+    var k = ITEM_ICON[key] || key;
+    return '<img class="pet-item-ico" src="assets/items/' + k + '-512.webp" alt="" loading="lazy">';
+  }
+
+  function resetPrice(tier) {
+    return RESET_PRICE[String(tier)] || RESET_PRICE.normal;
+  }
   /* 乐园只有第一行三个栏位。服务端 165 号补丁是硬上限，这里是兜底与显示 */
   var PARK_MAX = 3;
 
@@ -113,6 +138,8 @@
     bagTab: 'pets',    // pets 伙伴 / eggs 蛋 / items 道具 / codex 图鉴
     tickTimer: 0,      // 孵化倒计时
     shopSeq: 0,
+    resetSel: [],      // 重置弹窗里已选中的 pet_key（最多 2）
+    pendingEgg: null,  // 正在确认回收的蛋 id
     catalog: null,     // pet_shop_catalog：能量价目录
     catSeq: 0,
     codex: null,       // pet_get_codex：图鉴
@@ -611,7 +638,9 @@
     var food = (h.food || {});
     return '' +
       '<div class="pet-topbar">' +
-        '<div class="pet-brand"><span class="pet-brand-dot"></span>星宠乐园</div>' +
+        '<div class="pet-brand"><span class="pet-brand-dot"></span>' +
+          '<img class="pet-brand-img" src="' + BRAND_SRC + '" alt="星宠乐园">' +
+        '</div>' +
         '<nav class="pet-menu" id="petMenu">' +
           '<button type="button" data-tab="grow"' + (st.tab === 'grow' ? ' class="on"' : '') + '>培养</button>' +
           '<button type="button" data-tab="shop"' + (st.tab === 'shop' ? ' class="on"' : '') + '>商店</button>' +
@@ -1201,6 +1230,7 @@
         (energy < geneCost ? ' disabled title="还差 ' + (geneCost - energy) + ' 星宠能量"' : '') + '>' +
         '兑基因码 <i>' + geneCost + '</i></button>' +
     '</div>';
+    html += flowHTML(0);
     html += '<div class="pet-shop-tip">本店只用星宠能量结算；星光值可在右上角按 1:1 兑换。</div>';
 
     html += '<section class="shop-group"><div class="shop-group-title">星宠口粮</div><div class="shop-grid">';
@@ -1479,7 +1509,8 @@
       '<div class="pet-bag-tabs" id="petBagTabs">' +
         '<button type="button" data-bagtab="pets"' + (st.bagTab === 'pets' ? ' class="on"' : '') + '>伙伴 <i>' + pets.length + '</i></button>' +
         '<button type="button" data-bagtab="eggs"' + (st.bagTab === 'eggs' ? ' class="on"' : '') + '>蛋 <i>' + eggs.length + '</i></button>' +
-        '<button type="button" data-bagtab="items"' + (st.bagTab === 'items' ? ' class="on"' : '') + '>道具 <i>' + (inc + tbox + twz + num(st.home && st.home.gene)) + '</i></button>' +
+        '<button type="button" data-bagtab="items"' + (st.bagTab === 'items' ? ' class="on"' : '') + '>道具 <i>' + (inc + tbox + twz + num(st.home && st.home.gene) +
+            bagItem('decoder') + bagItem('reset') + bagItem('dna_cloner')) + '</i></button>' +
         '<button type="button" data-bagtab="codex"' + (st.bagTab === 'codex' ? ' class="on"' : '') + '>图鉴 <i>' + codexCount() + '</i></button>' +
       '</div>' +
       '<div class="pet-bag-body" id="petBagBody"></div>';
@@ -1539,6 +1570,19 @@
         render();
       });
     });
+    /* 蛋：解析基因 / 回收蛋 / 打开重置编码器 */
+    Array.prototype.forEach.call(box.querySelectorAll('[data-decode]'), function (btn) {
+      btn.addEventListener('click', function () { decodeEgg(btn.getAttribute('data-decode'), btn); });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-recycle-egg]'), function (btn) {
+      btn.addEventListener('click', function () {
+        askRecycleEgg(btn.getAttribute('data-recycle-egg'), num(btn.getAttribute('data-gain')));
+      });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-open-reset]'), function (nd) {
+      nd.addEventListener('click', openReset);
+    });
+
     /* 图鉴：克隆 / 领里程碑 */
     Array.prototype.forEach.call(box.querySelectorAll('[data-clone]'), function (btn) {
       btn.addEventListener('click', function () { openClone(btn.getAttribute('data-clone')); });
@@ -1562,6 +1606,7 @@
     var used = pets.filter(function (o) { return o.placed !== false; }).length;
     var full = used >= max;
     return '<div class="pet-bag-hint">乐园只有 ' + max + ' 个栏位（已摆 ' + used + '/' + max + '）；摆着的会出现在共同生活区，收回的只留在这里。</div>' +
+      resetBarHTML() +
       '<div class="pet-bag-grid">' +
       pets.map(function (o) {
         var sp = { baby_img: o.baby_img, adult_img: o.adult_img, skin_img: o.skin_img,
@@ -1589,41 +1634,76 @@
         '<button type="button" class="pet-bag-btn" data-bag-goto="1">去商店买一颗</button></div>';
     }
     var tbox = bagItem('timebox'), twz = bagItem('tweezers');
-    return '<div class="pet-bag-hint">指定蛋用星宠孵化器直接打开；盲盒蛋要孵化 6 小时，可以用道具加速。</div>' +
+    var dec = bagItem('decoder'), rst = bagItem('reset');
+
+    return flowHTML(1) +
+      '<div class="pet-bag-hint">盲盒蛋先「解析基因」再等孵化；指定蛋用星宠孵化器直接打开。</div>' +
       '<div class="pet-bag-eggs">' +
       eggs.map(function (e) {
         var ready = !!e.ready;
         var left = num(e.remain_sec);
-        var html = '<div class="pet-bag-egg' + (ready ? ' ready' : '') + '">' +
-          '<span class="pet-bag-eggfig">' +
-            (e.is_blind || !e.img
-              ? '<img src="' + EGG_SRC + '" alt="" loading="lazy">'
-              : '<img src="' + esc(e.img) + '" alt="" loading="lazy">') +
+        var known = !e.is_blind || (!!e.revealed && !e.rare);
+        var rare = !!e.is_blind && !!e.revealed && !!e.rare;
+        var fig = e.is_blind ? (known ? (e.reveal_img || EGG_SRC) : EGG_SRC) : (e.img || EGG_SRC);
+        var nm = e.is_blind
+          ? (known ? (e.reveal_name || '已识别星宠') : (rare ? '？？？' : '盲盒星宠蛋'))
+          : (e.name || '星宠蛋');
+        var tag = e.is_blind
+          ? (rare ? '<em class="pet-tag-blind">稀有基因</em>'
+                  : (known ? '<em class="pet-tag-known">已识别</em>' : '<em class="pet-tag-blind">盲盒</em>'))
+          : '<em class="pet-tag-named">指定</em>';
+
+        var html = '<div class="pet-bag-egg' + (ready ? ' ready' : '') +
+            (rare ? ' is-rare' : '') + (e.is_blind && known ? ' is-known' : '') + '">' +
+          '<span class="pet-bag-eggfig' + (rare ? ' is-q' : '') + '">' +
+            (rare ? '' : '<img src="' + esc(fig) + '" alt="" loading="lazy">') +
+            (rare ? '<span class="pet-egg-q" aria-hidden="true">？</span>' : '') +
           '</span>' +
           '<div class="pet-bag-eggmain">' +
-            '<div class="pet-bag-eggname">' + esc(e.name || '星宠蛋') +
-              (e.is_blind ? '<em class="pet-tag-blind">盲盒</em>' : '<em class="pet-tag-named">指定</em>') +
-            '</div>';
+            '<div class="pet-bag-eggname">' + esc(nm) + tag + '</div>';
+
+        if (e.is_blind && !e.revealed) {
+          html += '<div class="pet-bag-eggstate">基因未解析</div>';
+        } else if (rare) {
+          html += '<div class="pet-bag-eggstate">稀有基因 · 形象未知</div>';
+        } else if (e.is_blind) {
+          html += '<div class="pet-bag-eggstate">基因已解析</div>';
+        } else {
+          html += '<div class="pet-bag-eggstate">用星宠孵化器可以直接打开</div>';
+        }
+
         if (e.is_blind) {
           html += '<div class="pet-bag-eggstate" data-egg-state="' + esc(e.id) + '">' +
-            (ready ? '孵化完成，可以打开了' : '孵化中，还需 <b data-egg-left="' + esc(e.id) + '">' + fmtLeft(left) + '</b>') +
+            (ready ? '孵化完成，可以打开了'
+                   : '孵化中，还需 <b data-egg-left="' + esc(e.id) + '">' + fmtLeft(left) + '</b>') +
           '</div>';
           if (!ready) {
             html += '<div class="pet-bag-eggtip">已加速 ' + Math.round(num(e.speedup_sec) / 3600) + ' 小时</div>';
           }
-        } else {
-          html += '<div class="pet-bag-eggstate">用星宠孵化器可以直接打开</div>';
         }
+
         html += '</div><div class="pet-bag-eggacts">';
-        if (ready) {
+        if (e.is_blind && !e.revealed) {
+          html += '<button type="button" class="pet-bag-btn primary" data-decode="' + esc(e.id) + '"' +
+            (dec > 0 ? '' : ' disabled') + '>' + (dec > 0 ? '解析基因' : '需要解码仪') + '</button>';
+          if (ready) {
+            html += '<button type="button" class="pet-bag-btn ghost mini" data-hatch="' + esc(e.id) + '">直接打开</button>';
+          } else {
+            html += '<button type="button" class="pet-bag-btn ghost mini" data-speed="timebox" data-egg="' + esc(e.id) + '"' +
+              (tbox > 0 ? '' : ' disabled') + '>加速 ×' + tbox + '</button>';
+          }
+        } else if (ready) {
           html += '<button type="button" class="pet-bag-btn primary" data-hatch="' + esc(e.id) + '">' +
             (e.is_blind ? '打开' : '用孵蛋器打开') + '</button>';
         } else {
           html += '<button type="button" class="pet-bag-btn" data-speed="timebox" data-egg="' + esc(e.id) + '"' +
             (tbox > 0 ? '' : ' disabled') + '>时空孵化箱 ×' + tbox + '</button>' +
             '<button type="button" class="pet-bag-btn" data-speed="tweezers" data-egg="' + esc(e.id) + '"' +
-            (twz > 0 ? '' : ' disabled') + '>镊子 ×' + twz + '</button>' +
-            (tbox + twz === 0 ? '<button type="button" class="pet-bag-btn ghost" data-bag-goto="1">去买加速道具</button>' : '');
+            (twz > 0 ? '' : ' disabled') + '>镊子 ×' + twz + '</button>';
+        }
+        if (rst > 0 && num(e.recycle_gain) > 0) {
+          html += '<button type="button" class="pet-bag-btn ghost mini" data-recycle-egg="' + esc(e.id) +
+            '" data-gain="' + num(e.recycle_gain) + '">回收 +' + num(e.recycle_gain) + '</button>';
         }
         html += '</div></div>';
         return html;
@@ -1631,69 +1711,54 @@
       '</div>';
   }
 
+  /* 道具卡：顺序按使用流程排 —— 解码 → 孵化 → 克隆 → 回收 → 加速 */
+  var BAG_ITEMS = [
+    ['decoder', '基因解码仪', '识别盲盒蛋里的基因；普通星宠直接看清，稀有的只出一枚问号', '永久'],
+    ['incubator', '星宠孵化器', '打开指定星宠蛋；盲盒蛋要等孵化 6 小时', '永久'],
+    ['dna_cloner', '基因解码克隆器', '用 1 枚星宠基因码解出一颗指定星宠蛋', '永久'],
+    ['reset', '基因重置编码器', '把星宠反逆转成星宠能量；2 个席位各 8 小时冷却', '永久'],
+    ['gene', '星宠基因码', '在背包图鉴里选一只星宠克隆', ''],
+    ['timebox', '时空孵化箱', '让孵化中的盲盒蛋提前 3 小时出壳', ''],
+    ['tweezers', '镊子', '让孵化中的盲盒蛋提前 3 小时出壳', '']
+  ];
+
   function bagItemsHTML() {
-    var inc = bagItem('incubator'), tbox = bagItem('timebox'), twz = bagItem('tweezers');
-    var gene = bagItem('gene');
-    var cloner = bagItem('dna_cloner');
     var seeds = bagSeeds();
-    return '<div class="pet-bag-items">' +
-      '<div class="pet-bag-item">' +
-        '<span class="pet-bag-itemico" style="background:#efe7ff;color:#6b4bb8">' + ico('key', 'ico-2x') + '</span>' +
-        '<div class="pet-bag-itemmain">' +
-          '<div class="pet-bag-itemname">基因解码克隆器 <em class="pet-tag-perm">永久</em></div>' +
-          '<div class="pet-bag-itemnote">用 1 枚星宠基因码解出一颗指定星宠蛋，不会消耗</div>' +
-        '</div>' +
-        '<span class="pet-bag-qty">×' + (cloner > 0 ? 1 : 0) + '</span>' +
-      '</div>' +
-      '<div class="pet-bag-item">' +
-        '<span class="pet-bag-itemico" style="background:#eaf7f4;color:#2a8c82">' + ico('star', 'ico-2x') + '</span>' +
-        '<div class="pet-bag-itemmain">' +
-          '<div class="pet-bag-itemname">星宠基因码</div>' +
-          '<div class="pet-bag-itemnote">在背包图鉴里选一只星宠克隆</div>' +
-        '</div>' +
-        '<span class="pet-bag-qty">×' + gene + '</span>' +
-      '</div>' +
-      '<div class="pet-bag-item">' +
-        '<span class="pet-bag-itemico" style="background:#fff5e3;color:#c98a1b">' + ico('home', 'ico-2x') + '</span>' +
-        '<div class="pet-bag-itemmain">' +
-          '<div class="pet-bag-itemname">星宠孵化器 <em class="pet-tag-perm">永久</em></div>' +
-          '<div class="pet-bag-itemnote">每人一个，打开指定蛋时使用，不会消耗</div>' +
-        '</div>' +
-        '<span class="pet-bag-qty">×' + inc + '</span>' +
-      '</div>' +
-      '<div class="pet-bag-item">' +
-        '<span class="pet-bag-itemico" style="background:#eef4ff;color:#3b6fd6">' + ico('hourglass', 'ico-2x') + '</span>' +
-        '<div class="pet-bag-itemmain">' +
-          '<div class="pet-bag-itemname">时空孵化箱</div>' +
-          '<div class="pet-bag-itemnote">让孵化中的盲盒蛋提前 3 小时出壳</div>' +
-        '</div>' +
-        '<span class="pet-bag-qty">×' + tbox + '</span>' +
-      '</div>' +
-      '<div class="pet-bag-item">' +
-        '<span class="pet-bag-itemico" style="background:#eef4ff;color:#3b6fd6">' + ico('key', 'ico-2x') + '</span>' +
-        '<div class="pet-bag-itemmain">' +
-          '<div class="pet-bag-itemname">镊子</div>' +
-          '<div class="pet-bag-itemnote">让孵化中的盲盒蛋提前 3 小时出壳</div>' +
-        '</div>' +
-        '<span class="pet-bag-qty">×' + twz + '</span>' +
-      '</div>' +
+    var qty = {};
+    BAG_ITEMS.forEach(function (it) { qty[it[0]] = bagItem(it[0]); });
+    return '<div class="pet-bag-hint">解码仪、孵化器、克隆器、重置编码器每人一件，永久不消耗。</div>' +
+      '<div class="pet-bag-items">' +
+      BAG_ITEMS.map(function (it) {
+        var k = it[0];
+        var forever = it[3] !== '';
+        return '<div class="pet-bag-item' + (k === 'reset' ? ' is-reset' : '') + '"' +
+            (k === 'reset' ? ' data-open-reset="1"' : '') + '>' +
+          '<span class="pet-bag-itemico is-art">' + itemIcon(k) + '</span>' +
+          '<div class="pet-bag-itemmain">' +
+            '<div class="pet-bag-itemname">' + it[1] +
+              (forever ? ' <em class="pet-tag-perm">永久</em>' : '') + '</div>' +
+            '<div class="pet-bag-itemnote">' + it[2] + '</div>' +
+          '</div>' +
+          '<span class="pet-bag-qty">×' + (forever ? (qty[k] > 0 ? 1 : 0) : qty[k]) + '</span>' +
+        '</div>';
+      }).join('') +
       (seeds.length
         ? '<div class="pet-bag-sub">植物种子</div>' +
-          seeds.map(function (s) {
-            var src = s.img_small || s.img || '';
+          seeds.map(function (sd) {
+            var src = sd.img_small || sd.img || '';
             return '<div class="pet-bag-item">' +
               '<span class="pet-bag-itemico is-img">' +
                 (src ? '<img src="' + esc(src) + '" alt="" loading="lazy">' : ico('leaf', 'ico-2x')) +
               '</span>' +
               '<div class="pet-bag-itemmain">' +
-                '<div class="pet-bag-itemname">' + esc(s.name) + '</div>' +
-                '<div class="pet-bag-itemnote">' + esc(s.note || '') + '</div>' +
+                '<div class="pet-bag-itemname">' + esc(sd.name) + '</div>' +
+                '<div class="pet-bag-itemnote">' + esc(sd.note || '') + '</div>' +
               '</div>' +
-              '<span class="pet-bag-qty">×' + num(s.held) + '</span>' +
+              '<span class="pet-bag-qty">×' + num(sd.held) + '</span>' +
             '</div>';
           }).join('')
         : '') +
-      (tbox + twz === 0
+      (qty.timebox + qty.tweezers === 0
         ? '<button type="button" class="pet-bag-btn ghost" data-bag-goto="1">去商店买加速道具</button>'
         : '') +
     '</div>';
@@ -1702,11 +1767,22 @@
   /* 孵化倒计时：每秒把剩余秒数减一，只改文字，不整块重画 */
   function startTick() {
     stopTick();
-    if (!st.bagOpen || st.bagTab !== 'eggs') return;
-    var eggs = bagEggs();
-    if (!eggs.some(function (e) { return !e.ready; })) return;
+    var eggs = (st.bagOpen && st.bagTab === 'eggs') ? bagEggs() : [];
+    var pending = eggs.filter(function (e) { return !e.ready; });
+    var seats = document.querySelectorAll('[data-seat-left]');
+    if (!pending.length && !seats.length) return;
     st.tickTimer = setInterval(function () {
-      if (!st.bagOpen) { stopTick(); return; }
+      /* 重置席位：各自倒计时，到点自己回到「可用」 */
+      Array.prototype.forEach.call(document.querySelectorAll('[data-seat-left]'), function (nd) {
+        var left = Math.max(0, num(nd.getAttribute('data-seat-left')) - 1);
+        nd.textContent = left > 0 ? fmtLeft(left) : '可用';
+        if (left > 0) nd.setAttribute('data-left', String(left));
+        else {
+          nd.removeAttribute('data-seat-left');
+          if (nd.parentNode) nd.parentNode.classList.remove('busy');
+        }
+      });
+      if (!st.bagOpen || st.bagTab !== 'eggs') return;
       var becameReady = false;
       eggs.forEach(function (e) {
         if (e.ready) return;
@@ -1716,8 +1792,8 @@
       if (becameReady) { renderBagBody(); return; }
       eggs.forEach(function (e) {
         if (e.ready) return;
-        var n = el.bagCard && el.bagCard.querySelector('[data-egg-left="' + e.id + '"]');
-        if (n) n.textContent = fmtLeft(e.remain_sec);
+        var nd = el.bagCard && el.bagCard.querySelector('[data-egg-left="' + e.id + '"]');
+        if (nd) nd.textContent = fmtLeft(e.remain_sec);
       });
     }, 1000);
   }
@@ -2061,6 +2137,248 @@
         sound('oops');
         say('领取失败，请检查网络后重试');
       });
+  }
+
+  /* ---------- 流程：买蛋 → 解析 → 孵化 → 回收 ---------- */
+  var FLOW_STEPS = [
+    ['买蛋', '星宠商店'],
+    ['解析', '解码仪'],
+    ['孵化', '孵化器'],
+    ['回收', '重置编码器']
+  ];
+  /* active：当前所在环节（0 起）。节点按 --i 依次亮起，一轮 2.6 秒后停住 */
+  function flowHTML(active) {
+    var on = typeof active === 'number' ? active : -1;
+    return '<div class="pet-flow">' +
+      FLOW_STEPS.map(function (it, i) {
+        return (i > 0 ? '<i class="pet-flow-line" style="--i:' + i + '"></i>' : '') +
+          '<div class="pet-flow-node' + (i === on ? ' on' : '') + '" style="--i:' + i + '">' +
+            '<b>' + it[0] + '</b><span>' + it[1] + '</span>' +
+          '</div>';
+      }).join('') +
+    '</div>';
+  }
+
+  /* ---------- 基因解码仪：解析一颗盲盒蛋 ---------- */
+  function decodeEgg(id, btn) {
+    if (st.busy) return;
+    var who = D.getWho();
+    st.busy = true;
+    if (btn) btn.disabled = true;
+    D.rpc('pet_egg_decode', { p_class: who.cls, p_student: who.name, p_egg_id: id })
+      .then(function (r) {
+        st.busy = false;
+        if (btn) btn.disabled = false;
+        if (!r || r.ok === false) {
+          sound('oops');
+          if (r && r.reason === 'no_decoder') say('背包里没有基因解码仪');
+          else if (r && r.reason === 'not_blind') say('指定蛋本来就知道是什么');
+          else if (r && r.reason === 'already_used') say('这颗蛋已经开过了');
+          else say('解析失败，请稍后再试');
+          return null;
+        }
+        sound('tap');
+        openDecodeResult(r);
+        return loadBag().then(function () { if (st.bagOpen) renderBag(); });
+      })
+      .catch(function () {
+        st.busy = false;
+        if (btn) btn.disabled = false;
+        sound('oops');
+        say('解析失败，请检查网络后重试');
+      });
+  }
+
+  function openDecodeResult(r) {
+    var rare = !!r.rare;
+    openModal({
+      kind: 'decode',
+      shiny: rare,
+      eggFirst: true,
+      title: rare ? '？？？' : '解出来了：' + esc(r.name || ''),
+      sub: rare
+        ? '基因序列被一层星雾包着，只看得出它不属于普通星宠。'
+        : '这颗蛋孵出来就是它，孵化进度不受影响。',
+      img: rare ? EGG_SRC : (r.img || EGG_SRC),
+      tag: '基因解码仪',
+      tagCls: rare ? ' hidden-tag' : '',
+      actions: [{ label: '知道了', fn: closeModal }]
+    });
+  }
+
+  /* ---------- 基因重置编码器：席位 / 选择 / 回收 ---------- */
+  function seatRowHTML(slots) {
+    var list = (slots && slots.length) ? slots
+      : [{ slot: 1, busy: false, remain_sec: 0 }, { slot: 2, busy: false, remain_sec: 0 }];
+    return '<div class="pet-seats">' + list.map(function (se) {
+      return '<span class="pet-seat' + (se.busy ? ' busy' : '') + '">' +
+        '<i>席位 ' + num(se.slot) + '</i>' +
+        (se.busy
+          ? '<b data-seat-left="' + num(se.remain_sec) + '">' + fmtLeft(se.remain_sec) + '</b>'
+          : '<b>可用</b>') +
+      '</span>';
+    }).join('') + '</div>';
+  }
+
+  function freeSeats() {
+    var slots = (st.bag && st.bag.reset_slots) || [];
+    return slots.filter(function (x) { return !x.busy; }).length;
+  }
+
+  function resetSum() {
+    var pets = (st.bag && st.bag.pets) || [];
+    var sum = 0;
+    (st.resetSel || []).forEach(function (k2) {
+      var p = pets.filter(function (x) { return x.pet_key === k2; })[0];
+      if (p) sum += resetPrice(p.tier);
+    });
+    return sum;
+  }
+
+  function updateResetSum() {
+    var box = $('petRstSum');
+    if (box) {
+      box.innerHTML = (st.resetSel && st.resetSel.length)
+        ? '已选 <b>' + st.resetSel.length + '</b> 只 · 可得 <b>' + resetSum() + '</b> 星宠能量'
+        : '还没选';
+    }
+    var go = $('petModalActions') && $('petModalActions').querySelector('.pet-btn-danger');
+    if (go) go.disabled = !(st.resetSel && st.resetSel.length) || st.resetSel.length > freeSeats();
+  }
+
+  function openReset() {
+    var b = st.bag;
+    var pets = (b && b.pets) || [];
+    if (!pets.length) { say('还没有可以回收的星宠'); return; }
+    var slots = (b && b.reset_slots) || [];
+    var free = slots.filter(function (x) { return !x.busy; }).length;
+    st.resetSel = [];
+    sound('tap');
+    openModal({
+      kind: 'reset',
+      noImg: true,
+      tag: '基因重置编码器',
+      title: '基因重置',
+      sub: '<div class="pet-rst">' +
+        seatRowHTML(slots) +
+        '<div class="pet-rst-hint">一次最多 2 只；普通 25、神话与天灾 40 星宠能量。用掉的席位各自冷却 8 小时，没用到的席位不进冷却。</div>' +
+        (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '') +
+        '<div class="pet-rst-list">' + pets.map(function (p) {
+          var sp = { baby_img: p.baby_img, adult_img: p.adult_img, skin_img: p.skin_img,
+                     stages: p.stages, tier: p.tier };
+          var tier = String(p.tier || 'normal');
+          var tierCn = tier === 'disaster' ? '天灾' : (tier === 'mythic' ? '神话' : '普通');
+          return '<button type="button" class="pet-rst-item" data-rst="' + esc(p.pet_key) + '">' +
+            '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form)) + '" alt="" loading="lazy"></span>' +
+            '<span class="pet-rst-txt"><b>' + esc(p.name || p.pet_key) + '</b>' +
+              '<em class="t-' + tier + '">' + tierCn + ' · Lv.' + num(p.level) + '</em></span>' +
+            '<span class="pet-rst-gain">+' + resetPrice(p.tier) + '</span>' +
+          '</button>';
+        }).join('') + '</div>' +
+        '<div class="pet-rst-sum" id="petRstSum">还没选</div>' +
+      '</div>',
+      actions: [
+        { label: '确认重置', cls: 'btn-primary pet-btn-danger', fn: doReset },
+        { label: '再想想', cls: 'btn-ghost', fn: closeModal }
+      ]
+    });
+
+    Array.prototype.forEach.call(el.card.querySelectorAll('[data-rst]'), function (nd) {
+      nd.addEventListener('click', function () {
+        var k2 = nd.getAttribute('data-rst');
+        var i = st.resetSel.indexOf(k2);
+        if (i >= 0) st.resetSel.splice(i, 1);
+        else if (st.resetSel.length >= 2) { say('一次最多 2 只'); return; }
+        else st.resetSel.push(k2);
+        nd.classList.toggle('on');
+        updateResetSum();
+      });
+    });
+    updateResetSum();
+    startTick();
+  }
+
+  function doReset() {
+    if (!st.resetSel || !st.resetSel.length) { say('先选一只'); return; }
+    runRecycle(st.resetSel.slice(), []);
+  }
+
+  function askRecycleEgg(id, gain) {
+    if (freeSeats() === 0) { say('两个席位都在冷却'); return; }
+    st.pendingEgg = id;
+    sound('tap');
+    openModal({
+      kind: 'recycleEgg',
+      noImg: true,
+      tag: '基因重置编码器',
+      title: '回收这颗蛋？',
+      sub: '<div class="pet-rst">' + seatRowHTML(st.bag && st.bag.reset_slots) +
+        '<div class="pet-rst-hint">蛋会消失，换回 <b>+' + num(gain) + '</b> 星宠能量；占一个席位，8 小时后才能再用。</div></div>',
+      actions: [
+        { label: '回收', cls: 'btn-primary pet-btn-danger', fn: function () { runRecycle([], [st.pendingEgg]); } },
+        { label: '再想想', cls: 'btn-ghost', fn: closeModal }
+      ]
+    });
+    startTick();
+  }
+
+  function runRecycle(pets, eggs) {
+    if (st.busy) return;
+    var who = D.getWho();
+    st.busy = true;
+    var go = $('petModalActions') && $('petModalActions').querySelector('.pet-btn-danger');
+    if (go) go.disabled = true;
+    D.rpc('pet_recycle', {
+      p_class: who.cls, p_student: who.name,
+      p_pets: pets || [], p_eggs: eggs || []
+    })
+      .then(function (r) {
+        st.busy = false;
+        if (go) go.disabled = false;
+        if (!r || r.ok === false) {
+          sound('oops');
+          if (r && r.reason === 'cooling') say(r.free > 0 ? '只剩 ' + r.free + ' 个席位' : '两个席位都在冷却');
+          else if (r && r.reason === 'too_many') say('一次最多 2 个');
+          else if (r && r.reason === 'no_reset') say('背包里没有基因重置编码器');
+          else if (r && r.reason === 'nothing') say('先选一样东西');
+          else say('回收失败，请稍后再试');
+          return null;
+        }
+        sound('success');
+        closeModal();
+        if (st.bag) st.bag.reset_slots = r.slots || st.bag.reset_slots;
+        if (st.home) st.home.energy = num(r.energy);
+        if (st.catalog) st.catalog.energy = num(r.energy);
+        var chip = $('petEnergyNum');
+        if (chip) chip.textContent = num(r.energy);
+        say('换回 ' + num(r.gained) + ' 星宠能量');
+        return loadBag().then(function () {
+          if (st.bagOpen) renderBag();
+          else if (st.tab === 'shop') render();
+        });
+      })
+      .catch(function () {
+        st.busy = false;
+        if (go) go.disabled = false;
+        sound('oops');
+        say('回收失败，请检查网络后重试');
+      });
+  }
+
+  /* 伙伴页顶部的重置入口 */
+  function resetBarHTML() {
+    var have = bagItem('reset');
+    var free = freeSeats();
+    return '<div class="pet-rst-bar" data-open-reset="1" title="打开基因重置编码器">' +
+      '<span class="pet-rst-barico">' + itemIcon('reset') + '</span>' +
+      '<div class="pet-rst-barmain">' +
+        '<b>基因重置编码器</b>' +
+        '<em>' + (have > 0
+          ? '可用席位 ' + free + ' / 2 · 普通 25、神话与天灾 40'
+          : '背包里没有重置编码器') + '</em>' +
+      '</div>' +
+      '<span class="pet-rst-arrow">›</span>' +
+    '</div>';
   }
 
   /* ---------- 弹窗 ---------- */

@@ -86,7 +86,7 @@
   gap: calc(var(--u) * 12); margin-bottom: calc(var(--u) * 14);
 }
 .pet-brand {
-  display: flex; align-items: center; gap: calc(var(--u) * 8);
+  display: flex; align-items: center; gap: calc(var(--u) * 13);
   font-size: calc(var(--u) * 20); font-weight: 900; color: #1c2422; letter-spacing: .5px;
 }
 .pet-brand-dot {
@@ -674,8 +674,11 @@
   display: flex; gap: calc(var(--u) * 6);
   padding: calc(var(--u) * 10) calc(var(--u) * 18) 0;
   background: #fff; border-bottom: 1px solid #eef0ee;
+  overflow-x: auto; scrollbar-width: none;
 }
+.pet-bag-tabs::-webkit-scrollbar { display: none; }
 .pet-bag-tabs button {
+  flex: 0 0 auto; white-space: nowrap;
   display: inline-flex; align-items: center; gap: calc(var(--u) * 6);
   padding: calc(var(--u) * 9) calc(var(--u) * 16);
   border-radius: calc(var(--u) * 14) calc(var(--u) * 14) 0 0;
@@ -695,6 +698,7 @@
   padding: calc(var(--u) * 16) calc(var(--u) * 18) calc(var(--u) * 20);
 }
 .pet-bag-hint {
+  text-align: left;
   font-size: calc(var(--u) * 12.5); line-height: 1.6; color: #7f8f88;
   background: #f7fbf9; border-radius: calc(var(--u) * 12);
   padding: calc(var(--u) * 9) calc(var(--u) * 12);
@@ -858,7 +862,7 @@
   .pet-feedbtn { min-width: 200px; }
   .pet-bag-egg { flex-wrap: wrap; }
   .pet-bag-eggacts { width: 100%; flex-direction: row; flex-wrap: wrap; }
-  .pet-bag-eggacts .pet-bag-btn { flex: 1 1 calc(50% - 4px); }
+  .pet-bag-eggacts .pet-bag-btn { flex: 1 1 calc(50% - var(--u) * 3); min-width: 0; }
 }
 @media (max-width: 479px) {
   .pet-stagecard { min-height: 360px; }
@@ -1094,3 +1098,190 @@
 .pet-codex-btn.poor { color: #b6b6a2; border-color: #ece6d8; }
 .pet-codex-btn.on { color: #2a8c82; border-color: #cfe6df; background: #eef7f4; cursor: default; }
 .pet-codex-btn.lock { color: #8a8a78; border-color: #ece6d8; background: #f8f6ef; cursor: default; }
+
+/* ============================================================================
+ * v275 · 基因解码仪 / 基因重置编码器 / 四步流程
+ * ----------------------------------------------------------------------------
+ * 道具与标题改用 assets 下的 512 位图；蛋卡多一个「解析」状态；
+ * 回收走 2 个席位、各自 8 小时冷却。尺寸仍全部走 --u。
+ * ========================================================================== */
+
+/* 标题艺术字：左侧保留品牌圆点，字图按高度定、宽度自适应 */
+.pet-brand-img { height: calc(var(--u) * 52); width: auto; display: block; }
+
+/* 道具位图：容器方形圆槽，图标撑满后再留 2u 呼吸 */
+.pet-bag-itemico.is-art { background: #f7f5ff; overflow: hidden; padding: calc(var(--u) * 2); }
+.pet-item-ico { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pet-bag-item.is-reset { cursor: pointer; border-color: #dfe6f8; }
+.pet-bag-item.is-reset:hover { background: #f7f9ff; }
+
+/* 蛋卡：已识别 / 稀有 */
+.pet-tag-known {
+  font-style: normal;
+  font-size: calc(var(--u) * 10.5); font-weight: 800; border-radius: 999px;
+  padding: calc(var(--u) * 1) calc(var(--u) * 8);
+  background: #e9f7ff; color: #1c6b9c;
+}
+.pet-bag-eggfig { position: relative; }
+.pet-bag-egg.is-rare { background: #fbf8ff; border-color: #e4dcff; }
+.pet-bag-egg.is-known { background: #f9fdfb; border-color: #d9f0e6; }
+.pet-egg-q {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: calc(var(--u) * 38); font-weight: 900; color: #7a6ba8;
+  background: rgba(246, 243, 255, .86);
+}
+.pet-bag-btn.mini {
+  padding: calc(var(--u) * 6) calc(var(--u) * 8);
+  font-size: calc(var(--u) * 11.5);
+}
+
+/* 四步流程：节点依次入场，光点沿连线滑一轮就停（总时长 2.4s） */
+.pet-flow {
+  display: flex; align-items: center; gap: calc(var(--u) * 4);
+  max-width: calc(var(--u) * 760);
+  padding: calc(var(--u) * 10) calc(var(--u) * 12);
+  background: #fffdf7; border: 1px solid #f1e6cf; border-radius: calc(var(--u) * 14);
+  margin-bottom: calc(var(--u) * 10);
+  overflow: hidden;
+}
+.pet-flow-node {
+  flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1);
+  padding: calc(var(--u) * 5) calc(var(--u) * 9);
+  border-radius: calc(var(--u) * 10);
+  background: #f6f2e8;
+  animation: petFlowIn .46s ease both;
+  animation-delay: calc(var(--i) * .16s);
+}
+.pet-flow-node b { font-size: calc(var(--u) * 13); font-weight: 800; color: #4c5a55; line-height: 1.4; }
+.pet-flow-node span { font-size: calc(var(--u) * 10.5); color: #98a49f; line-height: 1.4; }
+.pet-flow-node.on { background: #ffe9c9; }
+.pet-flow-node.on b { color: #a1520f; }
+.pet-flow-line {
+  flex: 0 0 calc(var(--u) * 18); min-width: calc(var(--u) * 10);
+  height: calc(var(--u) * 2);
+  background: #ece3d0; position: relative;
+  animation: petFlowGrow .34s ease both;
+  animation-delay: calc(var(--i) * .16s - .08s);
+}
+.pet-flow-line::after {
+  content: ''; position: absolute; top: 50%; left: 0;
+  width: calc(var(--u) * 5); height: calc(var(--u) * 5); margin-top: calc(var(--u) * -2.5);
+  border-radius: 50%; background: #f0a92b; opacity: 0;
+  animation: petFlowDot 2.4s linear 1;
+  animation-delay: calc(var(--i) * .16s);
+}
+@keyframes petFlowIn {
+  from { opacity: 0; transform: translateY(calc(var(--u) * 6)); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes petFlowGrow {
+  from { transform: scaleX(0); transform-origin: left; }
+  to   { transform: scaleX(1); transform-origin: left; }
+}
+@keyframes petFlowDot {
+  0%   { opacity: 0; left: 0; }
+  8%   { opacity: 1; }
+  92%  { opacity: 1; }
+  100% { opacity: 0; left: 100%; }
+}
+
+/* 席位 */
+.pet-seats { display: flex; gap: calc(var(--u) * 8); }
+.pet-seat {
+  flex: 1 1 0;
+  display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 12);
+  background: #eef7f4; border: 1px solid #d5ece5;
+}
+.pet-seat i { font-style: normal; font-size: calc(var(--u) * 11); color: #6f827b; }
+.pet-seat b {
+  font-size: calc(var(--u) * 13); font-weight: 800; color: #1f7a68;
+  font-variant-numeric: tabular-nums;
+}
+.pet-seat.busy { background: #f8f3f0; border-color: #e9ddd6; }
+.pet-seat.busy i { color: #9b8b83; }
+.pet-seat.busy b { color: #a8664b; }
+
+/* 重置弹窗 */
+.pet-rst { display: flex; flex-direction: column; gap: calc(var(--u) * 10); }
+.pet-rst-hint { font-size: calc(var(--u) * 12.5); line-height: 1.6; color: #7f8f88; }
+.pet-rst-hint b { color: #d9821f; }
+.pet-rst-warn { font-size: calc(var(--u) * 12.5); font-weight: 700; color: #b3452b; }
+.pet-rst-list {
+  display: flex; flex-direction: column; gap: calc(var(--u) * 6);
+  max-height: calc(var(--u) * 260); overflow: auto;
+}
+.pet-rst-item {
+  display: flex; align-items: center; gap: calc(var(--u) * 10);
+  width: 100%; text-align: left;
+  padding: calc(var(--u) * 7) calc(var(--u) * 9);
+  border-radius: calc(var(--u) * 12);
+  background: #fbfdfc; border: calc(var(--u) * 1.5) solid #eef3f1;
+}
+.pet-rst-item.on { background: #fff3ef; border-color: #f0b8a8; }
+.pet-rst-fig {
+  flex: 0 0 auto; width: calc(var(--u) * 40); height: calc(var(--u) * 40);
+  border-radius: calc(var(--u) * 10); background: #fff; overflow: hidden;
+}
+.pet-rst-fig img { width: 100%; height: 100%; object-fit: contain; }
+.pet-rst-txt { flex: 1 1 auto; min-width: 0; }
+.pet-rst-txt b {
+  display: block; font-size: calc(var(--u) * 13.5); font-weight: 800; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pet-rst-txt em { font-style: normal; font-size: calc(var(--u) * 11); color: #8b9a94; }
+.pet-rst-txt em.t-mythic { color: #a8791b; }
+.pet-rst-txt em.t-disaster { color: #b3452b; }
+.pet-rst-gain {
+  flex: 0 0 auto; font-size: calc(var(--u) * 14); font-weight: 800; color: #d9821f;
+  font-variant-numeric: tabular-nums;
+}
+.pet-rst-sum { font-size: calc(var(--u) * 13); color: #5f746c; text-align: center; }
+.pet-rst-sum b { color: #d9821f; font-variant-numeric: tabular-nums; }
+
+/* 伙伴页顶部的重置入口 */
+.pet-rst-bar {
+  display: flex; align-items: center; gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 9) calc(var(--u) * 12);
+  border-radius: calc(var(--u) * 14);
+  background: #f5f7ff; border: 1px solid #e2e8fb;
+  margin-bottom: calc(var(--u) * 12);
+  cursor: pointer;
+}
+.pet-rst-bar:hover { background: #eef2ff; }
+.pet-rst-barico {
+  width: calc(var(--u) * 34); height: calc(var(--u) * 34);
+  border-radius: calc(var(--u) * 9); background: #fff; overflow: hidden;
+  padding: calc(var(--u) * 2);
+}
+.pet-rst-barico img { width: 100%; height: 100%; object-fit: contain; }
+.pet-rst-barmain { flex: 1 1 auto; min-width: 0; }
+.pet-rst-barmain b { display: block; font-size: calc(var(--u) * 13.5); font-weight: 800; color: #2f5bb3; }
+.pet-rst-barmain em { font-style: normal; font-size: calc(var(--u) * 11.5); color: #7b88a8; }
+.pet-rst-arrow { font-size: calc(var(--u) * 20); color: #a9b6d4; }
+
+/* 危险动作按钮：回收不可逆，用朱红 */
+.btn.pet-btn-danger { background: linear-gradient(135deg, #e4572e, #c1391c); color: #fff8f4; }
+.btn.pet-btn-danger[disabled] { opacity: .5; }
+
+/* 窄屏：流程条折成两行，连线隐藏 */
+@media (max-width: 559px) {
+  .pet-flow { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 6); }
+  .pet-flow-node { flex: none; }
+  .pet-flow-line { display: none; }
+  .pet-brand-img { height: calc(var(--u) * 26); }
+  .pet-bag-tabs { padding: calc(var(--u) * 8) calc(var(--u) * 10) 0; gap: calc(var(--u) * 4); }
+  .pet-bag-tabs button { padding: calc(var(--u) * 8) calc(var(--u) * 11); font-size: calc(var(--u) * 13); }
+}
+
+/* 说明文字左对齐（祖先有 text-align 继承，这里显式压回） */
+.pet-bag-itemnote { text-align: left; }
+.pet-bag-eggstate { text-align: left; }
+.pet-bag-eggtip { text-align: left; }
+
+/* 稀有蛋卡：不放蛋图，浅紫格子里只有一个问号 */
+.pet-bag-eggfig.is-q { background: #f6f3ff; }
+.pet-bag-eggfig.is-q .pet-egg-q { background: none; color: #8b7ab8; }
