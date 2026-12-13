@@ -78,6 +78,10 @@
   var RESET_PRICE = { normal: 25, mythic: 40, disaster: 40 };
   var RESET_COOL = 28800;
 
+  /* 基因码单价：以服务端 pet_shop_catalog().gene_cost 为准（现在 40），
+     这里只做兜底与图鉴页文案用，避免把数字写死在句子里 */
+  function genePrice() { return num(st && st.geneCost) || 40; }
+
   function itemIcon(key) {
     var k = ITEM_ICON[key] || key;
     return '<img class="pet-item-ico" src="assets/items/' + k + '-512.webp" alt="" loading="lazy">';
@@ -1213,7 +1217,8 @@
 
     var energy = num(cat.energy);
     var gene = num(cat.gene);
-    var geneCost = num(cat.gene_cost) || 30;
+    var geneCost = num(cat.gene_cost) || 40;
+    st.geneCost = geneCost;
     var foodItem = items.filter(function (x) { return x.item_type === 'pet_food'; })[0];
     var eggs = items.filter(function (x) { return x.item_type === 'pet_egg'; });
     var tools = items.filter(function (x) { return x.item_type === 'pet_tool'; });
@@ -1394,7 +1399,7 @@
     });
   }
 
-  /* 兑换星宠基因码（30 能量 / 枚，不限次数） */
+  /* 兑换星宠基因码（40 能量 / 枚，与指定蛋同价，不限次数） */
   function redeemGene(btn) {
     if (st.busy) return;
     var who = D.getWho();
@@ -2051,7 +2056,7 @@
     if (!sp) return;
     var gene = num(st.codex ? st.codex.gene : (st.home && st.home.gene));
     if (gene < 1) {
-      say('还没有星宠基因码，先用 30 星宠能量兑一枚');
+      say('还没有星宠基因码，先用 ' + genePrice() + ' 星宠能量兑一枚');
       return;
     }
     var img = sp.baby_img ? smallSrc(sp.baby_img) : (sp.adult_img || '');
