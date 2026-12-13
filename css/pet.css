@@ -1056,6 +1056,15 @@
 }
 .pet-codex-card.is-grey { filter: grayscale(1); opacity: .6; }
 .pet-codex-card.is-grey .pet-codex-fig { background: #f2efe6; }
+/* 未解锁的隐藏物种没有可展示的图：图区留一个问号，别让整格看起来像加载失败 */
+.pet-codex-fig:empty::before {
+  content: "？";
+  font-size: calc(var(--u) * 40);
+  font-weight: 700;
+  color: #ddd6c4;
+  line-height: 1;
+}
+.pet-codex-card.is-grey .pet-codex-name { font-weight: 600; color: #7d7a68; }
 .pet-codex-fig {
   width: 100%;
   aspect-ratio: 1 / 1;

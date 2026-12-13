@@ -1,14 +1,22 @@
-/* 宠物微笑精灵图（预渲染关键帧）——零依赖，直接挂在现有 .pet-fig 上，不改动 pet.js。
+/* 宠物表情层——零依赖，直接挂在现有 .pet-fig 上，不改动 pet.js。
  *
- * 原理：每只宠物一张 3 帧精灵图（半闭眼 → 闭眼笑 → 撒娇笑），只覆盖脸部一小块，
- * 运行时不做任何计算，只用 CSS 关键帧来回切帧；不微笑时这层是隐藏的，显示原图。
+ * 两种表情，按 key 分流：
+ *   1) 微笑（普通/神话宠物）：3 帧精灵图（半闭眼 → 闭眼笑 → 撒娇笑），只覆盖脸部一小块，
+ *      运行时不算任何坐标，只用 CSS 关键帧切帧。
+ *   2) 咆哮（天灾凶兽的成长 / 成熟 / 完全体）：不贴表情帧。整只前冲一下（同图复制一层做缩放），
+ *      缩放层与原图逐像素同源，边界不会露接缝，也不需要额外资源。
  *
- * 依赖：window.PET_SMILE（js/pet-smile-data.js）、css/pet-smile.css
- * 资源：assets/pets/smile/<宠物key>.webp
+ * 依赖：window.PET_SMILE / window.PET_ROAR（js/pet-smile-data.js）、css/pet-smile.css
+ * 资源：assets/pets/smile/<宠物key>.webp（仅微笑用）
  */
 (function (g) {
   'use strict';
   var DATA = g.PET_SMILE || {};
+  var ROAR = {};
+  (function () {
+    var arr = g.PET_ROAR || [];
+    for (var i = 0; i < arr.length; i++) ROAR[arr[i]] = 1;
+  })();
   var BASE = (g.PET_SMILE_BASE || 'assets/pets/smile/');
   var SEQ_MS = 2600;          // 与线上 setTimeout 2600ms 对齐
   var loaded = {};
@@ -26,6 +34,34 @@
     im.src = BASE + key + '.webp';
   }
 
+  /* 咆哮：复制一层同源图做缩放，进攻→带抖→收回；不新增资源、不产生接缝 */
+  function roar(fig, on) {
+    var cur = fig.querySelector('.pet-roar-layer');
+    if (!on) {
+      if (cur) cur.remove();
+      fig.dataset.roared = '';
+      return;
+    }
+    /* 撤层会触发 MutationObserver 重跑 layout，这里用标记挡住「撤了又加」的死循环：
+       一次触发只前冲一次，等 data-smile 归 0 才允许下一次 */
+    if (cur || fig.dataset.roared === '1') return;
+    var img = fig.querySelector('img');
+    if (!img) return;
+    var l = document.createElement('img');
+    l.className = 'pet-roar-layer';
+    l.setAttribute('aria-hidden', 'true');
+    l.alt = '';
+    l.src = img.getAttribute('src');
+    fig.dataset.roared = '1';
+    fig.appendChild(l);
+    var off = function () {
+      l.removeEventListener('animationend', off);
+      if (l.parentNode) l.remove();
+    };
+    l.addEventListener('animationend', off);
+    setTimeout(off, 1200);      /* 系统关掉动画时的兜底 */
+  }
+
   /* 把精灵图按 object-fit: contain 的实际内容区贴到图片上 */
   function layout(fig) {
     var img = fig.querySelector('img');
@@ -34,6 +70,11 @@
     var on = fig.getAttribute('data-smile') === '1';
     if (!img) return;
     var key = keyOf(img.getAttribute('src'));
+    if (ROAR[key]) {                 /* 凶兽后三阶段：不做微笑，改咆哮 */
+      if (sp) sp.remove();
+      roar(fig, on);
+      return;
+    }
     var d = DATA[key];
     /* 没有精灵图数据（egg / scene-bg 这类非宠物图）时保留 pet.js 的 SVG 贴片兜底，
        不要清空，否则会连原来的微笑一起弄丢 */

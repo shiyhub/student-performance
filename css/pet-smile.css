@@ -1,7 +1,7 @@
-/* 宠物微笑精灵图（预渲染关键帧）
- * 每只宠物一张 3 帧横排精灵图：半闭眼 → 闭眼笑 → 撒娇笑（红晕 + 吐舌）
- * 运行时不做任何计算，只用 step-end 关键帧来回切帧；不微笑时这一层不存在，显示原图。
- * 配合 js/pet-smile-sprite.js 使用。
+/* 宠物表情层
+ * 微笑：3 帧横排精灵图（半闭眼 → 闭眼笑 → 撒娇笑），step-end 切帧；
+ * 咆哮：同源图复制一层，整只前冲 + 微抖再收回（凶兽的成长 / 成熟 / 完全体）。
+ * 不触发表情时这两层都不存在，显示原图。配合 js/pet-smile-sprite.js 使用。
  */
 
 .pet-smile-sprite {
@@ -30,4 +30,31 @@
     animation: none;
     background-position: 50% 0;
   }
+}
+
+/* 凶兽咆哮：复制层与主图逐像素同源，缩放时边界不会露接缝 */
+.pet-roar-layer {
+  position: absolute;
+  left: 0; top: 0; right: 0; bottom: 0;
+  width: 100%; height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 3;
+  transform-origin: 50% 82%;
+  animation: petRoar 900ms cubic-bezier(.22, .68, .3, 1) both;
+}
+
+@keyframes petRoar {
+  0%   { transform: scale(1) translate(0, 0); }
+  7%   { transform: scale(1.115) translate(0, -2.2%); }
+  15%  { transform: scale(1.055) translate(-.8%, -1.1%); }
+  22%  { transform: scale(1.10) translate(.8%, -1.9%); }
+  30%  { transform: scale(1.055) translate(-.6%, -1.1%); }
+  38%  { transform: scale(1.09) translate(.4%, -1.6%); }
+  60%  { transform: scale(1.035) translate(0, -.7%); }
+  100% { transform: scale(1) translate(0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-roar-layer { animation: none; opacity: 0; }
 }
