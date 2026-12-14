@@ -855,6 +855,13 @@ html[data-device="pc"] #tabSeat { max-width: none; }
 .duty-admin-pick .btn { padding: 5px 10px; font-size: 12.5px; }
 .duty-admin-donebox { margin-top: 8px; }
 .duty-admin-donebox .ck-chip { cursor: pointer; }
+/* 撤销是这一页唯一能扣回星光的入口，别藏成一个 × */
+.duty-admin-donebox .duty-admin-done {
+  background: #fdf4f4; border: 1px solid #e7c9c9; color: #a4514f;
+  padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+}
+.duty-admin-donebox .duty-admin-done::after { content: " 撤销"; font-size: 11px; opacity: .85; }
+.duty-admin-donebox .duty-admin-done:hover { background: #fbe8e8; border-color: #dda6a6; color: #8f3535; }
 
 /* ============ v216：星光挑战管理 ============ */
 .sg-row { display: flex; flex-wrap: wrap; }

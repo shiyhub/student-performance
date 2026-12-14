@@ -4565,7 +4565,31 @@ async function loadDutyAdmin() {
 
   const r2 = await supabase.rpc('get_duty_board', { p_class: cls, p_from: dutyDate(), p_to: dutyDate() });
   dutyCkState.board = (r2 && !r2.error && r2.data && r2.data.ok !== false) ? r2.data : null;
+  await fillDutyRecIds(cls);
   renderDutySlotList();
+}
+
+/* 撤销完成必须拿到那一条完成记录的 id。
+   get_duty_board 的新版本会带 done_ids；万一线上还是旧函数（没这个字段），
+   这里直接查一次 duty_done 补上，避免出现「点了撤销说记录找不到」。 */
+async function fillDutyRecIds(cls) {
+  const day = dutyCkState.board && dutyCkState.board.days && dutyCkState.board.days[0];
+  const items = (day && day.items) || [];
+  const need = items.some(it => (it.done || []).length && !(it.done_ids && Object.keys(it.done_ids).length));
+  if (!need) return;
+  try {
+    const { data } = await supabase.from('duty_done')
+      .select('id,slot_id,student_name')
+      .eq('class', cls).eq('task_date', dutyDate());
+    const map = {};
+    (data || []).forEach(x => {
+      if (!map[x.slot_id]) map[x.slot_id] = {};
+      map[x.slot_id][x.student_name] = x.id;
+    });
+    items.forEach(it => {
+      if (!(it.done_ids && Object.keys(it.done_ids).length)) it.done_ids = map[it.slot_id] || {};
+    });
+  } catch (e) { /* 补不到就让按钮提示「记录找不到」，不阻断整页 */ }
 }
 
 function renderDutyProjectRows() {
@@ -4621,7 +4645,7 @@ function renderDutySlotList() {
     const doneChips = done.length
       ? `<div class="ck-day-names">${done.map(n => {
           const recId = it && it.done_ids ? it.done_ids[n] : '';
-          return `<button class="ck-chip" type="button" data-id="${esc(recId || '')}" data-name="${esc(n)}" title="点击撤销这条完成">${esc(n)} ✓</button>`;
+          return `<button class="ck-chip duty-admin-done" type="button" data-id="${esc(recId || '')}" data-name="${esc(n)}" title="点击撤销这条完成，扣回星光">${esc(n)} ✓</button>`;
         }).join('')}</div>`
       : '<span class="text-muted" style="font-size:12px;">还没有人点完成</span>';
     return `<div class="duty-admin-row" data-project="${esc(p.id)}" data-slot="${esc(it ? it.slot_id : '')}">
@@ -4733,11 +4757,18 @@ async function clearDutySlotRow(row) {
 }
 
 async function cancelDutyDone(id) {
-  if (!id) { toast('这条记录找不到，刷新再试'); return; }
+  if (!id) { toast('没读到这条完成记录，点「查看当天安排」刷新后再试'); return; }
   if (!confirm('撤销这条完成记录？\n这名同学加上的星光会一并扣回。')) return;
   const { data, error } = await supabase.rpc('cancel_duty_done', { p_id: id });
   if (error) { toast('撤销失败：' + error.message); return; }
-  if (!data || !data.ok) { toast('撤销失败'); return; }
+  if (!data || !data.ok) {
+    const why = {
+      unauthorized: '当前登录没有管理权限，请退出后重新登录',
+      no_record: '这条记录已经不在了，刷新看一下'
+    }[data && data.reason] || '撤销失败';
+    toast(why);
+    return;
+  }
   toast(`已撤销 ${data.student}，扣回 ${data.xp} 星光`);
   loadDutyAdmin();
 }
