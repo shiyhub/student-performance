@@ -2203,7 +2203,9 @@ function bindEvents() {
     btn.addEventListener('click', () => { sfx.tap(); switchCiTab(btn.dataset.citab); });
   });
   if (els.dutyDate) els.dutyDate.addEventListener('change', () => {
-    dutyState.date = els.dutyDate.value || todayStr();
+    const t = todayStr();
+    if (els.dutyDate.value && els.dutyDate.value < t) els.dutyDate.value = t;
+    dutyState.date = els.dutyDate.value || t;
     els.dutyBox.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载…</div>';
     loadDutyBoard();
   });
@@ -2211,7 +2213,13 @@ function bindEvents() {
     const claim = e.target.closest('[data-claim]');
     if (claim) { claimDutySlot(claim.dataset.claim, Number(claim.dataset.no) || 1); return; }
     const done = e.target.closest('[data-done]');
-    if (done) { doneDutySlot(done.dataset.done); return; }
+    if (done) { doneDutySlot(done.dataset.done, done.dataset.who); return; }
+  });
+  // 身份行：随时点开座位表换成自己的名字（共用白板必须能换）
+  if (els.dutyHello) els.dutyHello.addEventListener('click', () => {
+    const np = document.getElementById('namePicker');
+    if (np && !np.hidden) return;
+    dutyPickIdentity('', () => { sfx.tap(); renderDutyBoard(); });
   });
   els.btnCheckinLottery.addEventListener('click', () => { closeCheckin(); openLottery(); });
   els.btnCsClose.addEventListener('click', () => { sfx.back(); closeCheckinSeat(); });
@@ -4160,7 +4168,11 @@ async function openCheckin(reopen) {
     Nav.push('checkin');
   }
   dutyState.cls = cls;
-  if (!els.dutyDate.value) els.dutyDate.value = todayStr();
+  if (els.dutyDate) {
+    const t = todayStr();
+    els.dutyDate.min = t;   // 过去的日期不给点：避免回头补刷星光
+    if (!els.dutyDate.value || els.dutyDate.value < t) els.dutyDate.value = t;
+  }
   dutyState.date = els.dutyDate.value;
 
   const tab = dutyState.tab || 'duty';
@@ -4231,9 +4243,39 @@ async function loadDutyBoard() {
 
 const DUTY_DIM_LABEL = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
 
+function dutyTodayStr() { return todayStr(); }
+function dutyIsToday() { return (dutyState.date || dutyTodayStr()) === dutyTodayStr(); }
+function dutyIsPast() { return String(dutyState.date || dutyTodayStr()) < dutyTodayStr(); }
+
+/* 认领 / 完成之前一律从座位表确认「我是谁」。
+   共用白板时上一个人选过名字会被记住，直接沿用就会出现「一个人替全班点」，
+   所以这两个动作都强制过一次选人；选中的人与这一格的人不符则不继续。 */
+function dutyPickIdentity(expect, onPick) {
+  const want = String(expect || '').trim();
+  const okOpen = openNamePicker({
+    onPick: nm => {
+      const name = String(nm || '').trim();
+      if (!name) return;
+      if (want && name !== want) { toast(`这一格是「${want}」的，请点自己的座位`); return; }
+      try { onPick(name); } catch (e) {}
+    }
+  });
+  if (!okOpen) toast('先选一下自己的名字');
+  return okOpen;
+}
+
+function dutyFindItem(slotId) {
+  const day = (dutyState.days || [])[0];
+  return (day && (day.items || []).find(x => x.slot_id === slotId)) || null;
+}
+
 function renderDutyBoard() {
   const me = dutyMyName();
-  if (els.dutyHello) els.dutyHello.textContent = me ? `我是 ${me}` : '点空位可自己填报';
+  if (els.dutyHello) {
+    els.dutyHello.textContent = me ? `我是 ${me}` : '先点这里选名字';
+  }
+  const isToday = dutyIsToday();
+  const isPast = dutyIsPast();
 
   const day = (dutyState.days || [])[0];
   const items = (day && day.items) || [];
@@ -4243,7 +4285,12 @@ function renderDutyBoard() {
     return;
   }
 
-  els.dutyBox.innerHTML = items.map(it => {
+  // 日期闸门：过去只读；未来可以先认领，但完成必须等当天
+  const gate = isToday ? '' : `<div class="duty-lock-tip">${
+    isPast ? '这是过去的日期，只能查看，不能再填报或完成。'
+           : '这是后面的日期：可以先点「我来」认领，但「完成」要到那天才能点。'}</div>`;
+
+  els.dutyBox.innerHTML = gate + items.map(it => {
     const done = it.done || [];
     const w1 = String(it.worker1 || '').trim();
     const w2 = String(it.worker2 || '').trim();
@@ -4252,14 +4299,20 @@ function renderDutyBoard() {
       const isMe = me && who === me;
       const isDone = who && done.includes(who);
       if (!who) {
+        if (isPast) return '<span class="duty-slot locked">— 已过期</span>';
         return `<button class="duty-slot empty" type="button" data-claim="${esc(it.slot_id)}" data-no="${no}">
             <span class="duty-slot-plus">＋</span> 我来
           </button>`;
       }
-      if (isMe && !isDone) {
-        return `<button class="duty-slot me todo" type="button" data-done="${esc(it.slot_id)}">
+      if (isMe && !isDone && isToday) {
+        return `<button class="duty-slot me todo" type="button" data-done="${esc(it.slot_id)}" data-who="${esc(who)}">
             ${esc(who)} <span class="duty-slot-act">完成 +${xp}</span>
           </button>`;
+      }
+      if (isMe && !isDone) {
+        if (isPast) return `<span class="duty-slot me">${esc(who)}</span>`;
+        return `<span class="duty-slot me todo-off">${esc(who)}
+            <span class="duty-slot-act">当天可完成</span></span>`;
       }
       return `<span class="duty-slot${isMe ? ' me' : ''}${isDone ? ' done' : ''}">
           ${isDone ? '<span class="duty-slot-tick">✓</span>' : ''}${esc(who)}
@@ -4290,15 +4343,15 @@ function dutyIcon(it) {
   return '📌';
 }
 
-// 学生认领空位（填自己）
-async function claimDutySlot(slotId, slotNo) {
+// 学生认领空位：先过座位表确认是谁，再写名字
+function claimDutySlot(slotId, slotNo) {
   if (dutyState.busy) return;
-  let me = dutyMyName();
-  if (!me) {
-    const okOpen = openNamePicker({ onPick: nm => { if (nm) claimDutySlot(slotId, slotNo); } });
-    if (!okOpen) toast('先选一下自己的名字');
-    return;
-  }
+  if (dutyIsPast()) { toast('过去的日期不能再填报了'); return; }
+  dutyPickIdentity('', name => submitDutyClaim(slotId, slotNo, name));
+}
+
+async function submitDutyClaim(slotId, slotNo, me) {
+  if (dutyState.busy) return;
   dutyState.busy = true;
   try {
     const r = await withTimeout(supabase.rpc('claim_duty', {
@@ -4311,7 +4364,8 @@ async function claimDutySlot(slotId, slotNo) {
         locked: '这个位置已经有人啦',
         no_student_in_class: '你不在本班名单里',
         no_slot: '这条安排已被删除',
-        bad_slot_no: '提交有误，刷新再试'
+        bad_slot_no: '提交有误，刷新再试',
+        past_date: '过去的日期不能再填报了'
       }[d.reason] || '填报失败';
       toast(why);
       return;
@@ -4333,11 +4387,20 @@ function it2name(slotId) {
   return it ? it.name : '值日';
 }
 
-// 学生点「完成」加分
-async function doneDutySlot(slotId) {
+// 学生点「完成」加分：只有当天、只有本人这一格，且要再过一次座位表
+function doneDutySlot(slotId, who) {
   if (dutyState.busy) return;
-  const me = dutyMyName();
-  if (!me) { toast('先选一下自己的名字'); return; }
+  if (!dutyIsToday()) {
+    toast(dutyIsPast() ? '过去的日期不能补加星光' : '这项要到当天才能点完成');
+    return;
+  }
+  const expect = String(who || '').trim() || dutyMyName();
+  if (!expect) { dutyPickIdentity('', () => renderDutyBoard()); return; }
+  dutyPickIdentity(expect, name => submitDutyDone(slotId, name));
+}
+
+async function submitDutyDone(slotId, me) {
+  if (dutyState.busy) return;
   dutyState.busy = true;
   try {
     const r = await withTimeout(supabase.rpc('submit_duty_done', {
@@ -4349,7 +4412,8 @@ async function doneDutySlot(slotId) {
       const why = {
         not_worker: '这个位置不是你，不能点完成',
         no_slot: '这条安排已被删除',
-        zero_xp: '这项没有设分值，请老师先设置'
+        zero_xp: '这项没有设分值，请老师先设置',
+        not_today: '只有当天才能完成加分'
       }[d.reason] || '提交失败';
       toast(why);
       return;

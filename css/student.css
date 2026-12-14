@@ -2628,6 +2628,18 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .duty-date-lbl { font-size: 12.5px; color: #7d8b86; }
 .duty-date { max-width: 160px; padding: 6px 8px !important; font-size: 13px; }
 .duty-hello { font-size: 12.5px; color: #a27c46; margin-left: auto; }
+.duty-who {
+  border: 1px dashed color-mix(in srgb, #a27c46 45%, #fff);
+  background: #fffdf8; border-radius: 999px; padding: 3px 10px;
+  cursor: pointer; font-family: inherit; line-height: 1.5;
+}
+.duty-who::after { content: ' 换人'; font-size: 11px; opacity: .65; }
+.duty-who:active { transform: scale(.97); }
+.duty-lock-tip {
+  font-size: 12px; color: #a27c46; background: #fff9ef;
+  border: 1px dashed color-mix(in srgb, #e67e22 30%, #fff);
+  border-radius: 10px; padding: 7px 10px; margin-bottom: 2px;
+}
 .duty-box { display: flex; flex-direction: column; gap: 10px; }
 .duty-item {
   --duty-c: #e67e22;
@@ -2663,6 +2675,9 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .duty-slot.me.todo:hover { background: #ffefd6; }
 .duty-slot-act { font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: #f0b96a; color: #fff; }
 .duty-slot.done { border-style: solid; border-color: #b9e3c6; background: #eefaf1; color: #2c8f52; }
+.duty-slot.locked { border-style: solid; border-color: #e8ecea; background: #f7f9f8; color: #b6c0bb; font-weight: 600; }
+.duty-slot.me.todo-off { border-style: solid; border-color: #f3ddb9; background: #fffdf6; color: #b08a4f; cursor: default; }
+.duty-slot.me.todo-off .duty-slot-act { background: #efe0c4; color: #8a6a34; }
 .duty-slot-tick { font-weight: 900; color: #2c8f52; }
 .duty-foot-tip { font-size: 11.5px; color: #a4b0ab; line-height: 1.6; padding: 0 2px; }
 
