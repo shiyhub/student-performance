@@ -685,7 +685,7 @@ function switchTab(name) {
     personal: 'tabPersonal', challenge: 'tabChallenge',
     exam: 'tabExam', task: 'tabTask', batch: 'tabBatch', stats: 'tabStats', xpLog: 'tabXpLog',
     star: 'tabStar', shop: 'tabShop', tools: 'tabTools', seat: 'tabSeat',
-    checkin: 'tabCheckin', stargame: 'tabStarGame'
+    checkin: 'tabCheckin', duty: 'tabDuty', stargame: 'tabStarGame'
   };
   // ① 先处理显示与清空：非当前页双重隐藏（hidden + 内联 display 兜底）+ 清空动态内容容器，
   //    彻底防止旧模块 DOM 残留叠加到新页面上方；当前页解除隐藏
