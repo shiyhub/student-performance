@@ -2219,7 +2219,7 @@ function bindEvents() {
   if (els.dutyHello) els.dutyHello.addEventListener('click', () => {
     const np = document.getElementById('namePicker');
     if (np && !np.hidden) return;
-    dutyPickIdentity('', () => { sfx.tap(); renderDutyBoard(); });
+    dutyPickIdentity(() => { sfx.tap(); renderDutyBoard(); });
   });
   els.btnCheckinLottery.addEventListener('click', () => { closeCheckin(); openLottery(); });
   els.btnCsClose.addEventListener('click', () => { sfx.back(); closeCheckinSeat(); });
@@ -4247,16 +4247,13 @@ function dutyTodayStr() { return todayStr(); }
 function dutyIsToday() { return (dutyState.date || dutyTodayStr()) === dutyTodayStr(); }
 function dutyIsPast() { return String(dutyState.date || dutyTodayStr()) < dutyTodayStr(); }
 
-/* 认领 / 完成之前一律从座位表确认「我是谁」。
-   共用白板时上一个人选过名字会被记住，直接沿用就会出现「一个人替全班点」，
-   所以这两个动作都强制过一次选人；选中的人与这一格的人不符则不继续。 */
-function dutyPickIdentity(expect, onPick) {
-  const want = String(expect || '').trim();
+/* 认领要写下「是谁做的」，所以这一步仍然从座位表选人；
+   完成不需要——在场任何人点一下这一格就记完成，不再要求先切身份。 */
+function dutyPickIdentity(onPick) {
   const okOpen = openNamePicker({
     onPick: nm => {
       const name = String(nm || '').trim();
       if (!name) return;
-      if (want && name !== want) { toast(`这一格是「${want}」的，请点自己的座位`); return; }
       try { onPick(name); } catch (e) {}
     }
   });
@@ -4269,67 +4266,99 @@ function dutyFindItem(slotId) {
   return (day && (day.items || []).find(x => x.slot_id === slotId)) || null;
 }
 
+// 完成进度：只统计已经排了人的格子
+function dutyStats(items) {
+  let total = 0, done = 0;
+  (items || []).forEach(it => {
+    const names = [it.worker1, it.worker2].map(x => String(x || '').trim()).filter(Boolean);
+    const got = it.done || [];
+    names.forEach(n => { total++; if (got.includes(n)) done++; });
+  });
+  return { total, done };
+}
+
 function renderDutyBoard() {
   const me = dutyMyName();
-  if (els.dutyHello) {
-    els.dutyHello.textContent = me ? `我是 ${me}` : '先点这里选名字';
-  }
+  if (els.dutyHello) els.dutyHello.textContent = me ? `我是 ${me}` : '先点这里选名字';
+
   const isToday = dutyIsToday();
   const isPast = dutyIsPast();
+  const sumEl = document.getElementById('dutySum');
 
   const day = (dutyState.days || [])[0];
   const items = (day && day.items) || [];
   if (!items.length) {
-    els.dutyBox.innerHTML = '<div class="ci-empty">这一天还没有值日安排<br>' +
+    if (sumEl) sumEl.textContent = '';
+    els.dutyBox.innerHTML = '<div class="ci-empty" style="grid-column:1/-1">这一天还没有值日安排<br>' +
       '<span style="font-size:12px;color:#a9b6b0">老师可以在教师端「班级事务」里生成</span></div>';
     return;
   }
 
-  // 日期闸门：过去只读；未来可以先认领，但完成必须等当天
-  const gate = isToday ? '' : `<div class="duty-lock-tip">${
-    isPast ? '这是过去的日期，只能查看，不能再填报或完成。'
-           : '这是后面的日期：可以先点「我来」认领，但「完成」要到那天才能点。'}</div>`;
+  const st = dutyStats(items);
+  if (sumEl) {
+    sumEl.innerHTML = st.total
+      ? `已完成 <b>${st.done}</b> / ${st.total} 个岗位`
+      : '这一刻还没有安排人';
+  }
 
-  els.dutyBox.innerHTML = gate + items.map(it => {
+  // 日期闸门：过去只读；未来可以先认领，完成要等当天
+  const gate = isToday ? '' : `<div class="duty-lock-tip">${
+    isPast ? '这是过去的日期，只能查看。'
+           : '这是后面的日期：可以先认领，完成要等当天。'}</div>`;
+
+  const head =
+    '<div class="duty-th">岗位</div>' +
+    '<div class="duty-th">完成人 1</div>' +
+    '<div class="duty-th">完成人 2</div>';
+
+  const cells = items.map(it => {
     const done = it.done || [];
-    const w1 = String(it.worker1 || '').trim();
-    const w2 = String(it.worker2 || '').trim();
     const xp = Number(it.xp) || 0;
-    const slot = (no, who) => {
-      const isMe = me && who === me;
-      const isDone = who && done.includes(who);
-      if (!who) {
-        if (isPast) return '<span class="duty-slot locked">— 已过期</span>';
-        return `<button class="duty-slot empty" type="button" data-claim="${esc(it.slot_id)}" data-no="${no}">
-            <span class="duty-slot-plus">＋</span> 我来
-          </button>`;
-      }
-      if (isMe && !isDone && isToday) {
-        return `<button class="duty-slot me todo" type="button" data-done="${esc(it.slot_id)}" data-who="${esc(who)}">
-            ${esc(who)} <span class="duty-slot-act">完成 +${xp}</span>
-          </button>`;
-      }
-      if (isMe && !isDone) {
-        if (isPast) return `<span class="duty-slot me">${esc(who)}</span>`;
-        return `<span class="duty-slot me todo-off">${esc(who)}
-            <span class="duty-slot-act">当天可完成</span></span>`;
-      }
-      return `<span class="duty-slot${isMe ? ' me' : ''}${isDone ? ' done' : ''}">
-          ${isDone ? '<span class="duty-slot-tick">✓</span>' : ''}${esc(who)}
-        </span>`;
-    };
-    return `<div class="duty-item" data-dim="${esc(it.dim)}">
-        <div class="duty-item-head">
-          <span class="duty-ico">${dutyIcon(it)}</span>
+    const proj = `<div class="duty-proj" data-dim="${esc(it.dim)}">
+        <span class="duty-ico">${dutyIcon(it)}</span>
+        <span class="duty-proj-txt">
           <span class="duty-name">${esc(it.name)}</span>
-          <span class="duty-xp">+${xp}</span>
-        </div>
-        <div class="duty-slots">
-          ${slot(1, w1)}
-          ${slot(2, w2)}
-        </div>
+          <span class="duty-xp">+${xp} 星光</span>
+        </span>
       </div>`;
+
+    const cell = (no, rawWho) => {
+      const who = String(rawWho || '').trim();
+      const isDone = !!who && done.includes(who);
+      if (!who) {
+        if (isPast) return '<div class="duty-cell is-locked"><span class="duty-cell-act">已过期</span></div>';
+        return `<button class="duty-cell is-empty" type="button" data-claim="${esc(it.slot_id)}" data-no="${no}">
+            <span class="duty-cell-act">＋ 认领空位</span>
+          </button>`;
+      }
+      if (isDone) {
+        return `<div class="duty-cell is-done">
+            <span class="duty-cell-name">${esc(who)}</span>
+            <span class="duty-cell-act">✓ 已完成</span>
+          </div>`;
+      }
+      if (isPast) {
+        return `<div class="duty-cell is-locked">
+            <span class="duty-cell-name">${esc(who)}</span>
+            <span class="duty-cell-act">未完成</span>
+          </div>`;
+      }
+      if (!isToday) {
+        return `<div class="duty-cell is-wait">
+            <span class="duty-cell-name">${esc(who)}</span>
+            <span class="duty-cell-act">当天可完成</span>
+          </div>`;
+      }
+      return `<button class="duty-cell is-todo" type="button" data-done="${esc(it.slot_id)}" data-who="${esc(who)}">
+          <span class="duty-cell-name">${esc(who)}</span>
+          <span class="duty-cell-act">点完成 +${xp}</span>
+        </button>`;
+    };
+
+    return proj + cell(1, it.worker1) + cell(2, it.worker2);
   }).join('');
+
+  els.dutyBox.innerHTML = gate + head + cells;
 }
 
 function dutyIcon(it) {
@@ -4347,7 +4376,7 @@ function dutyIcon(it) {
 function claimDutySlot(slotId, slotNo) {
   if (dutyState.busy) return;
   if (dutyIsPast()) { toast('过去的日期不能再填报了'); return; }
-  dutyPickIdentity('', name => submitDutyClaim(slotId, slotNo, name));
+  dutyPickIdentity(name => submitDutyClaim(slotId, slotNo, name));
 }
 
 async function submitDutyClaim(slotId, slotNo, me) {
@@ -4371,8 +4400,9 @@ async function submitDutyClaim(slotId, slotNo, me) {
       return;
     }
     sfx.tap();
-    toast(d.reason === 'already' ? '这个位置已经是你了' : `已填报：${it2name(slotId)}`);
+    toast(d.reason === 'already' ? '这一格已经是你了' : `已认领：${it2name(slotId)}（${me}）`);
     await loadDutyBoard();
+    loadDutyBroadcast(dutyState.cls || state.currentClass, true);
     loadWall();
   } catch (e) {
     toast('填报失败，检查网络后再试');
@@ -4387,16 +4417,16 @@ function it2name(slotId) {
   return it ? it.name : '值日';
 }
 
-// 学生点「完成」加分：只有当天、只有本人这一格，且要再过一次座位表
+// 点「完成」：一格一下，当前在场的人直接点即可，不用先切换成那个学生
 function doneDutySlot(slotId, who) {
   if (dutyState.busy) return;
   if (!dutyIsToday()) {
     toast(dutyIsPast() ? '过去的日期不能补加星光' : '这项要到当天才能点完成');
     return;
   }
-  const expect = String(who || '').trim() || dutyMyName();
-  if (!expect) { dutyPickIdentity('', () => renderDutyBoard()); return; }
-  dutyPickIdentity(expect, name => submitDutyDone(slotId, name));
+  const name = String(who || '').trim();
+  if (!name) { toast('这一格还没有人，先认领'); return; }
+  submitDutyDone(slotId, name);
 }
 
 async function submitDutyDone(slotId, me) {
@@ -4419,8 +4449,9 @@ async function submitDutyDone(slotId, me) {
       return;
     }
     sfx.tap();
-    toast(d.reason === 'already' ? '你已经完成过了' : `完成！+${d.xp} 星光`);
+    toast(d.reason === 'already' ? '这一格已经完成过了' : `已完成 ${me}：+${d.xp} 星光`);
     await loadDutyBoard();
+    loadDutyBroadcast(dutyState.cls || state.currentClass, true);
     loadWall();
   } catch (e) {
     toast('提交失败，检查网络后再试');
@@ -4433,11 +4464,11 @@ async function submitDutyDone(slotId, me) {
 // 注意：init() 在文件前部就执行 loadWall()，这里必须用 var（提升后为 undefined），
 // 用 let 会落在暂时性死区导致首帧报错。
 var dutyBroadcastDay = '';
-async function loadDutyBroadcast(cls) {
+async function loadDutyBroadcast(cls, force) {
   const el = els.dutyBroadcast;
   if (!el || !cls || !ready) { if (el) el.hidden = true; return; }
   const today = todayStr();
-  if (dutyBroadcastDay === cls + '|' + today) return;   // 同一班级同一天只拉一次
+  if (!force && dutyBroadcastDay === cls + '|' + today) return;   // 同一班级同一天只拉一次
   try {
     const r = await withTimeout(supabase.rpc('get_duty_board', {
       p_class: cls, p_from: today, p_to: today
@@ -4447,11 +4478,23 @@ async function loadDutyBroadcast(cls) {
     const items = (day && day.items) || [];
     const shown = items.filter(it => (it.worker1 || '').trim() || (it.worker2 || '').trim());
     if (!shown.length) { el.hidden = true; return; }
+
+    // 每条后面跟人员，已完成的人名变绿打勾，未完成保持暖色
     const parts = shown.map(it => {
-      const who = [it.worker1, it.worker2].map(s => String(s || '').trim()).filter(Boolean).join('·');
-      return `${dutyIcon(it)} ${esc(it.name)} ${esc(who)}`;
+      const done = it.done || [];
+      const who = [it.worker1, it.worker2]
+        .map(x => String(x || '').trim()).filter(Boolean)
+        .map(n => done.includes(n)
+          ? `<span class="db-w ok">${esc(n)}✓</span>`
+          : `<span class="db-w wait">${esc(n)}</span>`)
+        .join('<span class="db-dot">·</span>');
+      return `${dutyIcon(it)} ${esc(it.name)} ${who}`;
     });
-    const line = parts.join(' <i>｜</i> ') + ' <i>｜</i> ';
+    const st = dutyStats(items);
+    const tail = st.total
+      ? `<span class="db-sum">今日已完成 ${st.done}/${st.total}</span>`
+      : '';
+    const line = parts.join(' <i>｜</i> ') + ' <i>｜</i> ' + tail + ' <i>｜</i> ';
     // 复制一遍做无缝滚动（CSS 走 -50%）
     el.innerHTML = `<span class="db-tag">今日值日</span>` +
       `<div class="db-track"><div class="db-run"><span class="db-seg">${line}</span><span class="db-seg" aria-hidden="true">${line}</span></div></div>`;
@@ -4461,7 +4504,6 @@ async function loadDutyBroadcast(cls) {
     el.hidden = true;
   }
 }
-
 
 function renderCheckinItems() {
   const items = checkinState.items;
