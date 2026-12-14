@@ -600,13 +600,12 @@ addEventListener('DOMContentLoaded', function () {
     <div class="ci-pane" id="ciPaneDuty">
       <div class="duty-wrap">
         <div class="duty-bar">
-          <input class="input duty-date" id="dutyDate" type="date" aria-label="日期">
-          <div class="duty-sum" id="dutySum"></div>
+          <span class="duty-tip">今天做完点完成加星光，明天的先认领</span>
           <button class="duty-hello duty-who" id="dutyHello" type="button"></button>
         </div>
-        <div id="dutyBox" class="duty-table"></div>
+        <div id="dutyBox" class="duty-days"></div>
         <div class="duty-legend">
-          <span><i class="lg lg-todo"></i>待完成，点一下即完成</span>
+          <span><i class="lg lg-todo"></i>今天待完成，点一下即完成</span>
           <span><i class="lg lg-done"></i>已完成</span>
           <span><i class="lg lg-empty"></i>空位，可认领</span>
         </div>

@@ -983,6 +983,18 @@ html,body{background:linear-gradient(172deg,#f2f7ff 0%,#f6f3ff 46%,#eefcf8 100%)
   0%, 100% { transform: scale(1); }
   50%      { transform: scale(0.955); }
 }
+/* 窄屏（手机竖握 / 小平板）：岗位格改纵向排，名称尽量一行放下 */
+@media (max-width: 520px) {
+  .duty-table { gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr) minmax(0, 1.02fr); }
+  .duty-proj { flex-direction: column; align-items: flex-start; gap: 3px; padding: 7px 7px; }
+  .duty-ico { width: 20px; height: 20px; font-size: 12px; border-radius: 6px; }
+  .duty-name { font-size: 12px; }
+  .duty-xp { display: none; }
+  .duty-cell { min-height: 52px; padding: 6px 5px; }
+  .duty-cell-name { font-size: 12.5px; }
+  .duty-cell-act { font-size: 10.5px; }
+  .duty-daydate { font-size: 11.5px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .frame-star.framed::after { animation: none; }
 }
@@ -2625,10 +2637,27 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .ci-pane[hidden] { display: none; }
 .duty-wrap { display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 6px; }
 .duty-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.duty-date { max-width: 150px; padding: 6px 8px !important; font-size: 13px; }
-.duty-sum { font-size: 12.5px; font-weight: 700; color: #7d8b86; }
-.duty-sum b { color: #2c8f52; font-size: 14px; }
+.duty-tip { font-size: 12px; color: #98a69f; }
 .duty-hello { font-size: 12.5px; color: #a27c46; margin-left: auto; }
+
+/* 两天两段：段头 + 岗位表 */
+.duty-days { display: flex; flex-direction: column; gap: 16px; }
+.duty-day { display: flex; flex-direction: column; gap: 7px; }
+.duty-dayhead { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 0 2px; }
+.duty-daytag {
+  font-size: 12px; font-weight: 800; line-height: 1.6;
+  border-radius: 999px; padding: 1px 10px; border: 1px solid transparent;
+}
+.duty-daytag.is-today { background: #fff2df; border-color: #f0b96a; color: #b4741f; }
+.duty-daytag.is-next { background: #eef4fb; border-color: #b9d3ea; color: #2e6fa8; }
+.duty-daydate { font-size: 12.5px; font-weight: 700; color: #8d9a94; }
+.duty-daysum { margin-left: auto; font-size: 12px; font-weight: 700; color: #98a69f; }
+.duty-daysum b { color: #2c8f52; font-size: 13.5px; }
+.duty-day-empty {
+  grid-column: 1 / -1; padding: 14px 10px; text-align: center;
+  font-size: 12.5px; color: #a9b6b0;
+  border: 1.5px dashed #e4eae7; border-radius: 12px; background: #fbfdfc;
+}
 .duty-who {
   border: 1px dashed color-mix(in srgb, #a27c46 45%, #fff);
   background: #fffdf8; border-radius: 999px; padding: 3px 10px;
@@ -2637,11 +2666,16 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .duty-who::after { content: ' 换人'; font-size: 11px; opacity: .65; }
 .duty-who:active { transform: scale(.97); }
 /* 表格：岗位 | 完成人1 | 完成人2 */
+/* 弹窗本身是 flex 子项，min-width:auto 会被格子内容（“＋ 认领空位”）撑破，
+   手机上一列直接被推到屏幕外，所以这里一路把 min-width 放开 */
+.checkin-modal { min-width: 0; }
 .duty-table {
   display: grid;
-  grid-template-columns: minmax(0, .92fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px; align-items: stretch;
+  min-width: 0;
 }
+.duty-table > * { min-width: 0; }
 .duty-th {
   font-size: 11.5px; font-weight: 800; color: #8d9a94;
   letter-spacing: .4px; padding: 0 4px 2px;
@@ -2680,8 +2714,9 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
   font: inherit; text-align: center; border: 1.5px solid transparent;
   transition: box-shadow .18s, background .18s, border-color .18s, transform .1s;
 }
+.duty-cell { min-width: 0; }
 .duty-cell-name { font-size: 13.5px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
-.duty-cell-act { font-size: 11px; font-weight: 800; line-height: 1.3; }
+.duty-cell-act { font-size: 11px; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
 
 .duty-cell.is-todo {
   cursor: pointer; background: #fffaf0; border-color: #f2c984;
@@ -2718,7 +2753,9 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .duty-cell.is-locked {
   background: #f7f9f8; border: 1.5px solid #e8ecea; color: #b6c0bb; cursor: default;
 }
-.duty-cell.is-locked .duty-cell-name, .duty-cell.is-wait .duty-cell-name { color: #8e9a94; }
+.duty-cell.is-locked .duty-cell-name { color: #9aa6a1; }
+.duty-cell.is-wait .duty-cell-name { color: #7c6a4c; }
+.duty-cell.is-wait .duty-cell-act { color: #9a815a; }
 
 .duty-lock-tip {
   grid-column: 1 / -1;

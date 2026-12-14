@@ -667,7 +667,7 @@ const els = {
   btnCheckinClose: $('#btnCheckinClose'), btnCheckinLottery: $('#btnCheckinLottery'),
   // v277：班级事务（值日排班）
   ciPaneDuty: $('#ciPaneDuty'), ciPaneCheckin: $('#ciPaneCheckin'),
-  dutyDate: $('#dutyDate'), dutyBox: $('#dutyBox'), dutyHello: $('#dutyHello'),
+  dutyBox: $('#dutyBox'), dutyHello: $('#dutyHello'),
   dutyBroadcast: $('#dutyBroadcast'),
   checkinSeatModal: $('#checkinSeatModal'), csTitle: $('#csTitle'), csSub: $('#csSub'),
   csHeadIcon: $('#csHeadIcon'), csBoard: $('#csBoard'), csPool: $('#csPool'),
@@ -2201,13 +2201,6 @@ function bindEvents() {
   // v277：班级事务 tab / 日期 / 认领 / 完成
   document.querySelectorAll('.ci-tab').forEach(btn => {
     btn.addEventListener('click', () => { sfx.tap(); switchCiTab(btn.dataset.citab); });
-  });
-  if (els.dutyDate) els.dutyDate.addEventListener('change', () => {
-    const t = todayStr();
-    if (els.dutyDate.value && els.dutyDate.value < t) els.dutyDate.value = t;
-    dutyState.date = els.dutyDate.value || t;
-    els.dutyBox.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载…</div>';
-    loadDutyBoard();
   });
   if (els.dutyBox) els.dutyBox.addEventListener('click', e => {
     const claim = e.target.closest('[data-claim]');
@@ -4151,7 +4144,7 @@ function switchCiTab(name) {
   if (els.ciPaneCheckin) els.ciPaneCheckin.hidden = name !== 'checkin';
   if (name === 'duty') {
     els.ciHeadIcon.textContent = '📋';
-    els.ciSub.textContent = (dutyState.cls || state.currentClass || '') + ' · 值日安排';
+    els.ciSub.textContent = (dutyState.cls || state.currentClass || '') + ' · 今天与明天';
   } else {
     els.ciHeadIcon.textContent = '🧹';
     els.ciSub.textContent = (state.currentClass || '') + ' · ' + todayStr();
@@ -4168,12 +4161,6 @@ async function openCheckin(reopen) {
     Nav.push('checkin');
   }
   dutyState.cls = cls;
-  if (els.dutyDate) {
-    const t = todayStr();
-    els.dutyDate.min = t;   // 过去的日期不给点：避免回头补刷星光
-    if (!els.dutyDate.value || els.dutyDate.value < t) els.dutyDate.value = t;
-  }
-  dutyState.date = els.dutyDate.value;
 
   const tab = dutyState.tab || 'duty';
   switchCiTab(tab);
@@ -4216,14 +4203,15 @@ async function loadCheckinItems() {
   renderCheckinItems();
 }
 
-// 读某天的值日安排（默认当天）
+// 读值日安排：学生端固定展示「今天 + 明天」两天，一屏看完
 async function loadDutyBoard() {
   const cls = dutyState.cls || state.currentClass;
-  const date = dutyState.date || todayStr();
+  const from = dutyTodayStr();
+  const to = dutyTomorrowStr();
   if (!cls) return;
   try {
     const r = await withTimeout(supabase.rpc('get_duty_board', {
-      p_class: cls, p_from: date, p_to: date
+      p_class: cls, p_from: from, p_to: to
     }), DATA_TIMEOUT);
     if (r && r.error) throw r.error;
     if (!r || !r.data || r.data.ok === false) {
@@ -4244,8 +4232,25 @@ async function loadDutyBoard() {
 const DUTY_DIM_LABEL = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
 
 function dutyTodayStr() { return todayStr(); }
-function dutyIsToday() { return (dutyState.date || dutyTodayStr()) === dutyTodayStr(); }
-function dutyIsPast() { return String(dutyState.date || dutyTodayStr()) < dutyTodayStr(); }
+function dutyTomorrowStr() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function dutyIsTodayOf(date) { return String(date || '') === dutyTodayStr(); }
+function dutyIsPastOf(date) { return String(date || '') < dutyTodayStr(); }
+
+// 段头文案：「今天 / 明天」+「12/15 周二」
+function dutyDayLabel(date) {
+  const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const w = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  if (!m) return { tag: '', cls: 'is-next', text: '' };
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const isToday = dutyIsTodayOf(date);
+  const tag = isToday ? '今天' : (date === dutyTomorrowStr() ? '明天' : w[d.getDay()]);
+  return { tag, cls: isToday ? 'is-today' : 'is-next', text: `${Number(m[2])}/${Number(m[3])} ${w[d.getDay()]}` };
+}
 
 /* 认领要写下「是谁做的」，所以这一步仍然从座位表选人；
    完成不需要——在场任何人点一下这一格就记完成，不再要求先切身份。 */
@@ -4261,9 +4266,14 @@ function dutyPickIdentity(onPick) {
   return okOpen;
 }
 
-function dutyFindItem(slotId) {
-  const day = (dutyState.days || [])[0];
-  return (day && (day.items || []).find(x => x.slot_id === slotId)) || null;
+// 两天都在 dutyState.days 里，按 slot_id 反查它属于哪一天
+function dutyFindSlot(slotId) {
+  const days = dutyState.days || [];
+  for (let i = 0; i < days.length; i++) {
+    const it = (days[i].items || []).find(x => x.slot_id === slotId);
+    if (it) return { day: days[i], item: it };
+  }
+  return null;
 }
 
 // 完成进度：只统计已经排了人的格子
@@ -4277,88 +4287,99 @@ function dutyStats(items) {
   return { total, done };
 }
 
+// 一个完成人格子：今天可点完成，明天只能先认领，过去只读
+function dutyCellHtml(it, no, rawWho, dayDate) {
+  const xp = Number(it.xp) || 0;
+  const done = it.done || [];
+  const who = String(rawWho || '').trim();
+  const isToday = dutyIsTodayOf(dayDate);
+  const isPast = dutyIsPastOf(dayDate);
+
+  if (!who) {
+    if (isPast) return '<div class="duty-cell is-locked"><span class="duty-cell-act">已过期</span></div>';
+    return `<button class="duty-cell is-empty" type="button" data-claim="${esc(it.slot_id)}" data-no="${no}">
+        <span class="duty-cell-act">＋ 认领空位</span>
+      </button>`;
+  }
+  if (done.includes(who)) {
+    return `<div class="duty-cell is-done">
+        <span class="duty-cell-name">${esc(who)}</span>
+        <span class="duty-cell-act">✓ 已完成</span>
+      </div>`;
+  }
+  if (isPast) {
+    return `<div class="duty-cell is-locked">
+        <span class="duty-cell-name">${esc(who)}</span>
+        <span class="duty-cell-act">未完成</span>
+      </div>`;
+  }
+  if (!isToday) {
+    return `<div class="duty-cell is-wait">
+        <span class="duty-cell-name">${esc(who)}</span>
+        <span class="duty-cell-act">当天可完成</span>
+      </div>`;
+  }
+  return `<button class="duty-cell is-todo" type="button" data-done="${esc(it.slot_id)}" data-who="${esc(who)}">
+      <span class="duty-cell-name">${esc(who)}</span>
+      <span class="duty-cell-act">点完成 +${xp}</span>
+    </button>`;
+}
+
+// 一天一段：段头（今天/明天 + 日期 + 小计）+ 岗位表
+function dutyDayHtml(day) {
+  const lb = dutyDayLabel(day.date);
+  const items = (day && day.items) || [];
+  const st = dutyStats(items);
+  const sum = st.total ? `已完成 <b>${st.done}</b> / ${st.total}` : '还没排人';
+
+  // 没排班的那天不必再摆三列表头，省一行高度
+  const head = items.length
+    ? '<div class="duty-th">岗位</div>' +
+      '<div class="duty-th">完成人 1</div>' +
+      '<div class="duty-th">完成人 2</div>'
+    : '';
+
+  const rows = items.length
+    ? items.map(it => {
+        const proj = `<div class="duty-proj" data-dim="${esc(it.dim)}">
+            <span class="duty-ico">${dutyIcon(it)}</span>
+            <span class="duty-proj-txt">
+              <span class="duty-name">${esc(it.name)}</span>
+              <span class="duty-xp">+${Number(it.xp) || 0} 星光</span>
+            </span>
+          </div>`;
+        return proj + dutyCellHtml(it, 1, it.worker1, day.date) + dutyCellHtml(it, 2, it.worker2, day.date);
+      }).join('')
+    : '<div class="duty-day-empty">这一天还没有值日安排</div>';
+
+  return `<section class="duty-day">
+      <div class="duty-dayhead">
+        <span class="duty-daytag ${lb.cls}">${esc(lb.tag)}</span>
+        <span class="duty-daydate">${esc(lb.text)}</span>
+        <span class="duty-daysum">${sum}</span>
+      </div>
+      <div class="duty-table">${head}${rows}</div>
+    </section>`;
+}
+
 function renderDutyBoard() {
   const me = dutyMyName();
   if (els.dutyHello) els.dutyHello.textContent = me ? `我是 ${me}` : '先点这里选名字';
 
-  const isToday = dutyIsToday();
-  const isPast = dutyIsPast();
-  const sumEl = document.getElementById('dutySum');
+  const days = (dutyState.days || []).filter(d => d && d.date).slice()
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
-  const day = (dutyState.days || [])[0];
-  const items = (day && day.items) || [];
-  if (!items.length) {
-    if (sumEl) sumEl.textContent = '';
-    els.dutyBox.innerHTML = '<div class="ci-empty" style="grid-column:1/-1">这一天还没有值日安排<br>' +
+  // 固定两段：明天没排也留一段说明，学生才知道是「没排」而不是「看不到」
+  const tm = dutyTomorrowStr();
+  if (!days.some(d => d.date === tm)) days.push({ date: tm, items: [] });
+
+  if (!days.length) {
+    els.dutyBox.innerHTML = '<div class="ci-empty">这两天还没有值日安排<br>' +
       '<span style="font-size:12px;color:#a9b6b0">老师可以在教师端「班级事务」里生成</span></div>';
     return;
   }
 
-  const st = dutyStats(items);
-  if (sumEl) {
-    sumEl.innerHTML = st.total
-      ? `已完成 <b>${st.done}</b> / ${st.total} 个岗位`
-      : '这一刻还没有安排人';
-  }
-
-  // 日期闸门：过去只读；未来可以先认领，完成要等当天
-  const gate = isToday ? '' : `<div class="duty-lock-tip">${
-    isPast ? '这是过去的日期，只能查看。'
-           : '这是后面的日期：可以先认领，完成要等当天。'}</div>`;
-
-  const head =
-    '<div class="duty-th">岗位</div>' +
-    '<div class="duty-th">完成人 1</div>' +
-    '<div class="duty-th">完成人 2</div>';
-
-  const cells = items.map(it => {
-    const done = it.done || [];
-    const xp = Number(it.xp) || 0;
-    const proj = `<div class="duty-proj" data-dim="${esc(it.dim)}">
-        <span class="duty-ico">${dutyIcon(it)}</span>
-        <span class="duty-proj-txt">
-          <span class="duty-name">${esc(it.name)}</span>
-          <span class="duty-xp">+${xp} 星光</span>
-        </span>
-      </div>`;
-
-    const cell = (no, rawWho) => {
-      const who = String(rawWho || '').trim();
-      const isDone = !!who && done.includes(who);
-      if (!who) {
-        if (isPast) return '<div class="duty-cell is-locked"><span class="duty-cell-act">已过期</span></div>';
-        return `<button class="duty-cell is-empty" type="button" data-claim="${esc(it.slot_id)}" data-no="${no}">
-            <span class="duty-cell-act">＋ 认领空位</span>
-          </button>`;
-      }
-      if (isDone) {
-        return `<div class="duty-cell is-done">
-            <span class="duty-cell-name">${esc(who)}</span>
-            <span class="duty-cell-act">✓ 已完成</span>
-          </div>`;
-      }
-      if (isPast) {
-        return `<div class="duty-cell is-locked">
-            <span class="duty-cell-name">${esc(who)}</span>
-            <span class="duty-cell-act">未完成</span>
-          </div>`;
-      }
-      if (!isToday) {
-        return `<div class="duty-cell is-wait">
-            <span class="duty-cell-name">${esc(who)}</span>
-            <span class="duty-cell-act">当天可完成</span>
-          </div>`;
-      }
-      return `<button class="duty-cell is-todo" type="button" data-done="${esc(it.slot_id)}" data-who="${esc(who)}">
-          <span class="duty-cell-name">${esc(who)}</span>
-          <span class="duty-cell-act">点完成 +${xp}</span>
-        </button>`;
-    };
-
-    return proj + cell(1, it.worker1) + cell(2, it.worker2);
-  }).join('');
-
-  els.dutyBox.innerHTML = gate + head + cells;
+  els.dutyBox.innerHTML = days.map(dutyDayHtml).join('');
 }
 
 function dutyIcon(it) {
@@ -4375,7 +4396,9 @@ function dutyIcon(it) {
 // 学生认领空位：先过座位表确认是谁，再写名字
 function claimDutySlot(slotId, slotNo) {
   if (dutyState.busy) return;
-  if (dutyIsPast()) { toast('过去的日期不能再填报了'); return; }
+  const hit = dutyFindSlot(slotId);
+  // 今天和明天都能认领，过去的不行
+  if (hit && dutyIsPastOf(hit.day.date)) { toast('过去的日期不能再填报了'); return; }
   dutyPickIdentity(name => submitDutyClaim(slotId, slotNo, name));
 }
 
@@ -4412,16 +4435,17 @@ async function submitDutyClaim(slotId, slotNo, me) {
 }
 
 function it2name(slotId) {
-  const day = (dutyState.days || [])[0];
-  const it = day && (day.items || []).find(x => x.slot_id === slotId);
-  return it ? it.name : '值日';
+  const hit = dutyFindSlot(slotId);
+  return hit ? hit.item.name : '值日';
 }
 
 // 点「完成」：一格一下，当前在场的人直接点即可，不用先切换成那个学生
 function doneDutySlot(slotId, who) {
   if (dutyState.busy) return;
-  if (!dutyIsToday()) {
-    toast(dutyIsPast() ? '过去的日期不能补加星光' : '这项要到当天才能点完成');
+  const hit = dutyFindSlot(slotId);
+  const date = hit ? hit.day.date : '';
+  if (!dutyIsTodayOf(date)) {
+    toast(dutyIsPastOf(date) ? '过去的日期不能补加星光' : '这项要到当天才能点完成');
     return;
   }
   const name = String(who || '').trim();
