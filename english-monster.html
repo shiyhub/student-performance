@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport">
-<title>英语怪兽 · 星光挑战</title>
+<title>英语怪兽 · 纯娱乐</title>
 <style>
 :root{
   --page:#0b161d;
@@ -24,6 +24,7 @@ h1{margin:0 0 8px;font-size:26px;line-height:1.3;font-weight:700;letter-spacing:
 .sub{margin:0 0 16px;font-size:13px;color:var(--ink-60)}
 .sub:empty{display:none}
 .lbl{font-size:12px;color:var(--ink-40);margin:16px 0 8px;letter-spacing:.06em}
+.seq{margin:0;font-size:13px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1.5px solid var(--ink-30);background:transparent;color:var(--ink);border-radius:var(--r-ctl);padding:8px 12px;font-size:13px;line-height:1.4;cursor:pointer;user-select:none}
 .chip.on{background:var(--mustard);border-color:var(--ink);font-weight:700}
@@ -40,7 +41,6 @@ h1{margin:0 0 8px;font-size:26px;line-height:1.3;font-weight:700;letter-spacing:
 .win{font-size:26px;line-height:1.3;font-weight:700;color:var(--teal-d)}
 .lose{font-size:26px;line-height:1.3;font-weight:700;color:var(--coral-d)}
 .note{margin:12px 0 0;font-size:12px;color:var(--ink-40)}
-
 /* ================= 平台外壳：进入说明 / 返回 =================
    说明页用平台的白卡 + 紫色主色，进入游戏后回到游戏自己的剪纸风格 */
 .overlay.sys{background:rgba(9,18,24,.94);z-index:8}
@@ -102,7 +102,7 @@ h1{margin:0 0 8px;font-size:26px;line-height:1.3;font-weight:700;letter-spacing:
       <ul class="sys-list">
         <li><b>怎么玩：</b>战机自动开火，把天上掉下来的陨石打碎；字母球掉出来后开着战机撞上去收集。题板上的单词按顺序拼满，怪兽就被打掉一个部位。</li>
         <li><b>怎么操作：</b>手指或鼠标拖动战机；电脑上也能用 ← ↑ → ↓ 或 W A S D。按 Esc 暂停。超时会换一个词并扣体力。</li>
-        <li><b>三个难度：</b>简单打九尾狐（3 个部位）、普通打饕餮（5 个）、困难打烛龙（7 个）；三个单元的词都会出现。</li>
+        <li><b>三个难度：</b>简单打 3 个部位、普通 5 个、困难 7 个；怪兽按单元顺序登场，从 U1 一路打到 U9，图鉴共 27 只。</li>
         <li><b>提示方式：</b>「中文」只给中文释义，并朗读单词（需要设备支持语音）；「中英」「英文」会把单词直接写在题板上。</li>
       </ul>
       <p class="sys-warn">
@@ -121,7 +121,7 @@ h1{margin:0 0 8px;font-size:26px;line-height:1.3;font-weight:700;letter-spacing:
       <canvas id="pv"></canvas>
 
       <div class="lbl">单元</div>
-      <div class="chips" id="units"></div>
+      <p class="seq" id="units"></p>
 
       <div class="lbl">难度</div>
       <div class="seg" id="diffs"></div>
@@ -253,28 +253,29 @@ function initStars(){
   for(var i=0;i<64;i++) stars.push({x:rnd(0,W),y:rnd(0,H),z:rnd(.25,1),r:rnd(.6,1.7),rot:rnd(0,1.57),vr:rnd(-0.4,0.4),c:Math.random()<0.22?MUSTARD:PAPER});
 }
 
-/* 词池：区间内的词排在前面，区间外的只用来兜底补齐。
-   旧版是"不够就整池乱抽"，导致困难档的 U8 会抽到 3 字母词。 */
-function buildPool(){
-  var all=[];
-  S.units.forEach(function(u){
-    (BANK[u]||[]).forEach(function(pair){ all.push({w:pair[0],zh:cleanZh(pair[1]),u:u}); });
-  });
+/* ---------- 通关模式：按单元顺序推进 ----------
+   一关只用一个单元的词：先按单词原有顺序取难度区间内的词；
+   区间内的词不够题量时，只从本单元剩下的词里随机补足——不重复、不跨单元。 */
+function unitPool(unit){
   var seen={}, uniq=[];
-  all.forEach(function(o){ if(!seen[o.w]){ seen[o.w]=1; uniq.push(o); } });
+  (BANK[unit]||[]).forEach(function(pair){
+    if(seen[pair[0]]) return;                 /* 单元内去重 */
+    seen[pair[0]]=1;
+    uniq.push({w:pair[0], zh:cleanZh(pair[1]), u:unit});
+  });
   var d=S.diff;
-  var inb=uniq.filter(function(o){ return o.w.length>=d.lo && o.w.length<=d.hi; });
-  var out=uniq.filter(function(o){ return o.w.length<d.lo || o.w.length>d.hi; });
-  shuffle(inb); shuffle(out);
-  return inb.concat(out);
+  var inb=uniq.filter(function(o){ return o.w.length>=d.lo && o.w.length<=d.hi; });   /* 保持原有顺序 */
+  var rest=uniq.filter(function(o){ return o.w.length<d.lo || o.w.length>d.hi; });
+  shuffle(rest);                              /* 补足用的词打乱，随机取 */
+  return inb.concat(rest);
 }
 
-/* 取一个本局还没用过的词，全用完才允许重复 */
+/* 取一个本关还没用过的词；本单元用完就返回 null（不重复、不跨单元） */
 function takeWord(){
   for(var i=0;i<S.pool.length;i++){
     if(!S.used[S.pool[i].w]){ S.used[S.pool[i].w]=1; return S.pool[i]; }
   }
-  return S.pool[Math.floor(Math.random()*S.pool.length)]||null;
+  return null;
 }
 
 function pickWords(n){
@@ -283,9 +284,25 @@ function pickWords(n){
   return out;
 }
 
+/* 题量只能是 3 / 5 / 7（对应三只怪兽）；单元词数不够时降一档 */
+function stageCount(want,have){
+  var opts=[7,5,3];
+  for(var i=0;i<opts.length;i++){ if(opts[i]<=want && opts[i]<=have) return opts[i]; }
+  return 3;
+}
+
+function buildStage(unit){
+  S.pool=unitPool(unit); S.used={};
+  var words=pickWords(stageCount(S.diff.n, S.pool.length));
+  /* 极端情况：单元词数不足 3，只能重复用词凑够一只怪 */
+  while(words.length<3 && S.pool.length){ words.push(S.pool[words.length % S.pool.length]); }
+  return {unit:unit, words:words};
+}
+
 function startGame(cfg){
   S={
     diff:DIFFS[cfg.diff], mode:cfg.mode, units:cfg.units.slice(),
+    stages:[], ui:0, unit:'', unitsCleared:0, partsDone:0, partsTotal:0, banner:null,
     words:[], pool:[], used:{}, idx:0, hp:HP_MAX, cols:1, errors:0, timeouts:0, over:false,
     t0:performance.now(), waitT:0,
     asteroids:[], bullets:[], letters:[], particles:[], debris:[], fly:[],
@@ -296,23 +313,43 @@ function startGame(cfg){
     player:{x:W/2,y:H-90,inv:0,charge:0,boost:0},
     parts:[]
   };
-  S.pool=buildPool();
-  S.words=pickWords(S.diff.n);
-  S.parts=S.words.map(function(){ return {dead:false,dieT:0,shakeT:0}; });
-  layoutParts();
+  /* 单元顺序固定按词库顺序，从第一个单元开始 */
+  S.units=UNITS.filter(function(u){ return cfg.units.indexOf(u)>=0; });
+  if(!S.units.length) S.units=UNITS.slice();
+  S.stages=S.units.map(function(u){ return buildStage(u); });
+  S.partsTotal=S.stages.reduce(function(n,st){ return n+st.words.length; },0);
   document.getElementById('menu').classList.add('hidden');
   document.getElementById('res').classList.add('hidden');
   paused=false;
-  startWord(0);
+  enterUnit(0);
+}
+
+/* 进入第 i 个单元：换怪、换词、火力归零、体力回满 */
+var STAGE_MS=1100;
+function enterUnit(i){
+  var st=S.stages[i];
+  S.ui=i; S.unit=st.unit;
+  S.words=st.words;
+  S.pool=unitPool(st.unit); S.used={};
+  S.words.forEach(function(o){ S.used[o.w]=1; });
+  S.idx=-1; S.cur=null;
+  S.parts=S.words.map(function(){ return {dead:false,dieT:0,shakeT:0}; });
+  layoutParts();
+  S.cols=1; S.beam=false; S.absorbed=0; S.player.charge=0;
+  S.hp=HP_MAX;
+  S.asteroids=[]; S.letters=[]; S.bullets=[];
+  S.banner={t:0, life:STAGE_MS+500};
+  S.waitT=STAGE_MS;
 }
 
 function layoutParts(){
-  var L=monsterLayout(S.words.length);
+  var sp=bestiary(S.unit,S.diff.key);
+  S.monster=sp;
   S.parts.forEach(function(p,i){
-    p.x=L[i].x; p.y=L[i].y; p.r=L[i].r; p.kind=L[i].kind; p.rot=L[i].rot; p.len=L[i].len;
-    p.wa=L[i].wa; p.wb=L[i].wb;
+    var L=sp.parts[i];
+    p.x=L.x; p.y=L.y; p.r=L.r; p.rot=L.rot||0; p.flip=!!L.flip;
+    p.col=L.col; p.draw=L.draw; p.bits=L.bits;
   });
-  S.monster=MONSTERS[S.words.length];
 }
 
 /* ---------- 朗读：只有中文模式读 ----------
@@ -586,6 +623,8 @@ function partDown(){
   spawnEnergy(p);
 
   var dead=S.parts.filter(function(q){ return q.dead; }).length;
+  S.partsDone++;
+  if(dead===S.parts.length) S.unitsCleared++;
   S.cols=Math.min(5, 1+dead);
   S.absorbed=dead;
   S.player.charge=dead/S.words.length;
@@ -637,7 +676,7 @@ function wordTimeout(){
   var o=takeWord();
   if(o) S.words[S.idx]=o;
   S.floats=S.floats||[];
-  S.floats.push({x:W/2,y:196,t:1200,text:'换一个词 · 体力 -'+DMG_TIMEOUT});
+  S.floats.push({x:W/2,y:196,t:1200,text:(o?'换一个词':'再试一次')+' · 体力 -'+DMG_TIMEOUT});
   startWord(S.idx);
 }
 
@@ -646,13 +685,14 @@ function gameOver(win,reason){
   S.over=true;
   stopSpeak();
   var used=Math.round((performance.now()-S.t0)/1000);
-  var done=S.parts.filter(function(p){return p.dead;}).length;
+  var done=S.partsDone, total=S.partsTotal;
   var t=document.getElementById('resTitle');
   t.textContent=win?'通关':'挑战失败';
   t.className=win?'win':'lose';
   document.getElementById('resSub').textContent=win?'':reason;
   var rows=[
-    ['打掉部位', done+' / '+S.words.length],
+    ['通过单元', S.unitsCleared+' / '+S.stages.length],
+    ['打掉部位', done+' / '+total],
     ['撞错字母', S.errors+' 次'],
     ['超时换词', S.timeouts+' 次'],
     ['用时', Math.floor(used/60)+' 分 '+(used%60)+' 秒'],
@@ -666,7 +706,8 @@ function gameOver(win,reason){
   /* 唯一的结算出口。以后接系统星光挑战，只在这里读 result，游戏内不写死星光 */
   var result={
     win:win, reason:reason||'',
-    parts:done, total:S.words.length,
+    parts:done, total:total,
+    unitsCleared:S.unitsCleared, unitsTotal:S.stages.length, unit:S.unit,
     errors:S.errors, timeouts:S.timeouts, seconds:used,
     hp:Math.max(0,Math.round(S.hp)),
     diff:S.diff.key, units:S.units.slice()
@@ -688,8 +729,11 @@ function update(dt){
   if(S.waitT>0){
     S.waitT-=dt;
     if(S.waitT<=0){
-      if(S.parts.every(function(p){return p.dead;})) startOutro();
-      else startWord(S.idx+1);
+      if(S.parts.every(function(p){return p.dead;})){
+        /* 本单元打完：还有下一个单元就接着打，最后一个单元才走退场与庆祝 */
+        if(S.ui<S.stages.length-1) enterUnit(S.ui+1);
+        else startOutro();
+      }else startWord(S.idx+1);
     }
   }else{
     S.cur.t-=dt;
@@ -828,6 +872,7 @@ function stepFx(dt){
   stepConfetti(dt);
 
   if(S.floats) S.floats=S.floats.filter(function(f){ f.t-=dt; f.y-=18*dt/1000; return f.t>0; });
+  if(S.banner){ S.banner.t+=dt; if(S.banner.t>=S.banner.life) S.banner=null; }
   S.parts.forEach(function(p){ if(p.dead) p.dieT+=dt; });
 }
 
@@ -1059,17 +1104,9 @@ function drawBg(dt){
   }
 }
 
-/* ================= 三只山海经怪兽 =================
-   简单 九尾狐（3 部位：尾 / 身 / 头）
-   普通 饕餮（5 部位：左角 / 右角 / 左眼 / 右眼 / 巨口）
-   困难 烛龙（7 部位：尾 / 五节身 / 头）
-   部位按 index 顺序掉落，所以每只怪都是从外往里打：先尾巴再身子，最后才是头。
-   剪纸拼贴的层次靠 cut()：先一块带硬投影的平涂，再压一圈墨线。 */
-var MONSTERS={
-  3:{key:'fox',name:'九尾狐'},
-  5:{key:'taotie',name:'饕餮'},
-  7:{key:'zhulong',name:'烛龙'}
-};
+/* ================= 剪纸画法基础 =================
+   剪纸拼贴的层次靠 cut()：先一块带硬投影的平涂，再压一圈墨线。
+   下面三只（九尾狐 / 饕餮 / 烛龙）是基础画法，27 只图鉴在后面统一登记。 */
 var SHX=3, SHY=4;   /* 硬投影偏移，单位是设备像素，resize 时按缩放重算 */
 
 function cut(pathFn,fill,lw){
@@ -1345,57 +1382,1264 @@ function dragonHead(on){
   ctx.beginPath(); ctx.moveTo(48,10); ctx.quadraticCurveTo(62,18,64,30); ctx.stroke();
 }
 
-/* 部位画法表：fn(是否当前目标, 部位) */
-var PART={
-  fTails:function(on){ foxTails(on); },
-  fBody:function(on){ foxBody(on); },
-  fHead:function(on){ foxHead(on); },
-  tHornL:function(on){ taotieHorn(on,false); },
-  tHornR:function(on){ taotieHorn(on,true); },
-  tEyeL:function(on){ taotieEye(on); },
-  tEyeR:function(on){ taotieEye(on); },
-  tMaw:function(on){ taotieMaw(on); },
-  dTail:function(on,p){ dragonTail(on,p.len); },
-  dSeg:function(on,p){ dragonSeg(on,p.len,p.wa,p.wb); },
-  dHead:function(on){ ctx.save(); ctx.scale(1.12,1.12); dragonHead(on); ctx.restore(); }
-};
+/* ================= 山海经怪兽图鉴：9 单元 × 3 难度 = 27 只 =================
+   部位数 = 该难度题量（3 / 5 / 7）。parts 数组顺序就是打掉顺序：
+   从外往里打，最后一击永远是头（没有头的怪，就是它的核心）。
+   每个部位 {x,y,r,rot,flip,col,draw,bits}：
+     draw(on,p) 在局部原点画（on = 是不是当前目标）；
+     bits 是掉落时额外散出的零件，dx/dy 是相对位置。
+   画法统一走 cut()（硬投影平涂 + 墨线）/ halo()（当前目标描边）/ deco()（裁剪后上花纹再补墨线）。 */
 
-/* 烛龙的脊线：七个点，六个身体节段在点与点之间；DW 是每节两端的半宽，由尾到头变粗 */
-var DQ=[[66,156],[112,138],[158,158],[206,134],[254,158],[302,138],[344,150]];
-var DW=[[5,18],[18,24],[24,28],[28,30],[30,31],[31,32]];
+function poly(pts){
+  return function(){
+    ctx.beginPath();
+    for(var i=0;i<pts.length;i++){ if(i) ctx.lineTo(pts[i][0],pts[i][1]); else ctx.moveTo(pts[i][0],pts[i][1]); }
+    ctx.closePath();
+  };
+}
+function at(x,y,rot,flip,fn){
+  ctx.save(); ctx.translate(x,y);
+  if(rot) ctx.rotate(rot);
+  if(flip) ctx.scale(-1,1);
+  fn(); ctx.restore();
+}
+/* 当前目标描边 + 平涂 */
+function piece(p,fill,lw,on){ halo(p,on); cut(p,fill,lw||2); }
+/* 裁剪进形状里画花纹，画完把墨线补回去 */
+function deco(p,fn){
+  ctx.save(); p(); ctx.clip(); fn(); ctx.restore();
+  p(); ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+}
 
-function monsterLayout(n){
-  var L, i, a, b, dx, dy;
-  if(n===3){
-    L=[[316,150,26,'fTails'],[214,152,30,'fBody'],[136,146,26,'fHead']];
-  }else if(n===5){
-    L=[[140,112,18,'tHornL'],[310,112,18,'tHornR'],[180,144,18,'tEyeL'],[270,144,18,'tEyeR'],[225,186,24,'tMaw']];
-  }else{
-    L=[];
-    for(i=0;i<6;i++){
-      a=DQ[i]; b=DQ[i+1]; dx=b[0]-a[0]; dy=b[1]-a[1];
-      L.push([(a[0]+b[0])/2,(a[1]+b[1])/2,20,i===0?'dTail':'dSeg',Math.atan2(dy,dx),Math.sqrt(dx*dx+dy*dy)/2+1]);
-    }
-    L.push([DQ[6][0],DQ[6][1],30,'dHead',0,0]);
+/* ---------- 眼 ---------- */
+function eyeRound(x,y,r,iris){
+  ctx.fillStyle=PAPER; ctx.beginPath(); ctx.arc(x,y,r,0,6.283); ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=1.5; ctx.stroke();
+  ctx.fillStyle=iris||INK; ctx.beginPath(); ctx.arc(x+r*0.16,y,r*0.5,0,6.283); ctx.fill();
+}
+function eyeSlit(x,y,rx,ry,rot){
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,rot||0,0,6.283); ctx.fill();
+  ctx.fillStyle=PAPER; ctx.beginPath(); ctx.arc(x-rx*0.3,y-ry*0.3,Math.min(rx,ry)*0.34,0,6.283); ctx.fill();
+}
+
+/* ---------- 角 ---------- */
+function hornCres(len,col){          /* 弯角：根在原点，向后上方弯 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-7,2);
+    ctx.quadraticCurveTo(-12,-len*0.72,-len,-len);
+    ctx.quadraticCurveTo(-len*0.36,-len*0.56,7,2);
+    ctx.closePath();
+  };
+  cut(p,col||MUSTARD,1.8);
+}
+function hornStraight(len,col){      /* 独角 */
+  var p=function(){ ctx.beginPath(); ctx.moveTo(-6,2); ctx.lineTo(0,-len); ctx.lineTo(6,2); ctx.closePath(); };
+  cut(p,col||MUSTARD,1.8);
+  inkLine(1.2);
+  [-0.3,0.3].forEach(function(k){ ctx.beginPath(); ctx.moveTo(-3,len*k*-1); ctx.lineTo(3,len*k*-1); ctx.stroke(); });
+}
+function hornAntler(len,col){        /* 鹿角 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-5,2); ctx.lineTo(-4,-len*0.46);
+    ctx.lineTo(-len*0.44,-len*0.84); ctx.lineTo(-len*0.3,-len*0.92);
+    ctx.lineTo(-1,-len*0.6); ctx.lineTo(0,-len);
+    ctx.lineTo(7,-len*0.94); ctx.lineTo(4,-len*0.48);
+    ctx.lineTo(len*0.32,-len*0.72); ctx.lineTo(len*0.38,-len*0.58);
+    ctx.lineTo(5,2); ctx.closePath();
+  };
+  cut(p,col||MUSTARD,1.6);
+}
+function hornCurl(len,col){          /* 羊角：螺旋 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-6,0);
+    ctx.quadraticCurveTo(-18,-len*0.9,-len*0.9,-len*0.7);
+    ctx.quadraticCurveTo(-len*1.3,-len*0.3,-len*0.72,-len*0.08);
+    ctx.quadraticCurveTo(-len*0.38,0,-len*0.42,-len*0.32);
+    ctx.quadraticCurveTo(-len*0.62,-len*0.44,-len*0.7,-len*0.3);
+    ctx.quadraticCurveTo(-len*0.6,-len*0.62,-2,-len*0.36);
+    ctx.quadraticCurveTo(4,-len*0.2,6,0);
+    ctx.closePath();
+  };
+  cut(p,col||MUSTARD,1.6);
+}
+
+/* ---------- 耳 / 毛 ---------- */
+function earPoint(w,h,col,inner){
+  var p=function(){ ctx.beginPath(); ctx.moveTo(-w/2,0); ctx.lineTo(0,-h); ctx.lineTo(w/2,0); ctx.closePath(); };
+  cut(p,col,1.6);
+  if(inner){ ctx.beginPath(); ctx.moveTo(-w*0.22,-2); ctx.lineTo(0,-h*0.6); ctx.lineTo(w*0.22,-2); ctx.closePath(); ctx.fillStyle=inner; ctx.fill(); }
+}
+function earRound(r,col,inner){
+  var p=function(){ ctx.beginPath(); ctx.arc(0,-r*0.7,r,0,6.283); };
+  cut(p,col,1.6);
+  if(inner){ ctx.beginPath(); ctx.arc(0,-r*0.7,r*0.5,0,6.283); ctx.fillStyle=inner; ctx.fill(); }
+}
+function earLong(len,wd,col,inner){
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-wd,0);
+    ctx.quadraticCurveTo(-wd*1.5,-len*0.6,0,-len);
+    ctx.quadraticCurveTo(wd*1.5,-len*0.6,wd,0);
+    ctx.closePath();
+  };
+  cut(p,col,1.6);
+  if(inner){
+    ctx.beginPath();
+    ctx.moveTo(-wd*0.4,-3);
+    ctx.quadraticCurveTo(-wd*0.7,-len*0.55,0,-len*0.8);
+    ctx.quadraticCurveTo(wd*0.7,-len*0.55,wd*0.4,-3);
+    ctx.closePath(); ctx.fillStyle=inner; ctx.fill();
   }
-  return L.map(function(o,i){
-    return {x:o[0],y:o[1],r:o[2],kind:o[3],rot:o[4]||0,len:o[5]||0,
-      wa:n===7&&i<6?DW[i][0]:0, wb:n===7&&i<6?DW[i][1]:0, dead:false, dieT:0};
+}
+/* 一排毛尖，朝后（-x） */
+function tuft(n,len,wd,col,lw){
+  for(var k=0;k<n;k++){
+    (function(k){
+      var o=k-(n-1)/2, y=o*wd*1.25;
+      var p=function(){ ctx.beginPath(); ctx.moveTo(0,y-wd*0.62); ctx.lineTo(-len*(1-Math.abs(o)/(n+1)*0.5),y); ctx.lineTo(0,y+wd*0.62); ctx.closePath(); };
+      cut(p,col,lw||1.5);
+    })(k);
+  }
+}
+
+/* ---------- 足 ---------- */
+function legPaw(len,wd,col,paw){
+  var p=function(){ roundRect(-wd/2,0,wd,len,wd*0.45); };
+  cut(p,col,1.8);
+  var f=function(){ ctx.beginPath(); ctx.ellipse(wd*0.22,len,wd*0.86,wd*0.44,0,0,6.283); };
+  cut(f,paw||col,1.6);
+  inkLine(1.2);
+  [-0.24,0.3].forEach(function(k){ ctx.beginPath(); ctx.moveTo(wd*(0.22+k),len-wd*0.2); ctx.lineTo(wd*(0.22+k),len+wd*0.3); ctx.stroke(); });
+}
+function legHoof(len,wd,col,hoof){
+  var p=function(){ ctx.beginPath(); ctx.moveTo(-wd/2,0); ctx.lineTo(wd/2,0); ctx.lineTo(wd*0.34,len); ctx.lineTo(-wd*0.34,len); ctx.closePath(); };
+  cut(p,col,1.8);
+  var f=function(){ ctx.beginPath(); ctx.moveTo(-wd*0.4,len-6); ctx.lineTo(wd*0.4,len-6); ctx.lineTo(wd*0.52,len+2); ctx.lineTo(-wd*0.52,len+2); ctx.closePath(); };
+  cut(f,hoof||INK,1.4);
+}
+function legTalon(len,col){
+  var p=function(){ ctx.beginPath(); ctx.moveTo(-3,0); ctx.lineTo(3,0); ctx.lineTo(2,len); ctx.lineTo(-2,len); ctx.closePath(); };
+  cut(p,col,1.5);
+  inkLine(2);
+  [-9,0,9].forEach(function(dx){ ctx.beginPath(); ctx.moveTo(0,len); ctx.lineTo(dx,len+7); ctx.stroke(); });
+}
+
+/* ---------- 翼 / 鳍 ---------- */
+function wingBird(len,h,col,tip){     /* 羽翼：根在原点，向 +x 展开 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(0,-h*0.34);
+    ctx.quadraticCurveTo(len*0.5,-h,len,-h*0.5);
+    ctx.lineTo(len*0.88,-h*0.12);
+    ctx.lineTo(len*0.96,h*0.2);
+    ctx.lineTo(len*0.72,h*0.24);
+    ctx.lineTo(len*0.78,h*0.54);
+    ctx.lineTo(len*0.5,h*0.46);
+    ctx.lineTo(len*0.52,h*0.78);
+    ctx.quadraticCurveTo(len*0.2,h*0.56,0,h*0.38);
+    ctx.closePath();
+  };
+  cut(p,col,2);
+  if(tip) deco(p,function(){ ctx.fillStyle=tip; ctx.fillRect(len*0.58,-h,len*0.5,h*2); });
+  inkLine(1.4);
+  [0.3,0.56,0.8].forEach(function(k){
+    ctx.beginPath(); ctx.moveTo(len*k*0.4,-h*0.12); ctx.lineTo(len*k,h*(-0.1+k*0.42)); ctx.stroke();
   });
 }
-/* 菜单预览用：每只怪的包围盒 */
-var MONSTER_BOX={3:[58,82,346,214],5:[78,86,372,212],7:[32,94,430,198]};
-
-function drawCreature(parts,n,t,idx){
-  var i, p, bob;
-  if(n===5){
-    ctx.save(); ctx.translate(225,150+Math.sin(t/520)*2); taotieBase(); ctx.restore();
+function finFan(n,len,spread,col){    /* 鳍：一排鳍条，朝上 */
+  for(var k=0;k<n;k++){
+    (function(a,l){
+      ctx.save(); ctx.rotate(a);
+      var p=function(){ ctx.beginPath(); ctx.moveTo(-5,0); ctx.lineTo(0,-l); ctx.lineTo(5,0); ctx.closePath(); };
+      cut(p,col,1.5);
+      inkLine(1.1); ctx.beginPath(); ctx.moveTo(0,-2); ctx.lineTo(0,-l*0.8); ctx.stroke();
+      ctx.restore();
+    })((k-(n-1)/2)*spread*Math.PI/180, len*(1-Math.abs(k-(n-1)/2)/(n+1)*0.6));
   }
-  for(i=0;i<n;i++){
+}
+
+/* ---------- 尾 ---------- */
+function tailFan(n,spread,len,wd,col,tip){   /* 扇形多尾 */
+  for(var k=0;k<n;k++){
+    (function(a,l){
+      ctx.save(); ctx.rotate(a);
+      var p=function(){ ctx.beginPath(); ctx.moveTo(0,0); ctx.quadraticCurveTo(l*0.5,-wd,l,0); ctx.quadraticCurveTo(l*0.5,wd,0,0); ctx.closePath(); };
+      cut(p,col,1.8);
+      if(tip){
+        ctx.beginPath(); ctx.moveTo(l*0.6,0); ctx.quadraticCurveTo(l*0.8,-wd*0.52,l,0); ctx.quadraticCurveTo(l*0.8,wd*0.52,l*0.6,0); ctx.closePath();
+        ctx.fillStyle=tip; ctx.fill();
+        p(); ctx.strokeStyle=INK; ctx.lineWidth=1.8; ctx.stroke();
+      }
+      ctx.restore();
+    })((k-(n-1)/2)*spread*Math.PI/180, len+(k%2)*len*0.12);
+  }
+}
+function tailPlume(n,len,wd,col,tip){       /* 羽尾：朝 -x */
+  for(var k=0;k<n;k++){
+    (function(a,l){
+      ctx.save(); ctx.rotate(Math.PI+a);
+      var p=function(){ ctx.beginPath(); ctx.moveTo(0,0); ctx.quadraticCurveTo(l*0.5,-wd,l,0); ctx.quadraticCurveTo(l*0.5,wd,0,0); ctx.closePath(); };
+      cut(p,col,1.6);
+      if(tip){
+        ctx.beginPath(); ctx.moveTo(l*0.66,0); ctx.quadraticCurveTo(l*0.84,-wd*0.5,l,0); ctx.quadraticCurveTo(l*0.84,wd*0.5,l*0.66,0); ctx.closePath();
+        ctx.fillStyle=tip; ctx.fill();
+        p(); ctx.strokeStyle=INK; ctx.lineWidth=1.6; ctx.stroke();
+      }
+      inkLine(1.1); ctx.beginPath(); ctx.moveTo(4,0); ctx.lineTo(l*0.6,0); ctx.stroke();
+      ctx.restore();
+    })((k-(n-1)/2)*0.24, len-Math.abs(k-(n-1)/2)*len*0.14);
+  }
+}
+function tailFork(len,h,col){                /* 鱼尾：朝 -x */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.quadraticCurveTo(-len*0.5,-h*0.36,-len,-h);
+    ctx.quadraticCurveTo(-len*0.7,0,-len,h);
+    ctx.quadraticCurveTo(-len*0.5,h*0.36,0,0);
+    ctx.closePath();
+  };
+  cut(p,col,2);
+  inkLine(1.2);
+  [-0.62,-0.22,0.22,0.62].forEach(function(k){ ctx.beginPath(); ctx.moveTo(-3,0); ctx.lineTo(-len*0.78,h*k); ctx.stroke(); });
+}
+function tailBrush(len,wd,col,tip){          /* 兽尾：细根 + 末端一蓬 */
+  var stem=function(){
+    ctx.beginPath();
+    ctx.moveTo(0,-3); ctx.quadraticCurveTo(-len*0.5,-wd*0.6,-len*0.72,-wd*0.3);
+    ctx.lineTo(-len*0.72,wd*0.3); ctx.quadraticCurveTo(-len*0.5,wd*0.6,0,3);
+    ctx.closePath();
+  };
+  var bush=function(){
+    ctx.beginPath();
+    ctx.moveTo(-len*0.6,-wd*0.5);
+    ctx.quadraticCurveTo(-len*0.9,-wd*1.15,-len,-wd*0.2);
+    ctx.quadraticCurveTo(-len*1.14,wd*0.2,-len*0.94,wd*0.55);
+    ctx.quadraticCurveTo(-len*0.8,wd*1.15,-len*0.6,wd*0.5);
+    ctx.closePath();
+  };
+  cut(stem,col,1.8);
+  cut(bush,tip||col,1.8);
+}
+function tailSnake(len,wd,col,belly){        /* 蛇尾：渐细，末端卷起 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(0,-wd);
+    ctx.quadraticCurveTo(-len*0.5,-wd*0.9,-len*0.8,-wd*0.2);
+    ctx.quadraticCurveTo(-len*1.06,wd*0.5,-len*0.82,wd*0.9);
+    ctx.quadraticCurveTo(-len*0.64,wd*0.7,-len*0.78,wd*0.34);
+    ctx.quadraticCurveTo(-len*0.86,wd*0.1,-len*0.62,-wd*0.1);
+    ctx.quadraticCurveTo(-len*0.34,wd*0.5,0,wd);
+    ctx.closePath();
+  };
+  cut(p,col,1.8);
+  if(belly) deco(p,function(){ ctx.fillStyle=belly; ctx.fillRect(-len*1.2,wd*0.25,len*1.3,wd*2); });
+}
+
+/* ---------- 身 ---------- */
+function bodyOval(w,h,col,belly){            /* 椭圆躯干 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-w,-h*0.2);
+    ctx.quadraticCurveTo(-w*0.9,-h,w*0.1,-h);
+    ctx.quadraticCurveTo(w,-h*0.8,w,h*0.1);
+    ctx.quadraticCurveTo(w*0.9,h,-w*0.1,h);
+    ctx.quadraticCurveTo(-w*0.95,h*0.8,-w,-h*0.2);
+    ctx.closePath();
+  };
+  cut(p,col,2);
+  if(belly) deco(p,function(){ ctx.fillStyle=belly; ctx.beginPath(); ctx.ellipse(0,h*0.95,w*1.1,h*0.62,0,0,6.283); ctx.fill(); });
+  return p;
+}
+function bodySeg(len,wa,wb,col,belly,finCol){   /* 梯形节：龙、蛇、虫 */
+  var body=function(){
+    ctx.beginPath();
+    ctx.moveTo(-len,-wa); ctx.lineTo(len,-wb); ctx.lineTo(len,wb); ctx.lineTo(-len,wa); ctx.closePath();
+  };
+  if(finCol){
+    [-1,0,1].forEach(function(k){
+      (function(k){
+        var x=k*len*0.62, y=-(wa+(wb-wa)*(x+len)/(2*len));
+        var f=function(){ ctx.beginPath(); ctx.moveTo(x-5,y+2); ctx.lineTo(x,y-10); ctx.lineTo(x+5,y+2); ctx.closePath(); };
+        cut(f,finCol,1.5);
+      })(k);
+    });
+  }
+  cut(body,col,2);
+  if(belly) deco(body,function(){
+    ctx.fillStyle=belly;
+    ctx.beginPath(); ctx.moveTo(-len,wa*0.42); ctx.lineTo(len,wb*0.42); ctx.lineTo(len,wb+2); ctx.lineTo(-len,wa+2); ctx.closePath(); ctx.fill();
+  });
+  inkLine(1.5);
+  [-0.5,0,0.5].forEach(function(k){ ctx.beginPath(); ctx.arc(k*len,-(wa+wb)/4,4.5,Math.PI*1.15,Math.PI*1.85); ctx.stroke(); });
+}
+function bodyFish(len,h,col,belly){           /* 鱼身 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-len,0);
+    ctx.quadraticCurveTo(-len*0.4,-h,len*0.5,-h*0.8);
+    ctx.quadraticCurveTo(len,0,len*0.5,h*0.8);
+    ctx.quadraticCurveTo(-len*0.4,h,-len,0);
+    ctx.closePath();
+  };
+  cut(p,col,2);
+  if(belly) deco(p,function(){ ctx.fillStyle=belly; ctx.beginPath(); ctx.ellipse(0,h*0.9,len*1.1,h*0.62,0,0,6.283); ctx.fill(); });
+  return p;
+}
+function bodyShell(w,h,col,rim){              /* 龟甲 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-w,h*0.5);
+    ctx.quadraticCurveTo(-w*0.98,-h,w*0.05,-h);
+    ctx.quadraticCurveTo(w,-h*0.95,w,h*0.5);
+    ctx.closePath();
+  };
+  cut(p,col,2);
+  inkLine(1.4);
+  [-0.5,0,0.5].forEach(function(k){
+    ctx.beginPath();
+    ctx.moveTo(k*w*0.9-w*0.26,h*0.5);
+    ctx.quadraticCurveTo(k*w*0.9,-h*0.2,k*w*0.9+w*0.26,h*0.5);
+    ctx.stroke();
+  });
+  ctx.beginPath(); ctx.moveTo(-w*0.82,-h*0.2); ctx.quadraticCurveTo(0,-h*0.5,w*0.82,-h*0.2); ctx.stroke();
+  if(rim){
+    var r=function(){ ctx.beginPath(); ctx.moveTo(-w,h*0.5); ctx.lineTo(w,h*0.5); ctx.lineTo(w*0.92,h*0.72); ctx.lineTo(-w*0.92,h*0.72); ctx.closePath(); };
+    cut(r,rim,1.8);
+  }
+  return p;
+}
+function bodyBird(w,h,col,belly){             /* 鸟身 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-w,0);
+    ctx.quadraticCurveTo(-w*0.5,-h,w*0.4,-h*0.8);
+    ctx.quadraticCurveTo(w,-h*0.2,w*0.7,h*0.5);
+    ctx.quadraticCurveTo(0,h*1.1,-w,0);
+    ctx.closePath();
+  };
+  cut(p,col,2);
+  if(belly) deco(p,function(){ ctx.fillStyle=belly; ctx.beginPath(); ctx.ellipse(0,h*0.85,w*0.9,h*0.6,0,0,6.283); ctx.fill(); });
+  return p;
+}
+function bodyTrunk(w,h,col,belly){            /* 猿 / 人形躯干 */
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-w,-h*0.7);
+    ctx.quadraticCurveTo(0,-h,w,-h*0.7);
+    ctx.quadraticCurveTo(w*1.05,h*0.2,w*0.62,h);
+    ctx.lineTo(-w*0.62,h);
+    ctx.quadraticCurveTo(-w*1.05,h*0.2,-w,-h*0.7);
+    ctx.closePath();
+  };
+  cut(p,col,2);
+  if(belly) deco(p,function(){ ctx.fillStyle=belly; ctx.beginPath(); ctx.ellipse(0,h*0.35,w*0.6,h*0.72,0,0,6.283); ctx.fill(); });
+  return p;
+}
+function scales(x0,x1,y,r,n){                 /* 一排鳞弧 */
+  inkLine(1.4);
+  for(var i=0;i<n;i++){
+    var x=x0+(x1-x0)*i/((n-1)||1);
+    ctx.beginPath(); ctx.arc(x,y,r,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
+  }
+}
+
+/* ================= 头 ================= */
+/* 鹿蜀：马面长吻，白首 */
+function headHorse(on){
+  var mane=poly([[-4,-22],[-30,-32],[-14,-14],[-34,-14],[-16,-4],[-30,6],[-2,8]]);
+  var ear=function(){ ctx.beginPath(); ctx.moveTo(0,-22); ctx.lineTo(6,-42); ctx.lineTo(14,-22); ctx.closePath(); };
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-16,-18);
+    ctx.quadraticCurveTo(0,-28,16,-24);
+    ctx.quadraticCurveTo(30,-20,36,-8);
+    ctx.lineTo(60,2);
+    ctx.quadraticCurveTo(66,10,58,16);
+    ctx.lineTo(36,18);
+    ctx.quadraticCurveTo(20,24,2,20);
+    ctx.quadraticCurveTo(-18,14,-16,-18);
+    ctx.closePath();
+  };
+  cut(mane,CORAL,1.6);
+  cut(ear,PAPER,1.6);
+  piece(p,PAPER,2,on);
+  eyeSlit(14,-10,4.4,2.8,-0.2);
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(56,8,2.4,0,6.283); ctx.fill();
+  inkLine(1.3); ctx.beginPath(); ctx.moveTo(36,15); ctx.quadraticCurveTo(46,19,54,15); ctx.stroke();
+}
+/* 狰：豹面圆耳 */
+function headLeopard(on){
+  var earL=function(){ ctx.beginPath(); ctx.arc(-6,-22,8,0,6.283); };
+  var earR=function(){ ctx.beginPath(); ctx.arc(16,-22,8,0,6.283); };
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-18,-16);
+    ctx.quadraticCurveTo(-4,-28,14,-26);
+    ctx.quadraticCurveTo(32,-22,38,-8);
+    ctx.lineTo(50,-2);
+    ctx.quadraticCurveTo(56,6,48,13);
+    ctx.lineTo(30,16);
+    ctx.quadraticCurveTo(14,24,-4,20);
+    ctx.quadraticCurveTo(-20,14,-18,-16);
+    ctx.closePath();
+  };
+  cut(earL,CORAL,1.6); cut(earR,CORAL,1.6);
+  ctx.fillStyle=PAPER;
+  ctx.beginPath(); ctx.arc(-6,-22,3.6,0,6.283); ctx.fill();
+  ctx.beginPath(); ctx.arc(16,-22,3.6,0,6.283); ctx.fill();
+  piece(p,CORAL,2,on);
+  eyeSlit(10,-8,4.6,3,-0.25);
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(47,4,3,0,6.283); ctx.fill();
+  ctx.fillStyle=PAPER;
+  ctx.beginPath(); ctx.moveTo(38,14); ctx.lineTo(43,23); ctx.lineTo(46,14); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=1.2; ctx.stroke();
+  inkLine(1.2); ctx.beginPath(); ctx.moveTo(30,12); ctx.quadraticCurveTo(40,16,50,11); ctx.stroke();
+}
+/* 精卫：小鸟头，文首白喙 */
+function headBirdSmall(on){
+  var crest=poly([[-8,-20],[-22,-34],[-10,-26],[-24,-24],[-10,-14]]);
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-16,-10);
+    ctx.quadraticCurveTo(-4,-26,14,-22);
+    ctx.quadraticCurveTo(28,-18,30,-6);
+    ctx.quadraticCurveTo(30,10,14,16);
+    ctx.quadraticCurveTo(-6,18,-16,6);
+    ctx.closePath();
+  };
+  cut(crest,CORAL,1.5);
+  piece(p,TEAL,2,on);
+  deco(p,function(){ ctx.fillStyle=MUSTARD; ctx.fillRect(-4,-30,10,60); });
+  var beak=function(){ ctx.beginPath(); ctx.moveTo(28,-8); ctx.lineTo(52,-2); ctx.lineTo(28,6); ctx.closePath(); };
+  cut(beak,PAPER,1.6);
+  eyeRound(14,-6,5,INK);
+}
+/* 蛊雕：雕首钩喙带角 */
+function headEagle(on){
+  var horn=function(){ ctx.beginPath(); ctx.moveTo(0,-20); ctx.quadraticCurveTo(-10,-40,-28,-40); ctx.quadraticCurveTo(-14,-32,-10,-16); ctx.closePath(); };
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-18,-14);
+    ctx.quadraticCurveTo(-6,-28,14,-24);
+    ctx.quadraticCurveTo(30,-20,34,-8);
+    ctx.lineTo(34,10);
+    ctx.quadraticCurveTo(18,22,-4,20);
+    ctx.quadraticCurveTo(-20,14,-18,-14);
+    ctx.closePath();
+  };
+  cut(horn,MUSTARD,1.6);
+  piece(p,TEAL,2,on);
+  var beak=function(){
+    ctx.beginPath();
+    ctx.moveTo(30,-10);
+    ctx.quadraticCurveTo(52,-10,56,4);
+    ctx.quadraticCurveTo(52,14,44,18);
+    ctx.quadraticCurveTo(44,6,30,6);
+    ctx.closePath();
+  };
+  cut(beak,MUSTARD,1.8);
+  eyeRound(14,-6,5.4,CORAL);
+}
+/* 鱼头：o = {col, beak, ear} */
+function headFish(on,o){
+  o=o||{};
+  var col=o.col||TEAL;
+  if(o.ear) at(2,-18,0,false,function(){ earLong(26,7,col,MUSTARD); });
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-20,-18);
+    ctx.quadraticCurveTo(0,-28,22,-20);
+    ctx.quadraticCurveTo(40,-12,44,0);
+    ctx.quadraticCurveTo(40,12,22,20);
+    ctx.quadraticCurveTo(0,28,-20,18);
+    ctx.closePath();
+  };
+  piece(p,col,2,on);
+  deco(p,function(){ ctx.fillStyle=o.belly||PAPER; ctx.beginPath(); ctx.ellipse(4,24,36,12,0,0,6.283); ctx.fill(); });
+  var lip=function(){ ctx.beginPath(); ctx.moveTo(42,-6); ctx.quadraticCurveTo(56,0,42,6); ctx.closePath(); };
+  cut(lip,o.beak||CORAL,1.6);
+  eyeRound(10,-6,5.6,INK);
+  inkLine(1.4);
+  ctx.beginPath(); ctx.moveTo(-10,-14); ctx.quadraticCurveTo(-4,-4,-10,6); ctx.stroke();
+}
+/* 旋龟：鸟首 */
+function headTurtle(on){
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-18,-12);
+    ctx.quadraticCurveTo(-4,-24,14,-20);
+    ctx.quadraticCurveTo(30,-16,34,-4);
+    ctx.quadraticCurveTo(34,10,16,16);
+    ctx.quadraticCurveTo(-6,18,-18,8);
+    ctx.closePath();
+  };
+  piece(p,TEAL,2,on);
+  var beak=function(){ ctx.beginPath(); ctx.moveTo(30,-8); ctx.lineTo(56,-2); ctx.lineTo(34,8); ctx.closePath(); };
+  cut(beak,MUSTARD,1.6);
+  eyeRound(12,-5,5,INK);
+}
+/* 蜚：白首，一目 */
+function headOx(on,o){
+  o=o||{};
+  var col=o.col||PAPER;
+  var hornL=function(){ ctx.beginPath(); ctx.moveTo(-4,-20); ctx.quadraticCurveTo(-16,-38,-32,-34); ctx.quadraticCurveTo(-20,-28,-14,-14); ctx.closePath(); };
+  var hornR=function(){ ctx.beginPath(); ctx.moveTo(14,-20); ctx.quadraticCurveTo(26,-38,42,-34); ctx.quadraticCurveTo(30,-28,24,-14); ctx.closePath(); };
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-18,-14);
+    ctx.quadraticCurveTo(-2,-28,18,-22);
+    ctx.quadraticCurveTo(34,-16,38,-2);
+    ctx.lineTo(48,6);
+    ctx.quadraticCurveTo(52,16,42,20);
+    ctx.lineTo(20,20);
+    ctx.quadraticCurveTo(0,26,-14,16);
+    ctx.quadraticCurveTo(-22,4,-18,-14);
+    ctx.closePath();
+  };
+  if(o.horn!==false){ cut(hornL,MUSTARD,1.6); cut(hornR,MUSTARD,1.6); }
+  piece(p,col,2,on);
+  eyeRound(18,-4,6.4,CORAL);
+  ctx.fillStyle=INK;
+  ctx.beginPath(); ctx.arc(44,10,2,0,6.283); ctx.fill();
+  ctx.beginPath(); ctx.arc(36,13,2,0,6.283); ctx.fill();
+  inkLine(1.3); ctx.beginPath(); ctx.moveTo(24,18); ctx.quadraticCurveTo(34,22,44,17); ctx.stroke();
+}
+/* 夔：苍身无角 */
+function headKui(on){
+  var mane=poly([[-6,-20],[-30,-28],[-14,-12],[-32,-8],[-14,0],[-28,10],[-4,10]]);
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-18,-14);
+    ctx.quadraticCurveTo(-2,-28,18,-22);
+    ctx.quadraticCurveTo(34,-16,38,-2);
+    ctx.lineTo(50,6);
+    ctx.quadraticCurveTo(54,16,44,20);
+    ctx.lineTo(20,20);
+    ctx.quadraticCurveTo(0,26,-14,16);
+    ctx.quadraticCurveTo(-22,4,-18,-14);
+    ctx.closePath();
+  };
+  cut(mane,MUSTARD,1.6);
+  piece(p,TEAL,2,on);
+  eyeRound(18,-4,6,CORAL);
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(46,10,2.2,0,6.283); ctx.fill();
+  inkLine(1.3); ctx.beginPath(); ctx.moveTo(24,18); ctx.quadraticCurveTo(34,22,44,17); ctx.stroke();
+}
+/* 猿头：o = {col, ear} */
+function headApe(on,o){
+  o=o||{};
+  var col=o.col||MUSTARD;
+  at(-8,-18,0,false,function(){ earRound(8,o.ear||col,o.earIn); });
+  at(20,-18,0,false,function(){ earRound(8,o.ear||col,o.earIn); });
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-20,-14);
+    ctx.quadraticCurveTo(-2,-30,18,-24);
+    ctx.quadraticCurveTo(36,-16,36,2);
+    ctx.quadraticCurveTo(34,18,16,22);
+    ctx.quadraticCurveTo(-6,24,-18,14);
+    ctx.quadraticCurveTo(-24,0,-20,-14);
+    ctx.closePath();
+  };
+  piece(p,col,2,on);
+  var face=function(){ ctx.beginPath(); ctx.ellipse(14,4,17,13,0,0,6.283); };
+  cut(face,o.face||PAPER,1.5);
+  eyeSlit(6,-1,3.6,2.6,0); eyeSlit(22,-1,3.6,2.6,0);
+  ctx.fillStyle=INK;
+  ctx.beginPath(); ctx.arc(10,8,1.6,0,6.283); ctx.fill();
+  ctx.beginPath(); ctx.arc(18,8,1.6,0,6.283); ctx.fill();
+  inkLine(1.3); ctx.beginPath(); ctx.moveTo(6,13); ctx.quadraticCurveTo(14,17,22,13); ctx.stroke();
+}
+/* 羊身人面：o = {horn:'curl'|'straight'|'none', eyes:2|3} —— 白泽 / 獬豸 */
+function headSheep(on,o){
+  o=o||{};
+  var col=o.col||PAPER;
+  if(o.horn==='curl'){
+    at(-4,-20,0,false,function(){ hornCurl(26,o.hornCol); });
+    at(18,-20,0,true,function(){ hornCurl(26,o.hornCol); });
+  }else if(o.horn==='straight'){
+    at(8,-22,0,false,function(){ hornStraight(38,o.hornCol); });
+  }
+  at(-12,-14,0,false,function(){ earLong(20,6,col,o.earIn); });
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-16,-16);
+    ctx.quadraticCurveTo(0,-30,18,-24);
+    ctx.quadraticCurveTo(36,-16,36,2);
+    ctx.quadraticCurveTo(34,20,16,24);
+    ctx.quadraticCurveTo(-4,26,-16,14);
+    ctx.quadraticCurveTo(-22,0,-16,-16);
+    ctx.closePath();
+  };
+  piece(p,col,2,on);
+  deco(p,function(){ ctx.fillStyle=o.beard||PAPER; ctx.fillRect(-30,14,80,30); });
+  eyeSlit(4,-2,4,2.8,0); eyeSlit(22,-2,4,2.8,0);
+  if(o.eyes===3) eyeRound(13,-14,4.6,CORAL);
+  ctx.fillStyle=INK;
+  ctx.beginPath(); ctx.arc(11,9,1.7,0,6.283); ctx.fill();
+  ctx.beginPath(); ctx.arc(17,9,1.7,0,6.283); ctx.fill();
+  inkLine(1.3); ctx.beginPath(); ctx.moveTo(7,15); ctx.quadraticCurveTo(14,19,21,15); ctx.stroke();
+  var beard=function(){ ctx.beginPath(); ctx.moveTo(6,22); ctx.lineTo(14,36); ctx.lineTo(22,22); ctx.closePath(); };
+  cut(beard,o.beard||PAPER,1.5);
+}
+/* 麒麟：龙首鹿角 */
+function headQilin(on){
+  at(-2,-22,0,false,function(){ hornAntler(34,MUSTARD); });
+  var mane=poly([[-8,-18],[-32,-26],[-16,-10],[-34,-6],[-16,2],[-30,12],[-6,12]]);
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-18,-14);
+    ctx.quadraticCurveTo(-4,-28,16,-22);
+    ctx.quadraticCurveTo(32,-16,36,-4);
+    ctx.lineTo(54,2);
+    ctx.quadraticCurveTo(60,10,52,16);
+    ctx.lineTo(32,16);
+    ctx.quadraticCurveTo(16,24,-4,20);
+    ctx.quadraticCurveTo(-20,14,-18,-14);
+    ctx.closePath();
+  };
+  cut(mane,TEAL,1.6);
+  piece(p,MUSTARD,2,on);
+  deco(p,function(){ ctx.fillStyle=PAPER; ctx.fillRect(-30,12,90,20); });
+  eyeRound(16,-6,5.6,CORAL);
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(52,7,2.2,0,6.283); ctx.fill();
+  ctx.fillStyle=PAPER;
+  [36,44].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x-3,15); ctx.lineTo(x+3,15); ctx.lineTo(x,23); ctx.closePath(); ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.1; ctx.stroke(); });
+  inkLine(1.3);
+  ctx.beginPath(); ctx.moveTo(48,14); ctx.quadraticCurveTo(64,18,68,30); ctx.stroke();
+}
+/* 人面：化蛇 / 相柳 */
+function headHuman(on,o){
+  o=o||{};
+  var col=o.col||TEAL;
+  var hair=poly([[-18,-8],[-22,-26],[0,-34],[20,-28],[28,-12],[10,-18],[-6,-16]]);
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-16,-14);
+    ctx.quadraticCurveTo(0,-28,18,-22);
+    ctx.quadraticCurveTo(32,-14,32,2);
+    ctx.quadraticCurveTo(30,18,14,22);
+    ctx.quadraticCurveTo(-6,24,-16,12);
+    ctx.quadraticCurveTo(-20,0,-16,-14);
+    ctx.closePath();
+  };
+  cut(hair,INK,1.6);
+  piece(p,PAPER,2,on);
+  eyeSlit(4,-2,4,2.4,0.1); eyeSlit(20,-2,4,2.4,-0.1);
+  inkLine(1.3);
+  ctx.beginPath(); ctx.moveTo(12,2); ctx.lineTo(12,9); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(5,14); ctx.quadraticCurveTo(12,17,19,14); ctx.stroke();
+  if(o.collar){
+    var c=function(){ ctx.beginPath(); ctx.moveTo(-18,14); ctx.lineTo(30,18); ctx.lineTo(26,30); ctx.lineTo(-14,28); ctx.closePath(); };
+    cut(c,col,1.6);
+  }
+}
+/* 蛇头：o = {col, jaw, trunk} */
+function headSnake(on,o){
+  o=o||{};
+  var col=o.col||TEAL;
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-20,-14);
+    ctx.quadraticCurveTo(-2,-26,20,-20);
+    ctx.quadraticCurveTo(40,-14,48,-4);
+    ctx.quadraticCurveTo(52,4,44,10);
+    ctx.lineTo(20,12);
+    ctx.quadraticCurveTo(0,22,-16,14);
+    ctx.quadraticCurveTo(-24,0,-20,-14);
+    ctx.closePath();
+  };
+  piece(p,col,2,on);
+  if(o.jaw){
+    var j=function(){ ctx.beginPath(); ctx.moveTo(18,12); ctx.lineTo(44,10); ctx.lineTo(40,24); ctx.quadraticCurveTo(24,26,14,18); ctx.closePath(); };
+    cut(j,o.belly||PAPER,1.6);
+    ctx.fillStyle=PAPER;
+    [26,34].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x-3,11); ctx.lineTo(x+3,11); ctx.lineTo(x,19); ctx.closePath(); ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.1; ctx.stroke(); });
+  }
+  eyeRound(12,-6,5.4,o.iris||MUSTARD);
+  inkLine(1.3);
+  ctx.beginPath(); ctx.moveTo(46,2); ctx.lineTo(62,-2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(46,6); ctx.lineTo(62,8); ctx.stroke();
+}
+/* 虎头：穷奇 */
+function headTiger(on){
+  at(-8,-20,0,false,function(){ earRound(8,MUSTARD,INK); });
+  at(20,-20,0,false,function(){ earRound(8,MUSTARD,INK); });
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-20,-14);
+    ctx.quadraticCurveTo(-2,-30,20,-24);
+    ctx.quadraticCurveTo(40,-16,42,0);
+    ctx.quadraticCurveTo(42,16,24,22);
+    ctx.quadraticCurveTo(0,26,-18,14);
+    ctx.quadraticCurveTo(-24,0,-20,-14);
+    ctx.closePath();
+  };
+  piece(p,MUSTARD,2,on);
+  deco(p,function(){
+    ctx.fillStyle=PAPER; ctx.beginPath(); ctx.ellipse(24,16,22,12,0,0,6.283); ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=2.6; ctx.lineCap='round';
+    [[-8,-22,-4,-12],[4,-26,6,-14],[16,-24,16,-13],[30,-18,26,-10]].forEach(function(s){
+      ctx.beginPath(); ctx.moveTo(s[0],s[1]); ctx.lineTo(s[2],s[3]); ctx.stroke();
+    });
+  });
+  eyeSlit(6,-4,4.6,3,-0.2); eyeSlit(26,-4,4.6,3,0.2);
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.moveTo(14,6); ctx.lineTo(22,6); ctx.lineTo(18,11); ctx.closePath(); ctx.fill();
+  ctx.fillStyle=PAPER;
+  [12,24].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x-3,14); ctx.lineTo(x+3,14); ctx.lineTo(x,22); ctx.closePath(); ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.1; ctx.stroke(); });
+}
+/* 毕方：鹤首长颈白喙 */
+function headCrane(on){
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-18,-10);
+    ctx.quadraticCurveTo(-6,-26,12,-22);
+    ctx.quadraticCurveTo(26,-18,28,-6);
+    ctx.quadraticCurveTo(26,10,10,16);
+    ctx.quadraticCurveTo(-8,18,-18,6);
+    ctx.closePath();
+  };
+  piece(p,TEAL,2,on);
+  deco(p,function(){ ctx.fillStyle=CORAL; ctx.fillRect(-30,-34,20,70); });
+  var beak=function(){ ctx.beginPath(); ctx.moveTo(26,-8); ctx.lineTo(64,-1); ctx.lineTo(26,4); ctx.closePath(); };
+  cut(beak,PAPER,1.6);
+  eyeRound(12,-6,4.8,INK);
+  var crest=poly([[4,-22],[-4,-38],[10,-26],[6,-40],[18,-24]]);
+  cut(crest,CORAL,1.5);
+}
+/* 鲲鹏：巨喙 */
+function headPeng(on){
+  var p=function(){
+    ctx.beginPath();
+    ctx.moveTo(-20,-12);
+    ctx.quadraticCurveTo(-4,-30,16,-24);
+    ctx.quadraticCurveTo(34,-18,36,-4);
+    ctx.quadraticCurveTo(34,14,14,20);
+    ctx.quadraticCurveTo(-8,22,-20,10);
+    ctx.closePath();
+  };
+  piece(p,TEAL,2,on);
+  deco(p,function(){ ctx.fillStyle=PAPER; ctx.beginPath(); ctx.ellipse(6,22,30,12,0,0,6.283); ctx.fill(); });
+  var beak=function(){ ctx.beginPath(); ctx.moveTo(32,-12); ctx.quadraticCurveTo(60,-8,66,4); ctx.lineTo(34,8); ctx.closePath(); };
+  cut(beak,MUSTARD,1.8);
+  inkLine(1.3); ctx.beginPath(); ctx.moveTo(34,-2); ctx.lineTo(60,0); ctx.stroke();
+  eyeRound(14,-6,5.6,CORAL);
+}
+
+/* ================= 图鉴 ================= */
+var BESTIARY={};
+function defM(unit,diff,spec){ spec.unit=unit; spec.diff=diff; BESTIARY[unit+':'+diff]=spec; }
+function bestiary(unit,diff){ return BESTIARY[unit+':'+diff]||BESTIARY['u1:easy']; }
+/* 链式身体：给一串脊线点，生成 n-1 个节段（第一节是尾） */
+function chainParts(pts,widths,opts){
+  var out=[];
+  for(var i=0;i<pts.length-1;i++){
+    (function(i){
+      var a=pts[i], b=pts[i+1], dx=b[0]-a[0], dy=b[1]-a[1];
+      var len=Math.sqrt(dx*dx+dy*dy)/2+5;
+      var wa=widths[i][0], wb=widths[i][1];
+      out.push({
+        x:(a[0]+b[0])/2, y:(a[1]+b[1])/2, r:20, rot:Math.atan2(dy,dx), col:opts.col,
+        draw:function(on,p){ opts.draw(on,len,wa,wb,i); }
+      });
+    })(i);
+  }
+  return out;
+}
+
+/* ---------- U1 ---------- */
+defM('u1','easy',{ name:'九尾狐', box:[58,82,346,214], parts:[
+  {x:316,y:150,r:26,col:PAPER,draw:function(on){ foxTails(on); },
+   bits:FOX_FAN.map(function(k){ var a=(-64+k*16)*Math.PI/180;
+     return {dx:-44+Math.cos(a)*22, dy:Math.sin(a)*22, fn:(function(a,l){ return function(){ foxTail(a,l,9); }; })(a,60+(k%2)*8)}; })},
+  {x:214,y:152,r:30,col:PAPER,draw:function(on){ foxBody(on); }},
+  {x:136,y:146,r:26,col:PAPER,draw:function(on){ foxHead(on); }}
+]});
+/* 鹿蜀：状如马而白首，其文如虎而赤尾 */
+defM('u1','normal',{ name:'鹿蜀', box:[70,96,390,206], parts:[
+  {x:134,y:150,r:22,col:CORAL,draw:function(on){ tailBrush(52,11,CORAL,MUSTARD); }},
+  {x:167,y:170,r:14,col:MUSTARD,draw:function(on){ legHoof(30,15,MUSTARD,INK); }},
+  {x:252,y:170,r:14,col:MUSTARD,draw:function(on){ legHoof(30,15,MUSTARD,INK); }},
+  {x:212,y:148,r:30,col:MUSTARD,draw:function(on){
+     var p=bodyOval(86,30,MUSTARD,PAPER);
+     if(on) halo(p,on);
+     deco(p,function(){ ctx.strokeStyle=INK; ctx.lineWidth=3; ctx.lineCap='round';
+       [-60,-36,-12,12,36,60].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x,-32); ctx.quadraticCurveTo(x+6,-4,x-2,10); ctx.stroke(); }); });
+   }},
+  {x:310,y:134,r:26,col:PAPER,draw:function(on){ headHorse(on); }}
+]});
+/* 狰：状如赤豹，五尾一角 */
+defM('u1','hard',{ name:'狰', box:[62,92,392,206], parts:[
+  {x:124,y:150,r:22,col:CORAL,draw:function(on){ at(0,0,Math.PI,false,function(){ tailFan(5,13,56,9,CORAL,MUSTARD); }); }},
+  {x:160,y:170,r:14,col:CORAL,draw:function(on){ legPaw(30,14,CORAL,PAPER); }},
+  {x:258,y:170,r:14,col:CORAL,draw:function(on){ legPaw(30,14,CORAL,PAPER); }},
+  {x:170,y:148,r:26,col:CORAL,draw:function(on){
+     var p=bodyOval(52,28,CORAL,PAPER);
+     if(on) halo(p,on);
+     inkLine(1.6); [[-26,-8],[0,-12],[24,-6],[-14,6],[14,8]].forEach(function(s){ ctx.beginPath(); ctx.arc(s[0],s[1],4,0,6.283); ctx.stroke(); });
+   }},
+  {x:252,y:148,r:26,col:CORAL,draw:function(on){
+     var p=bodyOval(50,28,CORAL,PAPER);
+     if(on) halo(p,on);
+     inkLine(1.6); [[-18,-8],[6,-12],[26,-4],[-6,6],[18,8]].forEach(function(s){ ctx.beginPath(); ctx.arc(s[0],s[1],4,0,6.283); ctx.stroke(); });
+   }},
+  {x:318,y:118,r:14,col:MUSTARD,draw:function(on){ hornStraight(30,MUSTARD); }},
+  {x:316,y:136,r:26,col:CORAL,draw:function(on){ headLeopard(on); }}
+]});
+
+/* ---------- U2 ---------- */
+/* 精卫：其状如鸟，文首，白喙赤足 */
+defM('u2','easy',{ name:'精卫', box:[100,100,340,206], parts:[
+  {x:168,y:158,r:20,col:TEAL,draw:function(on){ tailPlume(3,54,8,TEAL,CORAL); }},
+  {x:212,y:150,r:26,col:TEAL,draw:function(on){
+     at(2,20,0,false,function(){ legTalon(22,CORAL); });
+     var p=bodyBird(48,24,TEAL,PAPER);
+     if(on) halo(p,on);
+     var w=function(){ ctx.beginPath(); ctx.moveTo(-30,-8); ctx.quadraticCurveTo(-4,-26,26,-6); ctx.quadraticCurveTo(0,6,-30,-8); ctx.closePath(); };
+     cut(w,CORAL,1.6);
+   }},
+  {x:266,y:132,r:22,col:TEAL,draw:function(on){ headBirdSmall(on); }}
+]});
+defM('u2','normal',{ name:'饕餮', box:[78,86,372,212],
+  base:function(t){ ctx.save(); ctx.translate(225,150+Math.sin(t/520)*2); taotieBase(); ctx.restore(); },
+  parts:[
+    {x:140,y:112,r:18,col:CORAL,draw:function(on){ taotieHorn(on,false); }},
+    {x:310,y:112,r:18,col:CORAL,draw:function(on){ taotieHorn(on,true); }},
+    {x:180,y:144,r:18,col:PAPER,draw:function(on){ taotieEye(on); }},
+    {x:270,y:144,r:18,col:PAPER,draw:function(on){ taotieEye(on); }},
+    {x:225,y:186,r:24,col:INK,draw:function(on){ taotieMaw(on); },
+     bits:[0,1,2,3].map(function(k){ return {dx:-36+k*24, dy:-8, fn:tooth}; })}
+  ]});
+/* 蛊雕：似雕而有角，其音如婴儿 */
+defM('u2','hard',{ name:'蛊雕', box:[76,80,374,212], parts:[
+  {x:225,y:184,r:18,col:CORAL,draw:function(on){ at(0,0,-Math.PI/2,false,function(){ tailPlume(5,28,6,CORAL,MUSTARD); }); }},
+  {x:192,y:146,r:24,col:TEAL,draw:function(on){ at(0,0,0,true,function(){ wingBird(104,40,TEAL,CORAL); }); }},
+  {x:258,y:146,r:24,col:TEAL,draw:function(on){ wingBird(104,40,TEAL,CORAL); }},
+  {x:210,y:178,r:12,col:MUSTARD,draw:function(on){ legTalon(16,MUSTARD); }},
+  {x:240,y:178,r:12,col:MUSTARD,draw:function(on){ legTalon(16,MUSTARD); }},
+  {x:225,y:152,r:28,col:TEAL,draw:function(on){
+     var p=function(){ ctx.beginPath(); ctx.ellipse(0,0,30,32,0,0,6.283); };
+     piece(p,TEAL,2,on);
+     deco(p,function(){ ctx.fillStyle=PAPER; ctx.beginPath(); ctx.ellipse(0,20,24,18,0,0,6.283); ctx.fill(); });
+     scales(-16,16,4,5,4);
+   }},
+  {x:225,y:106,r:22,col:TEAL,draw:function(on){ headEagle(on); }}
+]});
+
+/* ---------- U3 ---------- */
+/* 文鳐鱼：状如鲤鱼，鱼身鸟翼，苍文白首赤喙 */
+defM('u3','easy',{ name:'文鳐鱼', box:[84,100,346,200], parts:[
+  {x:136,y:148,r:20,col:CORAL,draw:function(on){ tailFork(46,32,CORAL); }},
+  {x:212,y:148,r:28,col:PAPER,draw:function(on){
+     var p=bodyFish(76,28,PAPER,TEAL);
+     if(on) halo(p,on);
+     at(-22,-18,-0.6,false,function(){ wingBird(46,20,TEAL,MUSTARD); });
+     at(4,-17,-0.3,false,function(){ wingBird(38,17,TEAL,MUSTARD); });
+     scales(-40,30,2,5,5);
+   }},
+  {x:292,y:146,r:24,col:PAPER,draw:function(on){ headFish(on,{col:PAPER,beak:CORAL,belly:TEAL}); }}
+]});
+/* 冉遗鱼：鱼身蛇首六足，眼如马耳 */
+defM('u3','normal',{ name:'冉遗鱼', box:[84,88,350,206], parts:[
+  {x:136,y:148,r:20,col:TEAL,draw:function(on){ tailFork(44,30,TEAL); }},
+  {x:212,y:120,r:18,col:CORAL,draw:function(on){ finFan(5,24,17,CORAL); }},
+  {x:212,y:172,r:20,col:MUSTARD,draw:function(on){
+     [-42,-25,-8,9,26,43].forEach(function(x){ at(x,0,0,false,function(){ legPaw(18,9,MUSTARD,PAPER); }); });
+   }},
+  {x:212,y:148,r:28,col:TEAL,draw:function(on){
+     var p=bodyFish(78,30,TEAL,PAPER);
+     if(on) halo(p,on);
+     scales(-44,36,2,5,6);
+   }},
+  {x:294,y:146,r:24,col:TEAL,draw:function(on){ headFish(on,{col:TEAL,beak:MUSTARD,ear:true}); }}
+]});
+/* 何罗鱼：一首十身。十条身从头部扇形散开，按角度两两成组，从外往里打 */
+(function(){
+  var HX=350, HY=146, LEN=240, N=10, STEP=3.4*Math.PI/180;
+  function ang(k){ return (k-(N-1)/2)*STEP; }
+  function strip(k,from,to,col,wd0,wd1){
+    var a=ang(k), c=Math.cos(a), s=Math.sin(a);
+    var x0=-from*c, y0=from*s, x1=-to*c, y1=to*s;
+    var p=function(){
+      ctx.beginPath();
+      ctx.moveTo(x0-s*wd0,y0+c*wd0); ctx.lineTo(x1-s*wd1,y1+c*wd1);
+      ctx.lineTo(x1+s*wd1,y1-c*wd1); ctx.lineTo(x0+s*wd0,y0-c*wd0);
+      ctx.closePath();
+    };
+    cut(p,col,1.6);
+    return p;
+  }
+  function bodyGroup(on,g){
+    var ks=[g,N-1-g];
+    ks.forEach(function(k){
+      var p=strip(k,24,LEN-22,k%2?TEAL:PAPER,9,4);
+      if(on&&k===ks[0]) halo(p,on);
+    });
+  }
+  function tips(on){
+    for(var k=0;k<N;k++){
+      ctx.save(); ctx.rotate(-ang(k));
+      var p=function(){ ctx.beginPath(); ctx.moveTo(-LEN+24,-5); ctx.lineTo(-LEN,-1); ctx.lineTo(-LEN+24,5); ctx.closePath(); };
+      cut(p,CORAL,1.4);
+      ctx.restore();
+    }
+  }
+  var parts=[];
+  parts.push({x:HX-LEN+13,y:HY,r:16,col:CORAL,draw:function(on){ ctx.translate(LEN-13,0); tips(on); }});
+  for(var g=0;g<5;g++){
+    (function(g){
+      var a=(ang(g)+ang(N-1-g))/2, R=140;
+      var cx=HX-Math.cos(a)*R, cy=HY+Math.sin(a)*R;
+      parts.push({x:cx,y:cy,r:18,col:g%2?TEAL:PAPER,
+        draw:function(on){ ctx.translate(HX-cx,HY-cy); bodyGroup(on,g); }});
+    })(g);
+  }
+  parts.push({x:HX,y:HY,r:26,col:TEAL,draw:function(on){ headFish(on,{col:TEAL,beak:CORAL}); }});
+  defM('u3','hard',{ name:'何罗鱼', box:[100,84,360,208], ghost:false, parts:parts });
+})();
+
+/* ---------- U4 ---------- */
+/* 旋龟：其状如龟而鸟首虺尾 */
+defM('u4','easy',{ name:'旋龟', box:[84,104,364,204], parts:[
+  {x:132,y:156,r:20,col:TEAL,draw:function(on){ tailSnake(44,8,TEAL,PAPER); }},
+  {x:212,y:150,r:30,col:TEAL,draw:function(on){
+     [[-52,20],[-20,24],[20,24],[52,20]].forEach(function(q){ at(q[0],q[1],0,false,function(){ legPaw(16,12,TEAL,PAPER); }); });
+     var p=bodyShell(78,38,TEAL,MUSTARD);
+     if(on) halo(p,on);
+   }},
+  {x:300,y:140,r:24,col:TEAL,draw:function(on){ headTurtle(on); }}
+]});
+/* 蜚：状如牛而白首，一目而蛇尾 */
+defM('u4','normal',{ name:'蜚', box:[80,96,390,206], parts:[
+  {x:134,y:152,r:22,col:CORAL,draw:function(on){ tailSnake(48,9,CORAL,PAPER); }},
+  {x:167,y:170,r:14,col:TEAL,draw:function(on){ legHoof(30,16,TEAL,INK); }},
+  {x:252,y:170,r:14,col:TEAL,draw:function(on){ legHoof(30,16,TEAL,INK); }},
+  {x:212,y:148,r:30,col:TEAL,draw:function(on){
+     var p=bodyOval(86,32,TEAL,TEAL_D);
+     if(on) halo(p,on);
+     inkLine(1.6);
+     ctx.beginPath(); ctx.arc(-40,-4,7,0.4,5.4); ctx.stroke();
+     ctx.beginPath(); ctx.arc(-40,-4,3,0.4,5.4); ctx.stroke();
+     scales(-10,50,0,6,4);
+   }},
+  {x:312,y:134,r:26,col:PAPER,draw:function(on){ headOx(on,{col:PAPER}); }}
+]});
+/* 夔：状如牛，苍身而无角，一足 */
+defM('u4','hard',{ name:'夔', box:[40,96,384,206], ghost:false, parts:
+  chainParts([[62,150],[108,138],[154,154],[200,136],[246,152],[296,140]],
+             [[5,16],[16,22],[22,26],[26,28],[28,29]],
+             {col:TEAL,draw:function(on,len,wa,wb,i){
+                if(i===0){
+                  var p=function(){ ctx.beginPath(); ctx.moveTo(-len,-wa); ctx.lineTo(len,-wb); ctx.lineTo(len,wb); ctx.lineTo(-len,wa); ctx.closePath(); };
+                  piece(p,TEAL,2,on);
+                  deco(p,function(){ ctx.fillStyle=PAPER; ctx.beginPath(); ctx.moveTo(-len,wa*0.4); ctx.lineTo(len,wb*0.4); ctx.lineTo(len,wb+2); ctx.lineTo(-len,wa+2); ctx.closePath(); ctx.fill(); });
+                  at(-len,0,0,false,function(){ finFan(3,16,24,MUSTARD); });
+                }else bodySeg(len,wa,wb,TEAL,PAPER,MUSTARD);
+             }})
+  .concat([
+    {x:200,y:162,r:14,col:TEAL,draw:function(on){ legPaw(30,15,TEAL,PAPER); }},
+    {x:320,y:142,r:26,col:TEAL,draw:function(on){ headKui(on); }}
+  ])
+});
+
+/* ---------- U5 ---------- */
+/* 狌狌：其状如禺而白耳，伏行人走 */
+defM('u5','easy',{ name:'狌狌', box:[150,78,290,206], parts:[
+  {x:256,y:148,r:18,col:MUSTARD,draw:function(on){
+     var p=function(){ roundRect(-8,-6,16,42,8); };
+     piece(p,MUSTARD,1.8,on);
+     at(0,36,0,false,function(){ legPaw(4,16,MUSTARD,PAPER); });
+   }},
+  {x:206,y:152,r:28,col:MUSTARD,draw:function(on){
+     at(-18,30,0,false,function(){ legPaw(20,14,MUSTARD,PAPER); });
+     at(14,30,0,false,function(){ legPaw(20,14,MUSTARD,PAPER); });
+     var p=bodyTrunk(44,36,MUSTARD,PAPER);
+     if(on) halo(p,on);
+   }},
+  {x:206,y:104,r:24,col:MUSTARD,draw:function(on){ headApe(on,{col:MUSTARD,ear:PAPER,earIn:CORAL}); }}
+]});
+/* 朱厌：白首赤足，状如猿 */
+defM('u5','normal',{ name:'朱厌', box:[110,76,300,206], parts:[
+  {x:164,y:158,r:18,col:CORAL,draw:function(on){ tailBrush(40,9,CORAL,CORAL); }},
+  {x:160,y:146,r:16,col:CORAL,draw:function(on){
+     var p=function(){ roundRect(-8,-6,16,42,8); };
+     piece(p,CORAL,1.8,on);
+     at(0,36,0,false,function(){ legPaw(4,16,CORAL,CORAL); });
+   }},
+  {x:252,y:146,r:16,col:CORAL,draw:function(on){
+     var p=function(){ roundRect(-8,-6,16,42,8); };
+     piece(p,CORAL,1.8,on);
+     at(0,36,0,false,function(){ legPaw(4,16,CORAL,CORAL); });
+   }},
+  {x:206,y:150,r:28,col:MUSTARD,draw:function(on){
+     at(-18,30,0,false,function(){ legPaw(20,14,CORAL,CORAL); });
+     at(14,30,0,false,function(){ legPaw(20,14,CORAL,CORAL); });
+     var p=bodyTrunk(46,34,MUSTARD,PAPER);
+     if(on) halo(p,on);
+   }},
+  {x:206,y:102,r:24,col:PAPER,draw:function(on){ headApe(on,{col:PAPER,face:MUSTARD}); }}
+]});
+/* 刑天：与帝争神，帝断其首，乃以乳为目，以脐为口，操干戚以舞 */
+defM('u5','hard',{ name:'刑天', box:[86,80,364,208], ghost:false, parts:[
+  {x:318,y:112,r:20,col:MUSTARD,draw:function(on){          /* 戚：斧 */
+     var handle=function(){ roundRect(-3,-12,6,56,3); };
+     var blade=function(){ ctx.beginPath(); ctx.moveTo(0,-14); ctx.quadraticCurveTo(30,-24,34,-2); ctx.quadraticCurveTo(30,20,0,12); ctx.closePath(); };
+     cut(handle,PAPER,1.6);
+     piece(blade,MUSTARD,2,on);
+   }},
+  {x:118,y:146,r:24,col:TEAL,draw:function(on){             /* 干：盾 */
+     var p=function(){ ctx.beginPath(); ctx.moveTo(-22,-32); ctx.lineTo(22,-32); ctx.lineTo(22,10); ctx.quadraticCurveTo(0,36,-22,10); ctx.closePath(); };
+     piece(p,TEAL,2,on);
+     deco(p,function(){ ctx.fillStyle=PAPER; ctx.fillRect(-30,-4,60,8); });
+     ctx.fillStyle=CORAL; ctx.beginPath(); ctx.arc(0,-14,6,0,6.283); ctx.fill();
+     ctx.strokeStyle=INK; ctx.lineWidth=1.4; ctx.stroke();
+   }},
+  {x:205,y:186,r:14,col:MUSTARD,draw:function(on){ legPaw(22,16,MUSTARD,MUSTARD); }},
+  {x:245,y:186,r:14,col:MUSTARD,draw:function(on){ legPaw(22,16,MUSTARD,MUSTARD); }},
+  {x:176,y:140,r:16,col:MUSTARD,draw:function(on){
+     var p=function(){ roundRect(-30,-9,42,18,9); };
+     piece(p,MUSTARD,1.8,on);
+   }},
+  {x:274,y:140,r:16,col:MUSTARD,draw:function(on){
+     var p=function(){ roundRect(-12,-9,42,18,9); };
+     piece(p,MUSTARD,1.8,on);
+   }},
+  {x:225,y:148,r:30,col:MUSTARD,draw:function(on){         /* 躯干：乳为目，脐为口 */
+     var p=bodyTrunk(40,40,MUSTARD,PAPER);
+     if(on) halo(p,on);
+     eyeRound(-16,-12,7,CORAL); eyeRound(16,-12,7,CORAL);
+     var m=function(){ ctx.beginPath(); ctx.moveTo(-16,14); ctx.quadraticCurveTo(0,10,16,14); ctx.quadraticCurveTo(0,28,-16,14); ctx.closePath(); };
+     cut(m,INK,1.6);
+     ctx.fillStyle=PAPER;
+     [-8,0,8].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x-3,13); ctx.lineTo(x+3,13); ctx.lineTo(x,19); ctx.closePath(); ctx.fill(); });
+   }}
+]});
+
+/* ---------- U6 ---------- */
+/* 白泽：羊身人面，三眼 */
+defM('u6','easy',{ name:'白泽', box:[80,90,386,206], parts:[
+  {x:134,y:152,r:20,col:PAPER,draw:function(on){ tailBrush(44,9,PAPER,PAPER); }},
+  {x:212,y:150,r:30,col:PAPER,draw:function(on){
+     [[-52,20],[-22,24],[22,24],[52,20]].forEach(function(q){ at(q[0],q[1],0,false,function(){ legPaw(20,11,PAPER,PAPER); }); });
+     var p=bodyOval(86,28,PAPER,PAPER);
+     if(on) halo(p,on);
+     inkLine(1.5);
+     ctx.beginPath(); ctx.arc(-34,-2,7,0.4,5.4); ctx.stroke();
+     ctx.beginPath(); ctx.arc(-34,-2,3,0.4,5.4); ctx.stroke();
+     scales(-6,46,0,6,4);
+   }},
+  {x:308,y:132,r:26,col:PAPER,draw:function(on){ headSheep(on,{col:PAPER,horn:'curl',eyes:3,hornCol:MUSTARD,earIn:CORAL}); }}
+]});
+/* 獬豸：羊身独角 */
+defM('u6','normal',{ name:'獬豸', box:[104,80,372,206], parts:[
+  {x:338,y:114,r:14,col:MUSTARD,draw:function(on){ hornStraight(38,MUSTARD); }},
+  {x:167,y:170,r:14,col:TEAL,draw:function(on){ legPaw(30,13,TEAL,PAPER); }},
+  {x:252,y:170,r:14,col:TEAL,draw:function(on){ legPaw(30,13,TEAL,PAPER); }},
+  {x:212,y:148,r:30,col:TEAL,draw:function(on){
+     at(-80,2,0,false,function(){ tailBrush(40,9,TEAL,MUSTARD); });
+     [[-52,20],[-20,24],[22,24],[52,20]].forEach(function(q){ at(q[0],q[1],0,false,function(){ legPaw(20,11,TEAL,PAPER); }); });
+     var p=bodyOval(86,30,TEAL,PAPER);
+     if(on) halo(p,on);
+     scales(-50,40,-4,6,6);
+   }},
+  {x:312,y:136,r:26,col:TEAL,draw:function(on){ headSheep(on,{col:TEAL,horn:'none',beard:PAPER,earIn:MUSTARD}); }}
+]});
+/* 麒麟：鹿身龙首，牛尾 */
+defM('u6','hard',{ name:'麒麟', box:[76,80,388,206], parts:[
+  {x:132,y:150,r:20,col:MUSTARD,draw:function(on){ tailBrush(46,10,MUSTARD,CORAL); }},
+  {x:166,y:170,r:14,col:MUSTARD,draw:function(on){ legHoof(30,14,MUSTARD,INK); }},
+  {x:252,y:170,r:14,col:MUSTARD,draw:function(on){ legHoof(30,14,MUSTARD,INK); }},
+  {x:286,y:132,r:18,col:TEAL,draw:function(on){ tuft(5,26,7,TEAL,1.5); }},
+  {x:310,y:114,r:14,col:MUSTARD,draw:function(on){ hornAntler(32,MUSTARD); }},
+  {x:212,y:148,r:30,col:MUSTARD,draw:function(on){
+     var p=bodyOval(86,30,MUSTARD,PAPER);
+     if(on) halo(p,on);
+     scales(-56,44,-6,6,7);
+     scales(-44,32,8,6,6);
+   }},
+  {x:312,y:136,r:26,col:MUSTARD,draw:function(on){ headQilin(on); }}
+]});
+
+/* ---------- U7 ---------- */
+/* 化蛇：其状如蛇而人面，豺身蛇尾 */
+defM('u7','easy',{ name:'化蛇', box:[80,94,386,206], parts:[
+  {x:134,y:154,r:20,col:CORAL,draw:function(on){ tailSnake(48,9,CORAL,PAPER); }},
+  {x:212,y:150,r:28,col:TEAL,draw:function(on){
+     [[-46,16],[-18,20],[20,20],[48,16]].forEach(function(q){ at(q[0],q[1],0,false,function(){ legPaw(18,10,TEAL,PAPER); }); });
+     var p=bodyOval(84,24,TEAL,PAPER);
+     if(on) halo(p,on);
+     scales(-46,40,-2,6,6);
+   }},
+  {x:304,y:132,r:24,col:PAPER,draw:function(on){ headHuman(on,{col:TEAL,collar:true}); }}
+]});
+/* 肥遗：六足四翼，见则天下大旱 */
+defM('u7','normal',{ name:'肥遗', box:[80,76,372,208], parts:[
+  {x:134,y:150,r:20,col:CORAL,draw:function(on){ tailSnake(48,9,CORAL,PAPER); }},
+  {x:212,y:124,r:22,col:MUSTARD,draw:function(on){
+     [[-36,6,-0.72],[-12,2,-0.3],[14,2,0.3],[38,6,0.72]].forEach(function(q){
+       at(q[0],q[1],q[2],false,function(){ wingBird(52,20,MUSTARD,CORAL); });
+     });
+   }},
+  {x:212,y:172,r:20,col:TEAL,draw:function(on){
+     [-42,-25,-8,9,26,43].forEach(function(x){ at(x,0,0,false,function(){ legPaw(18,9,TEAL,PAPER); }); });
+   }},
+  {x:212,y:150,r:28,col:TEAL,draw:function(on){
+     var p=function(){
+       ctx.beginPath();
+       ctx.moveTo(-88,0);
+       ctx.quadraticCurveTo(-44,-26,0,-8);
+       ctx.quadraticCurveTo(44,10,88,-4);
+       ctx.lineTo(88,16);
+       ctx.quadraticCurveTo(44,30,0,12);
+       ctx.quadraticCurveTo(-44,-6,-88,12);
+       ctx.closePath();
+     };
+     piece(p,TEAL,2,on);
+     deco(p,function(){ ctx.fillStyle=PAPER; ctx.fillRect(-100,8,200,40); });
+     scales(-70,60,-8,6,7);
+   }},
+  {x:300,y:142,r:24,col:TEAL,draw:function(on){ headSnake(on,{col:TEAL,belly:PAPER}); }}
+]});
+/* 相柳：九首人面蛇身而青 */
+defM('u7','hard',{ name:'相柳', box:[36,84,398,212], ghost:false, parts:
+  chainParts([[58,152],[100,140],[142,156],[184,138],[226,154],[268,140],[306,148]],
+             [[5,15],[15,21],[21,25],[25,27],[27,28],[28,28]],
+             {col:TEAL,draw:function(on,len,wa,wb,i){
+                if(i===0){
+                  var p=function(){ ctx.beginPath(); ctx.moveTo(-len,-wa); ctx.lineTo(len,-wb); ctx.lineTo(len,wb); ctx.lineTo(-len,wa); ctx.closePath(); };
+                  piece(p,TEAL,2,on);
+                  deco(p,function(){ ctx.fillStyle=TEAL_D; ctx.beginPath(); ctx.moveTo(-len,wa*0.4); ctx.lineTo(len,wb*0.4); ctx.lineTo(len,wb+2); ctx.lineTo(-len,wa+2); ctx.closePath(); ctx.fill(); });
+                  at(-len,0,0,false,function(){ finFan(3,14,24,CORAL); });
+                }else bodySeg(len,wa,wb,TEAL,TEAL_D,CORAL);
+             }})
+  .concat([{x:332,y:146,r:28,col:PAPER,draw:function(on){
+     /* 九首：九条脖子从颈根散开，各顶一张小人面 */
+     for(var k=0;k<9;k++){
+       (function(k){
+         var a=(k-4)*0.25, L=38+(k%3)*13;
+         ctx.save(); ctx.translate(-22,0); ctx.rotate(a);
+         var nk=function(){ ctx.beginPath(); ctx.moveTo(0,-5); ctx.lineTo(L,-3.5); ctx.lineTo(L,3.5); ctx.lineTo(0,5); ctx.closePath(); };
+         cut(nk,k%2?TEAL:TEAL_D,1.3);
+         var hd=function(){ ctx.beginPath(); ctx.arc(L+8,0,8,0,6.283); };
+         cut(hd,PAPER,1.4);
+         ctx.fillStyle=INK;
+         ctx.beginPath(); ctx.arc(L+5,-2.6,1.5,0,6.283); ctx.fill();
+         ctx.beginPath(); ctx.arc(L+11,-2.6,1.5,0,6.283); ctx.fill();
+         ctx.fillStyle=CORAL; ctx.beginPath(); ctx.arc(L+8,3,2,0,6.283); ctx.fill();
+         ctx.restore();
+       })(k);
+     }
+     var neck=function(){ ctx.beginPath(); ctx.moveTo(-34,-12); ctx.lineTo(-14,-18); ctx.lineTo(-14,18); ctx.lineTo(-34,12); ctx.closePath(); };
+     piece(neck,TEAL,2,on);
+   }}])
+});
+
+/* ---------- U8 ---------- */
+/* 帝江：状如黄囊，赤如丹火，六足四翼，浑敦无面目 */
+defM('u8','easy',{ name:'帝江', box:[70,92,380,206], ghost:false, parts:[
+  {x:225,y:146,r:30,col:MUSTARD,draw:function(on){
+     at(-46,-4,0,true,function(){ wingBird(108,38,MUSTARD,CORAL); });
+     at(46,-4,0,false,function(){ wingBird(108,38,MUSTARD,CORAL); });
+   }},
+  {x:225,y:184,r:22,col:CORAL,draw:function(on){
+     [-44,-26,-9,9,26,44].forEach(function(x){ at(x,0,0,false,function(){ legPaw(18,10,CORAL,PAPER); }); });
+   }},
+  {x:225,y:150,r:34,col:CORAL,draw:function(on){      /* 浑敦无面目：一团赤囊 */
+     var p=function(){ ctx.beginPath(); ctx.ellipse(0,0,50,38,0,0,6.283); };
+     piece(p,CORAL,2.2,on);
+     deco(p,function(){
+       ctx.fillStyle=MUSTARD; ctx.beginPath(); ctx.ellipse(0,34,56,20,0,0,6.283); ctx.fill();
+       ctx.strokeStyle=CORAL_D; ctx.lineWidth=2.4; ctx.lineCap='round';
+       [[-24,-12,-12,-2],[0,-18,10,-6],[22,-10,14,0],[-10,6,2,14],[14,6,22,14]].forEach(function(s){
+         ctx.beginPath(); ctx.moveTo(s[0],s[1]); ctx.quadraticCurveTo((s[0]+s[2])/2+4,(s[1]+s[3])/2-6,s[2],s[3]); ctx.stroke();
+       });
+     });
+   }}
+]});
+/* 穷奇：状如虎，有翼，音如嗥狗 */
+defM('u8','normal',{ name:'穷奇', box:[78,78,386,206], parts:[
+  {x:132,y:152,r:20,col:MUSTARD,draw:function(on){ at(0,0,Math.PI,false,function(){ tailBrush(46,10,MUSTARD,INK); }); }},
+  {x:186,y:126,r:20,col:CORAL,draw:function(on){ at(0,0,-0.36,false,function(){ wingBird(76,30,CORAL,MUSTARD); }); }},
+  {x:240,y:124,r:20,col:CORAL,draw:function(on){ at(0,0,-0.12,false,function(){ wingBird(84,32,CORAL,MUSTARD); }); }},
+  {x:212,y:148,r:30,col:MUSTARD,draw:function(on){
+     [[-52,20],[-20,24],[22,24],[52,20]].forEach(function(q){ at(q[0],q[1],0,false,function(){ legPaw(20,12,MUSTARD,PAPER); }); });
+     var p=bodyOval(86,30,MUSTARD,PAPER);
+     if(on) halo(p,on);
+     deco(p,function(){ ctx.strokeStyle=INK; ctx.lineWidth=3; ctx.lineCap='round';
+       [-58,-34,-10,14,38,60].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x,-32); ctx.quadraticCurveTo(x+6,-6,x-2,8); ctx.stroke(); }); });
+   }},
+  {x:310,y:132,r:26,col:MUSTARD,draw:function(on){ headTiger(on); }}
+]});
+/* 巴蛇：巴蛇吞象，三年而出其骨 */
+defM('u8','hard',{ name:'巴蛇', box:[36,92,396,208], ghost:false, parts:
+  chainParts([[56,154],[100,142],[144,158],[188,140],[232,156],[276,142],[312,150]],
+             [[5,15],[15,22],[22,27],[27,30],[30,32],[32,33]],
+             {col:TEAL,draw:function(on,len,wa,wb,i){
+                if(i===0){
+                  var p=function(){ ctx.beginPath(); ctx.moveTo(-len,-wa); ctx.lineTo(len,-wb); ctx.lineTo(len,wb); ctx.lineTo(-len,wa); ctx.closePath(); };
+                  piece(p,TEAL,2,on);
+                  deco(p,function(){ ctx.fillStyle=PAPER; ctx.beginPath(); ctx.moveTo(-len,wa*0.4); ctx.lineTo(len,wb*0.4); ctx.lineTo(len,wb+2); ctx.lineTo(-len,wa+2); ctx.closePath(); ctx.fill(); });
+                  at(-len,0,0,false,function(){ finFan(3,14,24,MUSTARD); });
+                }else bodySeg(len,wa,wb,TEAL,PAPER,MUSTARD);
+             }})
+  .concat([{x:326,y:148,r:30,col:TEAL,draw:function(on){   /* 吞象：象腿露在口外 */
+     at(46,-4,0,false,function(){ legPaw(18,11,PAPER,PAPER); });
+     at(42,8,0,false,function(){ legPaw(16,10,PAPER,PAPER); });
+     headSnake(on,{col:TEAL,belly:PAPER,jaw:true,iris:CORAL});
+   }}])
+});
+
+/* ---------- U9 ---------- */
+/* 毕方：其状如鹤，一足，赤文青质而白喙 */
+defM('u9','easy',{ name:'毕方', box:[104,92,340,206], parts:[
+  {x:168,y:158,r:20,col:TEAL,draw:function(on){ tailPlume(3,56,9,TEAL,CORAL); }},
+  {x:212,y:150,r:26,col:TEAL,draw:function(on){
+     at(4,20,0,false,function(){ legTalon(30,CORAL); });      /* 一足 */
+     var p=bodyBird(50,26,TEAL,PAPER);
+     if(on) halo(p,on);
+     deco(p,function(){ ctx.strokeStyle=CORAL; ctx.lineWidth=2.4; ctx.lineCap='round';
+       [-26,-8,10].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x,-22); ctx.quadraticCurveTo(x+8,-2,x,18); ctx.stroke(); }); });
+     var w=function(){ ctx.beginPath(); ctx.moveTo(-32,-8); ctx.quadraticCurveTo(-4,-28,28,-6); ctx.quadraticCurveTo(0,8,-32,-8); ctx.closePath(); };
+     cut(w,TEAL_D,1.6);
+   }},
+  {x:266,y:128,r:22,col:TEAL,draw:function(on){ headCrane(on); }}
+]});
+/* 鲲鹏：北冥有鱼，其名为鲲，化而为鸟，其名为鹏 */
+defM('u9','normal',{ name:'鲲鹏', box:[70,76,380,212], parts:[
+  {x:225,y:180,r:18,col:CORAL,draw:function(on){ at(0,0,-Math.PI/2,false,function(){ tailFork(30,26,CORAL); }); }},
+  {x:190,y:144,r:26,col:TEAL,draw:function(on){ at(0,0,0,true,function(){ wingBird(116,46,TEAL,MUSTARD); }); }},
+  {x:260,y:144,r:26,col:TEAL,draw:function(on){ wingBird(116,46,TEAL,MUSTARD); }},
+  {x:225,y:148,r:30,col:TEAL,draw:function(on){
+     var p=function(){ ctx.beginPath(); ctx.ellipse(0,0,32,32,0,0,6.283); };
+     piece(p,TEAL,2,on);
+     deco(p,function(){ ctx.fillStyle=PAPER; ctx.beginPath(); ctx.ellipse(0,22,26,20,0,0,6.283); ctx.fill(); });
+     scales(-18,18,2,6,4);
+   }},
+  {x:225,y:102,r:22,col:TEAL,draw:function(on){ headPeng(on); }}
+]});
+defM('u9','hard',{ name:'烛龙', box:[32,94,430,198], ghost:false, parts:
+  chainParts([[66,156],[112,138],[158,158],[206,134],[254,158],[302,138],[344,150]],
+             [[5,18],[18,24],[24,28],[28,30],[30,31],[31,32]],
+             {col:CORAL,draw:function(on,len,wa,wb,i){
+                if(i===0) dragonTail(on,len);
+                else dragonSeg(on,len,wa,wb);
+             }})
+  .concat([{x:344,y:150,r:30,col:CORAL,draw:function(on){ ctx.save(); ctx.scale(1.12,1.12); dragonHead(on); ctx.restore(); }}])
+});
+
+/* ---------- 通用绘制 ---------- */
+function drawCreature(parts,spec,t,idx){
+  var i, p, bob;
+  if(spec.base) spec.base(t);
+  for(i=0;i<parts.length;i++){
     p=parts[i];
     bob=Math.sin(t/420+i*0.9)*2.5;
     if(p.dead){
-      if(n!==7){
+      if(spec.ghost!==false){
         ctx.save();
         ctx.setLineDash([4,5]);
         ctx.strokeStyle='rgba(242,232,210,.45)'; ctx.lineWidth=1.5;
@@ -1407,10 +2651,10 @@ function drawCreature(parts,n,t,idx){
     ctx.save();
     ctx.translate(p.x,p.y+bob);
     if(p.rot) ctx.rotate(p.rot);
-    PART[p.kind](i===idx,p);
+    if(p.flip) ctx.scale(-1,1);
+    p.draw(i===idx,p);
     ctx.restore();
     if(i===idx){
-      /* 当前目标：芥黄描边 + 上方一个跳动的三角 */
       var ty=p.y-p.r-16+Math.sin(t/160)*2.5;
       ctx.fillStyle=MUSTARD; ctx.strokeStyle=INK; ctx.lineWidth=1.5; ctx.lineJoin='round';
       ctx.beginPath(); ctx.moveTo(p.x-6,ty-8); ctx.lineTo(p.x+6,ty-8); ctx.lineTo(p.x,ty); ctx.closePath();
@@ -1418,13 +2662,12 @@ function drawCreature(parts,n,t,idx){
     }
   }
 }
-
 function drawMonster(t){
-  drawCreature(S.parts,S.words.length,t,S.idx);
+  drawCreature(S.parts,S.monster,t,S.idx);
 }
 
 /* ---------- 掉落动画 ----------
-   每个部位碎成自己的零件：九尾散成九条尾、巨口掉牙、龙头掉角和鬃。 */
+   每个部位整块掉下去，另外散出它自己的零件（bits）和几片碎纸。 */
 function tooth(){
   ctx.beginPath(); ctx.moveTo(-5,-6); ctx.lineTo(5,-6); ctx.lineTo(0,6); ctx.closePath();
   ctx.fillStyle=PAPER; ctx.fill(); ctx.strokeStyle=INK; ctx.lineWidth=1.3; ctx.stroke();
@@ -1437,58 +2680,13 @@ function spawnDebris(p){
   function add(fn,x,y,vx,vy,vr,life,rot){
     S.debris.push({fn:fn,x:x,y:y,vx:vx,vy:vy,rot:rot||0,vr:vr,t:0,life:life||900,g:900});
   }
-  function shards(col,n){
-    for(var q=0;q<n;q++){
-      add((function(col){ return function(){ shard(col); }; })(col),
-        p.x+rnd(-12,12),p.y+rnd(-10,10),rnd(-110,110),rnd(-230,-70),rnd(-9,9),rnd(520,820));
-    }
-  }
-  var k, ang;
-  switch(p.kind){
-    case 'fTails':
-      FOX_FAN.forEach(function(k){
-        ang=(-64+k*16)*Math.PI/180;
-        add((function(a,len){ return function(){ foxTail(a,len,9); }; })(ang,60+(k%2)*8),
-          p.x-44+Math.cos(ang)*22,p.y+Math.sin(ang)*22,
-          Math.cos(ang)*rnd(40,130),Math.sin(ang)*rnd(40,130)-rnd(70,150),rnd(-3,3),rnd(820,1120));
-      });
-      break;
-    case 'fBody':
-      add(function(){ foxBody(false); },p.x,p.y,rnd(-30,30),-130,rnd(-1.8,1.8),980);
-      shards(PAPER,3);
-      break;
-    case 'fHead':
-      add(function(){ foxHead(false); },p.x,p.y,rnd(-40,40),-150,rnd(-2.6,2.6),980);
-      shards(PAPER,2);
-      break;
-    case 'tHornL':
-    case 'tHornR':
-      add(function(){ taotieHorn(false,p.kind==='tHornR'); },p.x,p.y,
-        (p.kind==='tHornR'?1:-1)*rnd(50,110),-190,rnd(5,8)*(p.kind==='tHornR'?-1:1),900);
-      break;
-    case 'tEyeL':
-    case 'tEyeR':
-      add(function(){ taotieEye(false); },p.x,p.y,rnd(-60,60),-210,rnd(-6,6),900);
-      shards(PAPER,2);
-      break;
-    case 'tMaw':
-      add(function(){ taotieMaw(false); },p.x,p.y,rnd(-20,20),-70,rnd(-0.9,0.9),980);
-      for(k=0;k<4;k++){
-        add(tooth,p.x-36+k*24,p.y-8,(k-1.5)*rnd(50,80),rnd(-240,-150),rnd(-10,10),rnd(700,900));
-      }
-      break;
-    case 'dTail':
-      add((function(len){ return function(){ dragonTail(false,len); }; })(p.len),p.x,p.y,rnd(-70,70),-130,rnd(-4,4),960,p.rot);
-      shards(MUSTARD,3);
-      break;
-    case 'dSeg':
-      add((function(len,wa,wb){ return function(){ dragonSeg(false,len,wa,wb); }; })(p.len,p.wa,p.wb),p.x,p.y,rnd(-60,60),-120,rnd(-3.2,3.2),940,p.rot);
-      shards(CORAL,2);
-      break;
-    case 'dHead':
-      add(function(){ ctx.save(); ctx.scale(1.12,1.12); dragonHead(false); ctx.restore(); },p.x,p.y,rnd(-30,30),-140,rnd(-2.2,2.2),1000);
-      shards(MUSTARD,3);
-      break;
+  add(function(){ p.draw(false,p); },p.x,p.y,rnd(-40,40),rnd(-160,-90),rnd(-2.4,2.4),rnd(900,1040),p.rot||0);
+  (p.bits||[]).forEach(function(b){
+    add(b.fn,p.x+(b.dx||0),p.y+(b.dy||0),rnd(-120,120),rnd(-240,-90),rnd(-6,6),rnd(700,960));
+  });
+  for(var q=0;q<3;q++){
+    add((function(c){ return function(){ shard(c); }; })(p.col||PAPER),
+      p.x+rnd(-12,12),p.y+rnd(-10,10),rnd(-110,110),rnd(-230,-70),rnd(-9,9),rnd(520,820));
   }
 }
 function drawDebris(){
@@ -1547,13 +2745,13 @@ function drawPreview(){
   var cw=pv.clientWidth||356, ch=124;
   pv.width=Math.round(cw*dpr); pv.height=Math.round(ch*dpr);
   var g=pv.getContext('2d'), main=ctx, sx=SHX, sy=SHY;
-  var n=DIFFS[cfg.diff].n, box=MONSTER_BOX[n];
+  var sp=bestiary(UNITS[0],cfg.diff), box=sp.box;
   var k=Math.min(cw/(box[2]-box[0]),ch/(box[3]-box[1]))*0.9;
   ctx=g; SHX=3*k*dpr; SHY=4*k*dpr;
   g.setTransform(k*dpr,0,0,k*dpr,
     (cw-(box[2]-box[0])*k)/2*dpr-box[0]*k*dpr,
     (ch-(box[3]-box[1])*k)/2*dpr-box[1]*k*dpr);
-  drawCreature(monsterLayout(n),n,0,-1);
+  drawCreature(sp.parts,sp,0,-1);
   ctx=main; SHX=sx; SHY=sy;
 }
 
@@ -1638,6 +2836,7 @@ function drawHud(){
   ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillStyle=PAPER; ctx.font='500 12px '+FONT_ZH;
   ctx.fillText('体力 '+Math.round(hp),20,45);
+  ctx.fillText('第 '+(S.ui+1)+' / '+S.stages.length+' 单元',226,23);
 
   var n=S.words.length;
   ctx.fillText('部位',104,45);
@@ -1651,22 +2850,24 @@ function drawHud(){
   ctx.fillText(S.beam?'火力 激光炮':'火力 ×'+S.cols,140+n*13+8,45);
   if(S.monster){
     ctx.textAlign='right';
-    ctx.fillText(S.monster.name,W-20,47);
+    ctx.fillText(S.monster.name,W-20,57);
     ctx.textAlign='left';
   }
 
   /* 倒计时：一张纸标签 */
-  var left=Math.max(0,Math.ceil(S.cur.t/1000));
-  var txt=Math.floor(left/60)+':'+('0'+(left%60)).slice(-2);
-  ctx.save();
-  ctx.translate(W-54,27); ctx.rotate(0.05);
-  ctx.fillStyle=SHADE; ctx.fillRect(-27,-9,60,26);
-  ctx.fillStyle=left<=15?CORAL:PAPER; ctx.fillRect(-30,-13,60,26);
-  ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.strokeRect(-30,-13,60,26);
-  ctx.fillStyle=left<=15?PAPER:INK;
-  ctx.font='700 16px '+FONT_EN; ctx.textAlign='center';
-  ctx.fillText(txt,0,1);
-  ctx.restore();
+  if(S.cur){
+    var left=Math.max(0,Math.ceil(S.cur.t/1000));
+    var txt=Math.floor(left/60)+':'+('0'+(left%60)).slice(-2);
+    ctx.save();
+    ctx.translate(W-54,27); ctx.rotate(0.05);
+    ctx.fillStyle=SHADE; ctx.fillRect(-27,-9,60,26);
+    ctx.fillStyle=left<=15?CORAL:PAPER; ctx.fillRect(-30,-13,60,26);
+    ctx.strokeStyle=INK; ctx.lineWidth=2; ctx.strokeRect(-30,-13,60,26);
+    ctx.fillStyle=left<=15?PAPER:INK;
+    ctx.font='700 16px '+FONT_EN; ctx.textAlign='center';
+    ctx.fillText(txt,0,1);
+    ctx.restore();
+  }
 
   var ex=[];
   if(S.effects.shield>0) ex.push('护盾 '+Math.ceil(S.effects.shield/1000)+'s');
@@ -1682,6 +2883,28 @@ function drawHud(){
     exX+=w+6;
   });
   ctx.restore();
+}
+
+/* 换单元：一张纸标签报出第几单元 */
+function drawBanner(){
+  var b=S.banner;
+  if(!b||S.over) return;
+  var k=Math.min(1,b.t/240), out=Math.max(0,(b.t-(b.life-240))/240);
+  var sc=(k<1 ? 0.6+0.4*(1-Math.pow(1-k,3))+Math.sin(k*Math.PI)*0.08 : 1)*(1-out);
+  if(sc<=0.02) return;
+  ctx.save();
+  ctx.translate(W/2,440); ctx.rotate(-0.03); ctx.scale(sc,sc);
+  ctx.fillStyle=SHADE; roundRect(-101,-34,212,80,6); ctx.fill();
+  roundRect(-106,-40,212,80,6);
+  ctx.fillStyle=MUSTARD; ctx.fill();
+  ctx.strokeStyle=INK; ctx.lineWidth=2.5; ctx.stroke();
+  ctx.fillStyle=INK; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font='700 30px '+FONT_ZH;
+  ctx.fillText('第 '+(S.ui+1)+' 单元',0,-8);
+  ctx.font='500 13px '+FONT_ZH;
+  ctx.fillText(S.unit.toUpperCase()+' · '+(S.monster?S.monster.name:''),0,20);
+  ctx.restore();
+  ctx.textAlign='left';
 }
 
 /* 道具图标：画在芥黄石头上，纯墨线 + 一块平涂 */
@@ -2036,7 +3259,7 @@ function render(dt,t){
   if(shake>0) ctx.translate(rnd(-shake,shake)*0.6, rnd(-shake,shake)*0.6);
   drawBg(dt);
   if(S){
-    if(S.cur){
+    if(S.cur||S.banner){
       drawMonster(t);
       drawAsteroids();
       drawLetters(t);
@@ -2050,10 +3273,11 @@ function render(dt,t){
     drawEnergy();
     drawPuffs();
     drawParticles();
-    if(S.cur){
+    if(S.cur||S.banner){
       drawPanel(t);
       drawFly();
       drawHud();
+      drawBanner();
       if(S.floats&&S.floats.length){
         ctx.textAlign='center'; ctx.textBaseline='middle';
         ctx.font='700 13px '+FONT_ZH;
@@ -2108,21 +3332,13 @@ function loop(ts){
 var cfg={diff:'normal',mode:'zh',units:UNITS.slice()};
 
 function buildMenu(){
-  var uw=document.getElementById('units');
-  uw.innerHTML=UNITS.map(function(u){
-    return '<div class="chip on" data-u="'+u+'">'+u.toUpperCase()+' <small>'+BANK[u].length+'</small></div>';
-  }).join('');
-  uw.addEventListener('click',function(e){
-    var el=e.target.closest('.chip'); if(!el) return;
-    el.classList.toggle('on');
-    var on=[].slice.call(uw.querySelectorAll('.chip.on')).map(function(x){return x.dataset.u;});
-    if(!on.length){ el.classList.add('on'); return; }
-    cfg.units=on;
-  });
+  /* 通关模式：单元不能挑，固定从 U1 开始按顺序推进 */
+  document.getElementById('units').textContent=
+    '从 '+UNITS[0].toUpperCase()+' 开始按顺序推进，共 '+UNITS.length+' 个单元';
 
   var dw=document.getElementById('diffs');
   dw.innerHTML=Object.keys(DIFFS).map(function(k){
-    return '<div class="chip'+(k===cfg.diff?' on':'')+'" data-d="'+k+'">'+DIFFS[k].name+'<small>'+MONSTERS[DIFFS[k].n].name+'</small></div>';
+    return '<div class="chip'+(k===cfg.diff?' on':'')+'" data-d="'+k+'">'+DIFFS[k].name+'<small>'+DIFFS[k].n+' 部位</small></div>';
   }).join('');
   dw.addEventListener('click',function(e){
     var el=e.target.closest('.chip'); if(!el) return;
@@ -2171,7 +3387,9 @@ window.MonsterGame=API;
 
 /* 调试口只在 ?debug=1 时挂出，正常打开不暴露内部状态 */
 if(String(location.search).indexOf('debug=1')>=0){
-  window.__api={start:function(){startGame(cfg);},cfg:cfg,get:function(){return S;},collect:collect,tick:function(dt){update(dt);},wave:spawnWave,need:needLetters,wrong:wrongInField,nw:startWord,clean:cleanZh,BANK:BANK,count:letterCount,MIN_LET:MIN_LET,PICK_R:PICK_R,gameOver:gameOver,timeout:wordTimeout};
+  window.__api={start:function(){startGame(cfg);},cfg:cfg,get:function(){return S;},collect:collect,tick:function(dt){update(dt);},wave:spawnWave,need:needLetters,wrong:wrongInField,nw:startWord,clean:cleanZh,BANK:BANK,count:letterCount,MIN_LET:MIN_LET,PICK_R:PICK_R,gameOver:gameOver,timeout:wordTimeout,
+    bestiary:bestiary,drawCreature:drawCreature,spawnDebris:spawnDebris,UNITS:UNITS,DIFFS:DIFFS,
+    setCtx:function(g){ctx=g;},setSh:function(a,b){SHX=a;SHY=b;}};
 }
 
 /* ---------- 平台外壳：进入说明 ----------
