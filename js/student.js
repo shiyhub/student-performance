@@ -665,6 +665,10 @@ const els = {
   dimNote: $('#dimNote'),
   checkinModal: $('#checkinModal'), ciGrid: $('#ciGrid'), ciSub: $('#ciSub'), ciHeadIcon: $('#ciHeadIcon'),
   btnCheckinClose: $('#btnCheckinClose'), btnCheckinLottery: $('#btnCheckinLottery'),
+  // v277：班级事务（值日排班）
+  ciPaneDuty: $('#ciPaneDuty'), ciPaneCheckin: $('#ciPaneCheckin'),
+  dutyDate: $('#dutyDate'), dutyBox: $('#dutyBox'), dutyHello: $('#dutyHello'),
+  dutyBroadcast: $('#dutyBroadcast'),
   checkinSeatModal: $('#checkinSeatModal'), csTitle: $('#csTitle'), csSub: $('#csSub'),
   csHeadIcon: $('#csHeadIcon'), csBoard: $('#csBoard'), csPool: $('#csPool'),
   csCount: $('#csCount'), csAll: $('#csAll'), csNone: $('#csNone'), csSubmit: $('#csSubmit'),
@@ -1304,6 +1308,9 @@ async function loadWall() {
   const cls = state.currentClass;
   if (!cls) { els.wallEmpty.hidden = false; return; }
   const sem = els.wallSemester ? els.wallSemester.value : '';
+
+  // v277：今日值日播报（独立于名单数据，早点拉，失败不影响墙）
+  loadDutyBroadcast(cls);
 
   // v127+v145(RSK-15)：① 先渲染本地缓存 → 首屏秒开（网络数据随后静默刷新）
   let cache = null;
@@ -2190,6 +2197,21 @@ function bindEvents() {
   els.ciGrid.addEventListener('click', e => {
     const b = e.target.closest('.ci-item');
     if (b && b.dataset.id) openCheckinSeat(b.dataset.id);
+  });
+  // v277：班级事务 tab / 日期 / 认领 / 完成
+  document.querySelectorAll('.ci-tab').forEach(btn => {
+    btn.addEventListener('click', () => { sfx.tap(); switchCiTab(btn.dataset.citab); });
+  });
+  if (els.dutyDate) els.dutyDate.addEventListener('change', () => {
+    dutyState.date = els.dutyDate.value || todayStr();
+    els.dutyBox.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载…</div>';
+    loadDutyBoard();
+  });
+  if (els.dutyBox) els.dutyBox.addEventListener('click', e => {
+    const claim = e.target.closest('[data-claim]');
+    if (claim) { claimDutySlot(claim.dataset.claim, Number(claim.dataset.no) || 1); return; }
+    const done = e.target.closest('[data-done]');
+    if (done) { doneDutySlot(done.dataset.done); return; }
   });
   els.btnCheckinLottery.addEventListener('click', () => { closeCheckin(); openLottery(); });
   els.btnCsClose.addEventListener('click', () => { sfx.back(); closeCheckinSeat(); });
@@ -4100,6 +4122,34 @@ function ciIcon(it) {
 }
 
 const checkinState = { items: [], item: null, picked: new Set(), done: new Set(), dayMap: {} };
+// v277：班级事务（值日排班）
+const dutyState = { cls: '', date: '', days: [], loaded: false, tab: 'duty', busy: false };
+
+// 当前身份名（事务认领/完成都用它）：优先表单填写人，其次本机记住的身份
+function dutyMyName() {
+  let nm = (els.inpName && els.inpName.value || '').trim();
+  if (nm) return nm;
+  try {
+    const o = JSON.parse(localStorage.getItem('sp_identity') || '{}');
+    if (o && o.studentName && (!o.class || o.class === state.currentClass)) return String(o.studentName).trim();
+  } catch (e) {}
+  return '';
+}
+
+function switchCiTab(name) {
+  dutyState.tab = name;
+  document.querySelectorAll('.ci-tab').forEach(b => b.classList.toggle('on', b.dataset.citab === name));
+  if (els.ciPaneDuty) els.ciPaneDuty.hidden = name !== 'duty';
+  if (els.ciPaneCheckin) els.ciPaneCheckin.hidden = name !== 'checkin';
+  if (name === 'duty') {
+    els.ciHeadIcon.textContent = '📋';
+    els.ciSub.textContent = (dutyState.cls || state.currentClass || '') + ' · 值日安排';
+  } else {
+    els.ciHeadIcon.textContent = '🧹';
+    els.ciSub.textContent = (state.currentClass || '') + ' · ' + todayStr();
+    if (!checkinState.items.length) loadCheckinItems();
+  }
+}
 
 async function openCheckin(reopen) {
   const cls = state.currentClass || (els.inpClass.value || '').trim();
@@ -4109,15 +4159,27 @@ async function openCheckin(reopen) {
     els.checkinModal.classList.add('show');
     Nav.push('checkin');
   }
-  els.ciHeadIcon.textContent = '🧹';
-  els.ciSub.textContent = cls + ' · ' + todayStr();
+  dutyState.cls = cls;
+  if (!els.dutyDate.value) els.dutyDate.value = todayStr();
+  dutyState.date = els.dutyDate.value;
+
+  const tab = dutyState.tab || 'duty';
+  switchCiTab(tab);
+
   els.ciGrid.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载打卡项…</div>';
+  els.dutyBox.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载值日安排…</div>';
 
   if (!ready) {
     els.ciGrid.innerHTML = '<div class="ci-empty">系统还没连上，暂时打不了卡</div>';
+    els.dutyBox.innerHTML = '<div class="ci-empty">系统还没连上，暂时看不到值日安排</div>';
     return;
   }
 
+  await loadDutyBoard();
+  if (tab === 'checkin' || !checkinState.items.length) await loadCheckinItems();
+}
+
+async function loadCheckinItems() {
   let items = [];
   try {
     const r = await withTimeout(supabase.rpc('get_checkin_items'), DATA_TIMEOUT);
@@ -4131,7 +4193,7 @@ async function openCheckin(reopen) {
 
   let dayMap = {};
   try {
-    const d = await withTimeout(supabase.rpc('get_checkin_day', { p_class: cls }), DATA_TIMEOUT);
+    const d = await withTimeout(supabase.rpc('get_checkin_day', { p_class: dutyState.cls }), DATA_TIMEOUT);
     if (d && !d.error && d.data && d.data.ok) {
       (d.data.items || []).forEach(g => { dayMap[g.id] = g.names || []; });
     }
@@ -4141,6 +4203,201 @@ async function openCheckin(reopen) {
   checkinState.dayMap = dayMap;
   renderCheckinItems();
 }
+
+// 读某天的值日安排（默认当天）
+async function loadDutyBoard() {
+  const cls = dutyState.cls || state.currentClass;
+  const date = dutyState.date || todayStr();
+  if (!cls) return;
+  try {
+    const r = await withTimeout(supabase.rpc('get_duty_board', {
+      p_class: cls, p_from: date, p_to: date
+    }), DATA_TIMEOUT);
+    if (r && r.error) throw r.error;
+    if (!r || !r.data || r.data.ok === false) {
+      els.dutyBox.innerHTML = '<div class="ci-empty">班级事务还没启用<br>' +
+        '<span style="font-size:12px;color:#a9b6b0">请先在 Supabase 执行 database/173-duty-task.sql</span></div>';
+      return;
+    }
+    dutyState.days = r.data.days || [];
+    dutyState.loaded = true;
+  } catch (e) {
+    els.dutyBox.innerHTML = '<div class="ci-empty">值日安排加载失败<br>' +
+      '<span style="font-size:12px;color:#a9b6b0">检查网络后再试，或请老师确认 173 脚本已执行</span></div>';
+    return;
+  }
+  renderDutyBoard();
+}
+
+const DUTY_DIM_LABEL = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
+
+function renderDutyBoard() {
+  const me = dutyMyName();
+  if (els.dutyHello) els.dutyHello.textContent = me ? `我是 ${me}` : '点空位可自己填报';
+
+  const day = (dutyState.days || [])[0];
+  const items = (day && day.items) || [];
+  if (!items.length) {
+    els.dutyBox.innerHTML = '<div class="ci-empty">这一天还没有值日安排<br>' +
+      '<span style="font-size:12px;color:#a9b6b0">老师可以在教师端「班级事务」里生成</span></div>';
+    return;
+  }
+
+  els.dutyBox.innerHTML = items.map(it => {
+    const done = it.done || [];
+    const w1 = String(it.worker1 || '').trim();
+    const w2 = String(it.worker2 || '').trim();
+    const xp = Number(it.xp) || 0;
+    const slot = (no, who) => {
+      const isMe = me && who === me;
+      const isDone = who && done.includes(who);
+      if (!who) {
+        return `<button class="duty-slot empty" type="button" data-claim="${esc(it.slot_id)}" data-no="${no}">
+            <span class="duty-slot-plus">＋</span> 我来
+          </button>`;
+      }
+      if (isMe && !isDone) {
+        return `<button class="duty-slot me todo" type="button" data-done="${esc(it.slot_id)}">
+            ${esc(who)} <span class="duty-slot-act">完成 +${xp}</span>
+          </button>`;
+      }
+      return `<span class="duty-slot${isMe ? ' me' : ''}${isDone ? ' done' : ''}">
+          ${isDone ? '<span class="duty-slot-tick">✓</span>' : ''}${esc(who)}
+        </span>`;
+    };
+    return `<div class="duty-item" data-dim="${esc(it.dim)}">
+        <div class="duty-item-head">
+          <span class="duty-ico">${dutyIcon(it)}</span>
+          <span class="duty-name">${esc(it.name)}</span>
+          <span class="duty-xp">+${xp}</span>
+        </div>
+        <div class="duty-slots">
+          ${slot(1, w1)}
+          ${slot(2, w2)}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function dutyIcon(it) {
+  const ic = String((it && it.icon) || '').trim();
+  if (ic) return esc(ic);
+  const n = String((it && it.name) || '');
+  if (n.includes('牛奶')) return '🥛';
+  if (n.includes('佳肴') || n.includes('餐') || n.includes('菜')) return '🍚';
+  if (n.includes('卫生') || n.includes('打扫')) return '🧹';
+  if (n.includes('老师') || n.includes('助理')) return '📋';
+  return '📌';
+}
+
+// 学生认领空位（填自己）
+async function claimDutySlot(slotId, slotNo) {
+  if (dutyState.busy) return;
+  let me = dutyMyName();
+  if (!me) {
+    const okOpen = openNamePicker({ onPick: nm => { if (nm) claimDutySlot(slotId, slotNo); } });
+    if (!okOpen) toast('先选一下自己的名字');
+    return;
+  }
+  dutyState.busy = true;
+  try {
+    const r = await withTimeout(supabase.rpc('claim_duty', {
+      p_slot_id: slotId, p_slot_no: slotNo, p_student: me
+    }), DATA_TIMEOUT);
+    if (r && r.error) throw r.error;
+    const d = (r && r.data) || {};
+    if (!d.ok) {
+      const why = {
+        locked: '这个位置已经有人啦',
+        no_student_in_class: '你不在本班名单里',
+        no_slot: '这条安排已被删除',
+        bad_slot_no: '提交有误，刷新再试'
+      }[d.reason] || '填报失败';
+      toast(why);
+      return;
+    }
+    sfx.tap();
+    toast(d.reason === 'already' ? '这个位置已经是你了' : `已填报：${it2name(slotId)}`);
+    await loadDutyBoard();
+    loadWall();
+  } catch (e) {
+    toast('填报失败，检查网络后再试');
+  } finally {
+    dutyState.busy = false;
+  }
+}
+
+function it2name(slotId) {
+  const day = (dutyState.days || [])[0];
+  const it = day && (day.items || []).find(x => x.slot_id === slotId);
+  return it ? it.name : '值日';
+}
+
+// 学生点「完成」加分
+async function doneDutySlot(slotId) {
+  if (dutyState.busy) return;
+  const me = dutyMyName();
+  if (!me) { toast('先选一下自己的名字'); return; }
+  dutyState.busy = true;
+  try {
+    const r = await withTimeout(supabase.rpc('submit_duty_done', {
+      p_slot_id: slotId, p_student: me
+    }), DATA_TIMEOUT);
+    if (r && r.error) throw r.error;
+    const d = (r && r.data) || {};
+    if (!d.ok) {
+      const why = {
+        not_worker: '这个位置不是你，不能点完成',
+        no_slot: '这条安排已被删除',
+        zero_xp: '这项没有设分值，请老师先设置'
+      }[d.reason] || '提交失败';
+      toast(why);
+      return;
+    }
+    sfx.tap();
+    toast(d.reason === 'already' ? '你已经完成过了' : `完成！+${d.xp} 星光`);
+    await loadDutyBoard();
+    loadWall();
+  } catch (e) {
+    toast('提交失败，检查网络后再试');
+  } finally {
+    dutyState.busy = false;
+  }
+}
+
+// 星光墙播报：当天值日项目与人员
+// 注意：init() 在文件前部就执行 loadWall()，这里必须用 var（提升后为 undefined），
+// 用 let 会落在暂时性死区导致首帧报错。
+var dutyBroadcastDay = '';
+async function loadDutyBroadcast(cls) {
+  const el = els.dutyBroadcast;
+  if (!el || !cls || !ready) { if (el) el.hidden = true; return; }
+  const today = todayStr();
+  if (dutyBroadcastDay === cls + '|' + today) return;   // 同一班级同一天只拉一次
+  try {
+    const r = await withTimeout(supabase.rpc('get_duty_board', {
+      p_class: cls, p_from: today, p_to: today
+    }), DATA_TIMEOUT);
+    if (r && r.error) throw r.error;
+    const day = r && r.data && r.data.ok !== false && (r.data.days || [])[0];
+    const items = (day && day.items) || [];
+    const shown = items.filter(it => (it.worker1 || '').trim() || (it.worker2 || '').trim());
+    if (!shown.length) { el.hidden = true; return; }
+    const parts = shown.map(it => {
+      const who = [it.worker1, it.worker2].map(s => String(s || '').trim()).filter(Boolean).join('·');
+      return `${dutyIcon(it)} ${esc(it.name)} ${esc(who)}`;
+    });
+    const line = parts.join(' <i>｜</i> ') + ' <i>｜</i> ';
+    // 复制一遍做无缝滚动（CSS 走 -50%）
+    el.innerHTML = `<span class="db-tag">今日值日</span>` +
+      `<div class="db-track"><div class="db-run"><span class="db-seg">${line}</span><span class="db-seg" aria-hidden="true">${line}</span></div></div>`;
+    el.hidden = false;
+    dutyBroadcastDay = cls + '|' + today;
+  } catch (e) {
+    el.hidden = true;
+  }
+}
+
 
 function renderCheckinItems() {
   const items = checkinState.items;

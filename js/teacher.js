@@ -727,6 +727,7 @@ function switchTab(name) {
   if (name === 'shop') activateShopTab();
   if (name === 'seat') activateSeatTab();
   if (name === 'checkin') activateCheckinTab();
+  if (name === 'duty') activateDutyTab();
   if (name === 'stargame') activateStarGameTab();
 }
 
@@ -749,6 +750,7 @@ const PANE_DYNAMIC = {
   tools: [],
   seat: ['seatBoard', 'seatPool'],
   checkin: ['checkinItemList', 'checkinDayBox', 'dimWeightBox'],
+  duty: ['dutyProjectList', 'dutySlotList'],
   stargame: ['sgLevelBox', 'sgLogBox', 'sgSummary']
 };
 function clearPaneDynamics(key) {
@@ -4488,6 +4490,273 @@ function renderCheckinDayBox() {
         ${(g.students || []).map(s => `<button class="ck-chip" type="button" data-id="${esc(s.id)}" data-name="${esc(s.name)}" data-item="${esc(g.name)}" title="点击撤销这条">${esc(s.name)}</button>`).join('')}
       </div>
     </div>`).join('');
+}
+
+/* ---------------- v277：班级事务（值日排班） ----------------
+   表：duty_project（项目）/ duty_slot（某天某项目两人）/ duty_done（完成记录）
+   学生端可认领空位、点完成加分；教师端可增删项目、生成日期、任意改人。 */
+const dutyCkState = { projects: [], board: null, roster: [], bound: false };
+const DUTY_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
+const DUTY_DIM_COLOR = CK_DIM_COLOR;
+
+async function activateDutyTab() {
+  const sel = document.getElementById('dutyClass');
+  if (sel && !sel.options.length) {
+    const { data } = await supabase.from('student_info').select('class').order('class');
+    const cls = [...new Set((data || []).map(s => s.class).filter(Boolean))];
+    sel.innerHTML = cls.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  }
+  const dt = document.getElementById('dutyAdminDate');
+  if (dt && !dt.value) dt.value = todayISO();
+  bindDutyAdmin();
+  await loadDutyAdmin();
+}
+
+function bindDutyAdmin() {
+  if (dutyCkState.bound) return;
+  dutyCkState.bound = true;
+  document.getElementById('btnDutyRefresh').addEventListener('click', loadDutyAdmin);
+  document.getElementById('dutyClass').addEventListener('change', loadDutyAdmin);
+  document.getElementById('dutyAdminDate').addEventListener('change', loadDutyAdmin);
+  document.getElementById('addDutyForm').addEventListener('submit', onAddDutyProject);
+  document.getElementById('btnDutyGenWeek').addEventListener('click', genDutyWeek);
+  document.getElementById('dutyProjectList').addEventListener('click', e => {
+    const row = e.target.closest('.ck-row');
+    if (!row) return;
+    if (e.target.closest('.ck-save')) saveDutyProjectRow(row);
+    else if (e.target.closest('.ck-del')) delDutyProjectRow(row);
+  });
+  document.getElementById('dutySlotList').addEventListener('click', e => {
+    const row = e.target.closest('.duty-admin-row');
+    if (!row) return;
+    if (e.target.closest('.duty-admin-save')) saveDutySlotRow(row);
+    else if (e.target.closest('.duty-admin-clear')) clearDutySlotRow(row);
+    else if (e.target.closest('.duty-admin-done')) cancelDutyDone(e.target.closest('.duty-admin-done').dataset.id);
+  });
+}
+
+function dutyCls() {
+  const el = document.getElementById('dutyClass');
+  return el ? (el.value || '') : '';
+}
+function dutyDate() {
+  const el = document.getElementById('dutyAdminDate');
+  return (el && el.value) ? el.value : todayISO();
+}
+
+async function loadDutyAdmin() {
+  const r1 = await supabase.rpc('get_duty_projects', { p_all: true });
+  if (r1.error) {
+    document.getElementById('dutyProjectList').innerHTML =
+      '<p class="text-muted">班级事务还没启用：请先在 Supabase 执行 database/173-duty-task.sql。</p>';
+    document.getElementById('dutySlotList').innerHTML = '';
+    return;
+  }
+  dutyCkState.projects = (r1.data && r1.data.items) || [];
+  renderDutyProjectRows();
+
+  const cls = dutyCls();
+  if (!cls) { dutyCkState.board = null; renderDutySlotList(); return; }
+
+  // 名单：用于下拉选人
+  const { data: roster } = await supabase.from('student_info')
+    .select('student_name').eq('class', cls).order('student_name');
+  dutyCkState.roster = (roster || []).map(s => s.student_name).filter(Boolean);
+
+  const r2 = await supabase.rpc('get_duty_board', { p_class: cls, p_from: dutyDate(), p_to: dutyDate() });
+  dutyCkState.board = (r2 && !r2.error && r2.data && r2.data.ok !== false) ? r2.data : null;
+  renderDutySlotList();
+}
+
+function renderDutyProjectRows() {
+  const box = document.getElementById('dutyProjectList');
+  if (!box) return;
+  if (!dutyCkState.projects.length) {
+    box.innerHTML = '<p class="text-muted">还没有事务项目，用下面的表单添加。</p>';
+    return;
+  }
+  box.innerHTML = dutyCkState.projects.map(it => `
+    <div class="ck-row" data-id="${esc(it.id)}">
+      <input class="input ck-name" value="${esc(it.name)}" maxlength="20" title="名称">
+      <select class="input ck-dim" title="计入哪一维">
+        ${Object.keys(DUTY_DIM).map(k => `<option value="${k}"${k === it.dim ? ' selected' : ''}>${DUTY_DIM[k]}</option>`).join('')}
+      </select>
+      <input class="input ck-xp" type="number" min="0" max="50" value="${Number(it.xp) || 0}" title="每次加的星光值">
+      <input class="input ck-icon" value="${esc(it.icon || '')}" maxlength="4" placeholder="图标" title="可填 emoji">
+      <input class="input ck-sort" type="number" value="${Number(it.sort_order) || 0}" title="排序，小的在前">
+      <label class="ck-en"><input type="checkbox" class="ck-enabled"${it.enabled ? ' checked' : ''}> 启用</label>
+      <button class="btn btn-primary ck-save" type="button">保存</button>
+      <button class="btn ck-del" type="button">删除</button>
+    </div>`).join('');
+}
+
+function renderDutySlotList() {
+  const box = document.getElementById('dutySlotList');
+  const total = document.getElementById('dutyDayTotal');
+  if (!box) return;
+  const d = dutyCkState.board;
+  const items = (d && d.days && d.days[0] && d.days[0].items) || [];
+  // 尚未生成的项目也要能安排：用项目表补出空缺行
+  const byProj = {};
+  items.forEach(it => { byProj[it.project_id] = it; });
+  const enabledProjs = dutyCkState.projects.filter(p => p.enabled);
+
+  if (!enabledProjs.length) {
+    box.innerHTML = '<p class="text-muted">还没有启用的项目。</p>';
+    if (total) total.textContent = '';
+    return;
+  }
+  const doneCnt = items.reduce((s, it) => s + (it.done || []).length, 0);
+  if (total) total.textContent = `· ${dutyDate()} 共 ${doneCnt} 人次完成`;
+
+  const opts = (cur) => ['<option value="">（空）</option>']
+    .concat(dutyCkState.roster.map(n =>
+      `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`)).join('');
+
+  box.innerHTML = enabledProjs.map(p => {
+    const it = byProj[p.id];
+    const w1 = it ? (it.worker1 || '') : '';
+    const w2 = it ? (it.worker2 || '') : '';
+    const done = (it && it.done) || [];
+    const doneChips = done.length
+      ? `<div class="ck-day-names">${done.map(n => {
+          const recId = it && it.done_ids ? it.done_ids[n] : '';
+          return `<button class="ck-chip" type="button" data-id="${esc(recId || '')}" data-name="${esc(n)}" title="点击撤销这条完成">${esc(n)} ✓</button>`;
+        }).join('')}</div>`
+      : '<span class="text-muted" style="font-size:12px;">还没有人点完成</span>';
+    return `<div class="duty-admin-row" data-project="${esc(p.id)}" data-slot="${esc(it ? it.slot_id : '')}">
+        <div class="duty-admin-head">
+          <b>${esc(p.name)}</b>
+          <span class="ck-dim-tag" style="color:${DUTY_DIM_COLOR[p.dim] || '#e67e22'}">${DUTY_DIM[p.dim] || '劳'}</span>
+          <span class="text-muted">+${Number(p.xp) || 0} 星光</span>
+        </div>
+        <div class="duty-admin-pick">
+          <label>完成人1</label><select class="input duty-w1">${opts(w1)}</select>
+          <label>完成人2</label><select class="input duty-w2">${opts(w2)}</select>
+          <button class="btn btn-primary duty-admin-save" type="button">保存</button>
+          <button class="btn duty-admin-clear" type="button" title="清空两人">清空</button>
+        </div>
+        <div class="duty-admin-donebox">${doneChips}</div>
+      </div>`;
+  }).join('');
+}
+
+async function saveDutyProjectRow(row) {
+  const p_item = {
+    id: row.dataset.id,
+    name: (row.querySelector('.ck-name').value || '').trim(),
+    dim: row.querySelector('.ck-dim').value,
+    xp: Number(row.querySelector('.ck-xp').value) || 0,
+    icon: (row.querySelector('.ck-icon').value || '').trim(),
+    sort_order: Number(row.querySelector('.ck-sort').value) || 0,
+    enabled: row.querySelector('.ck-enabled').checked
+  };
+  if (!p_item.name) { toast('名称不能为空'); return; }
+  const { data, error } = await supabase.rpc('save_duty_project', { p_item });
+  if (error) { toast('保存失败：' + error.message); return; }
+  if (!data || !data.ok) {
+    const why = { dup_name: '已经有同名项目', bad_xp: '星光值要在 0–50 之间', bad_dim: '维度不合法', no_name: '名称不能为空' }[data && data.reason] || '保存失败';
+    toast(why);
+    return;
+  }
+  toast('已保存');
+  loadDutyAdmin();
+}
+
+async function delDutyProjectRow(row) {
+  const name = (row.querySelector('.ck-name').value || '').trim();
+  if (!confirm(`删除项目「${name}」？\n已生成过安排的只会停用，历史仍可追溯。`)) return;
+  const { data, error } = await supabase.rpc('delete_duty_project', { p_id: row.dataset.id });
+  if (error) { toast('删除失败：' + error.message); return; }
+  if (!data || !data.ok) { toast('删除失败'); return; }
+  toast(data.disabled ? `「${name}」已有 ${data.used} 条安排，已改为停用` : `「${name}」已删除`);
+  loadDutyAdmin();
+}
+
+async function onAddDutyProject(e) {
+  e.preventDefault();
+  const name = (document.getElementById('addDutyName').value || '').trim();
+  if (!name) { toast('先填个名称'); return; }
+  const p_item = {
+    name,
+    dim: document.getElementById('addDutyDim').value,
+    xp: Number(document.getElementById('addDutyXp').value) || 0,
+    icon: (document.getElementById('addDutyIcon').value || '').trim(),
+    sort_order: Number(document.getElementById('addDutySort').value) || 0,
+    enabled: true
+  };
+  const { data, error } = await supabase.rpc('save_duty_project', { p_item });
+  if (error) { toast('添加失败：' + error.message); return; }
+  if (!data || !data.ok) {
+    const why = { dup_name: '已经有同名项目', bad_xp: '星光值要在 0–50 之间' }[data && data.reason] || '添加失败';
+    toast(why);
+    return;
+  }
+  toast(`已添加「${name}」`);
+  document.getElementById('addDutyForm').reset();
+  document.getElementById('addDutyXp').value = 2;
+  document.getElementById('addDutySort').value = 50;
+  loadDutyAdmin();
+}
+
+async function saveDutySlotRow(row) {
+  const cls = dutyCls();
+  if (!cls) { toast('先选班级'); return; }
+  const pid = row.dataset.project;
+  const w1 = (row.querySelector('.duty-w1').value || '').trim();
+  const w2 = (row.querySelector('.duty-w2').value || '').trim();
+  if (w1 && w1 === w2) { toast('两个人不能是同一个人'); return; }
+  const { data, error } = await supabase.rpc('upsert_duty_slot', {
+    p_class: cls, p_date: dutyDate(), p_project_id: pid, p_worker1: w1, p_worker2: w2
+  });
+  if (error) { toast('保存失败：' + error.message); return; }
+  if (!data || !data.ok) {
+    const why = { same_person: '两个人不能是同一个人', no_project: '项目已不存在', unauthorized: '没有教师权限' }[data && data.reason] || '保存失败';
+    toast(why);
+    return;
+  }
+  toast('已保存');
+  loadDutyAdmin();
+}
+
+async function clearDutySlotRow(row) {
+  const cls = dutyCls();
+  if (!cls) return;
+  const pid = row.dataset.project;
+  const { data, error } = await supabase.rpc('upsert_duty_slot', {
+    p_class: cls, p_date: dutyDate(), p_project_id: pid, p_worker1: '', p_worker2: ''
+  });
+  if (error) { toast('清空失败：' + error.message); return; }
+  if (!data || !data.ok) { toast('清空失败'); return; }
+  toast('已清空');
+  loadDutyAdmin();
+}
+
+async function cancelDutyDone(id) {
+  if (!id) { toast('这条记录找不到，刷新再试'); return; }
+  if (!confirm('撤销这条完成记录？\n这名同学加上的星光会一并扣回。')) return;
+  const { data, error } = await supabase.rpc('cancel_duty_done', { p_id: id });
+  if (error) { toast('撤销失败：' + error.message); return; }
+  if (!data || !data.ok) { toast('撤销失败'); return; }
+  toast(`已撤销 ${data.student}，扣回 ${data.xp} 星光`);
+  loadDutyAdmin();
+}
+
+async function genDutyWeek() {
+  const cls = dutyCls();
+  if (!cls) { toast('先选班级'); return; }
+  if (!confirm(`从 ${dutyDate()} 起生成未来 7 天的全部项目安排？\n已有人名的格子不会被覆盖。`)) return;
+  const start = new Date(dutyDate() + 'T00:00:00');
+  let made = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const p = n => String(n).padStart(2, '0');
+    const ds = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    const { data, error } = await supabase.rpc('add_duty_date', { p_class: cls, p_date: ds });
+    if (!error && data && data.ok) made += Number(data.created) || 0;
+  }
+  toast(`已生成 ${made} 条安排`);
+  loadDutyAdmin();
 }
 
 async function saveCheckinRow(row) {

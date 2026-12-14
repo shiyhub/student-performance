@@ -2612,6 +2612,86 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
 .ci-foot { display: flex; justify-content: center; padding: 12px 2px 2px; }
 .ci-wheel { font-size: 13.5px; }
 
+/* ===== v277：班级事务（值日排班） ===== */
+/* 面板 tab */
+.ci-tabs { display: flex; gap: 6px; padding: 2px 2px 10px; }
+.ci-tab {
+  flex: 0 0 auto; padding: 6px 14px; border-radius: 999px;
+  border: 1.5px solid #e3e9e6; background: #fff; color: #6d7c76;
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.ci-tab.on { background: #fff2df; border-color: #f0b96a; color: #b4741f; }
+.ci-pane[hidden] { display: none; }
+.duty-wrap { display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 6px; }
+.duty-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.duty-date-lbl { font-size: 12.5px; color: #7d8b86; }
+.duty-date { max-width: 160px; padding: 6px 8px !important; font-size: 13px; }
+.duty-hello { font-size: 12.5px; color: #a27c46; margin-left: auto; }
+.duty-box { display: flex; flex-direction: column; gap: 10px; }
+.duty-item {
+  --duty-c: #e67e22;
+  border: 1.5px solid color-mix(in srgb, var(--duty-c) 22%, #fff);
+  background: color-mix(in srgb, var(--duty-c) 5%, #fff);
+  border-radius: 14px; padding: 10px 12px;
+}
+.duty-item[data-dim="de"]  { --duty-c: #e74c3c; }
+.duty-item[data-dim="zhi"] { --duty-c: #2e86de; }
+.duty-item[data-dim="ti"]  { --duty-c: #27ae60; }
+.duty-item[data-dim="mei"] { --duty-c: #9b59b6; }
+.duty-item[data-dim="lao"] { --duty-c: #e67e22; }
+.duty-item-head { display: flex; align-items: center; gap: 8px; }
+.duty-ico {
+  flex: 0 0 auto; width: 30px; height: 30px; border-radius: 9px; font-size: 17px;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--duty-c) 14%, #fff);
+}
+.duty-name { font-size: 14px; font-weight: 700; color: #2b3a35; }
+.duty-xp { margin-left: auto; font-size: 12px; font-weight: 700; color: #b4741f; }
+.duty-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.duty-slot {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 34px; padding: 6px 8px; border-radius: 10px;
+  font: inherit; font-size: 13px; font-weight: 700;
+  border: 1.5px dashed #cfd8d3; background: #fafcfb; color: #97a49e;
+}
+.duty-slot.empty { cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
+.duty-slot.empty:hover { border-color: var(--duty-c); color: var(--duty-c); background: color-mix(in srgb, var(--duty-c) 7%, #fff); }
+.duty-slot-plus { font-size: 15px; font-weight: 900; line-height: 1; }
+.duty-slot.me { border-style: solid; border-color: #f0b96a; background: #fff7ea; color: #a76a17; }
+.duty-slot.me.todo { cursor: pointer; }
+.duty-slot.me.todo:hover { background: #ffefd6; }
+.duty-slot-act { font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: #f0b96a; color: #fff; }
+.duty-slot.done { border-style: solid; border-color: #b9e3c6; background: #eefaf1; color: #2c8f52; }
+.duty-slot-tick { font-weight: 900; color: #2c8f52; }
+.duty-foot-tip { font-size: 11.5px; color: #a4b0ab; line-height: 1.6; padding: 0 2px; }
+
+/* 星光墙今日值日播报 */
+.duty-broadcast {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 10px; padding: 7px 12px; border-radius: 999px;
+  background: linear-gradient(90deg, #fff4e2, #fff9f0);
+  border: 1.5px solid #f3d7ad; overflow: hidden;
+}
+.duty-broadcast[hidden] { display: none; }
+.db-tag {
+  flex: 0 0 auto; font-size: 11.5px; font-weight: 800; color: #fff;
+  background: #e89a3c; border-radius: 999px; padding: 2px 9px;
+}
+.db-track { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.db-run {
+  display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; color: #8a6224;
+  animation: dutyRun 22s linear infinite;
+}
+.db-run i { color: #d9b273; font-style: normal; padding: 0 2px; }
+@keyframes dutyRun {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .db-run { animation: none; }
+}
+
 .cs-modal { max-width: 680px; }
 .cs-tools { display: flex; align-items: center; gap: 8px; padding: 2px 2px 8px; }
 .cs-tool {

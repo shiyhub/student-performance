@@ -150,6 +150,7 @@ addEventListener('DOMContentLoaded', function () {
       <button class="tab-btn" data-tab="tools"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-beaker"/></svg> 测试工具</button>
       <button class="tab-btn" data-tab="seat"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seat"/></svg> 座位编排</button>
       <button class="tab-btn" data-tab="checkin"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-checklist"/></svg> 打卡管理</button>
+      <button class="tab-btn" data-tab="duty"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-calendar"/></svg> 班级事务</button>
       <button class="tab-btn" data-tab="stargame"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 星光挑战</button>
       <a class="tab-btn" href="discipline.html" title="打开纪律委员违纪记录页" onclick="try{var c=document.getElementById('recClass');if(c&&c.value)this.href='discipline.html?class='+encodeURIComponent(c.value);}catch(e){}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg> 违纪记录</a>
       <a class="tab-btn" href="#" title="把最新未归档违纪名单生成 widget_data.json，放进桌面「违纪浮窗」文件夹，重开浮窗即生效" onclick="return pushWidgetData()"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg> 推送浮窗</a>
@@ -1364,6 +1365,42 @@ addEventListener('DOMContentLoaded', function () {
         <p class="text-muted" style="margin:0 0 10px;">雷达图按「个人分 ÷ 班级同维度平均分」画，60 分代表刚好到班均。权重放大或缩小某一维，默认都是 1。</p>
         <div id="dimWeightBox" class="ck-weight"></div>
         <button class="btn btn-primary" id="btnDimWeightSave" type="button" style="margin-top:10px;">保存权重</button>
+      </div>
+    </section>
+
+    <section id="tabDuty" hidden>
+      <h2><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-calendar"/></svg> 班级事务</h2>
+      <p class="text-muted">按日期给每个事务项目排两个完成人。学生端在班级头像里能看到并自己填报空位（填好后需你才能改），做完点「完成」加星光。这里可以随时改人、生成安排、看完成情况。</p>
+
+      <div class="ck-bar">
+        <label>班级</label><select class="input" id="dutyClass" style="max-width:200px;"></select>
+        <label>日期</label><input class="input" type="date" id="dutyAdminDate" style="max-width:170px;">
+        <button class="btn btn-primary" id="btnDutyRefresh" type="button"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg> 查看当天安排</button>
+        <button class="btn btn-ghost" id="btnDutyGenWeek" type="button" title="从所选日期起，生成下周同步的 7 天安排">生成未来 7 天</button>
+      </div>
+
+      <div class="card" style="margin-bottom:12px;">
+        <h3 style="margin:0 0 4px;">项目</h3>
+        <p class="text-muted" style="margin:0 0 10px;">改完点该行的「保存」。已生成过安排的项删除时只会停用，历史仍可追溯。</p>
+        <div id="dutyProjectList" class="ck-list"></div>
+        <form id="addDutyForm" class="ck-add">
+          <input class="input" id="addDutyName" placeholder="项目名，如 图书管理员" maxlength="20" required>
+          <select class="input" id="addDutyDim">
+            <option value="lao">劳</option><option value="zhi">智</option>
+            <option value="de">德</option><option value="ti">体</option>
+            <option value="mei">美</option>
+          </select>
+          <input class="input" id="addDutyXp" type="number" min="0" max="50" value="2" title="每次加的星光值">
+          <input class="input" id="addDutyIcon" placeholder="图标(可空)" maxlength="4">
+          <input class="input" id="addDutySort" type="number" value="50" title="排序，小的在前">
+          <button class="btn btn-primary" type="submit">添加</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 8px;">当天安排 <span id="dutyDayTotal" class="text-muted"></span></h3>
+        <p class="text-muted" style="margin:0 0 10px;">两个下拉从本班名单选人，选完点「保存」；清空即解除。已完成的记录点名字可撤销（扣回星光）。</p>
+        <div id="dutySlotList"></div>
       </div>
     </section>
 

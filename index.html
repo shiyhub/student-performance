@@ -62,6 +62,9 @@ addEventListener('DOMContentLoaded', function () {
 
   <div id="testModeBanner" class="test-mode-banner" hidden>测试模式</div>
 
+  <!-- v277：今日值日播报（当天有排班才显示） -->
+  <div id="dutyBroadcast" class="duty-broadcast" hidden></div>
+
   <div class="wall-top">
     <div id="wallClassCard" class="wall-class-left"></div>
     <section class="card wall-class-card">
@@ -585,14 +588,31 @@ addEventListener('DOMContentLoaded', function () {
     <div class="detail-head">
       <div class="detail-avatar ci-head-icon" id="ciHeadIcon">🧹</div>
       <div class="detail-who">
-        <h3>班级打卡</h3>
+        <h3>班级事务</h3>
         <div class="text-muted" id="ciSub">选一项，按座位点名</div>
       </div>
       <button class="detail-close" id="btnCheckinClose" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
     </div>
-    <div class="ci-grid" id="ciGrid"></div>
-    <div class="ci-foot">
-      <button class="btn btn-ghost ci-wheel" id="btnCheckinLottery" type="button">🎡 班级转盘</button>
+    <div class="ci-tabs" role="tablist">
+      <button class="ci-tab on" type="button" data-citab="duty" role="tab">班级事务</button>
+      <button class="ci-tab" type="button" data-citab="checkin" role="tab">日常打卡</button>
+    </div>
+    <div class="ci-pane" id="ciPaneDuty">
+      <div class="duty-wrap">
+        <div class="duty-filter">
+          <label class="duty-date-lbl" for="dutyDate">日期</label>
+          <input class="input duty-date" id="dutyDate" type="date">
+          <span class="duty-hello" id="dutyHello"></span>
+        </div>
+        <div id="dutyBox" class="duty-box"></div>
+        <div class="duty-foot-tip">点空位可自己填报（填好后需老师才能改）；做完的同学点「完成」加星光。</div>
+      </div>
+    </div>
+    <div class="ci-pane" id="ciPaneCheckin" hidden>
+      <div class="ci-grid" id="ciGrid"></div>
+      <div class="ci-foot">
+        <button class="btn btn-ghost ci-wheel" id="btnCheckinLottery" type="button">🎡 班级转盘</button>
+      </div>
     </div>
   </div>
 </div>
