@@ -74,8 +74,10 @@
     tweezers: 'tweezers'
   };
 
-  /* 回收价目只用于界面预估，实际到账以 pet_recycle 的返回为准 */
-  var RESET_PRICE = { normal: 25, mythic: 40, disaster: 40 };
+  /* 回收价目只用于界面预估，实际到账以 pet_recycle 的返回为准
+     回收 = 折价返还：普通 15 能量 + 15 粮食，神话与天灾 25 能量 + 25 粮食（低于盲盒蛋价，回收不再能刷能量） */
+  var RESET_PRICE = { normal: 15, mythic: 25, disaster: 25 };
+  var RESET_FOOD  = { normal: 15, mythic: 25, disaster: 25 };
   var RESET_COOL = 28800;
 
   /* 基因码单价：以服务端 pet_shop_catalog().gene_cost 为准（现在 40），
@@ -89,6 +91,9 @@
 
   function resetPrice(tier) {
     return RESET_PRICE[String(tier)] || RESET_PRICE.normal;
+  }
+  function resetFood(tier) {
+    return RESET_FOOD[String(tier)] || RESET_FOOD.normal;
   }
   /* 乐园只有第一行三个栏位。服务端 165 号补丁是硬上限，这里是兜底与显示 */
   var PARK_MAX = 3;
@@ -2261,11 +2266,21 @@
     return sum;
   }
 
+  function resetFoodSum() {
+    var pets = (st.bag && st.bag.pets) || [];
+    var sum = 0;
+    (st.resetSel || []).forEach(function (k2) {
+      var p = pets.filter(function (x) { return x.pet_key === k2; })[0];
+      if (p) sum += resetFood(p.tier);
+    });
+    return sum;
+  }
+
   function updateResetSum() {
     var box = $('petRstSum');
     if (box) {
       box.innerHTML = (st.resetSel && st.resetSel.length)
-        ? '已选 <b>' + st.resetSel.length + '</b> 只 · 可得 <b>' + resetSum() + '</b> 星宠能量'
+        ? '已选 <b>' + st.resetSel.length + '</b> 只 · 可得 <b>' + resetSum() + '</b> 星宠能量 + <b>' + resetFoodSum() + '</b> 粮食'
         : '还没选';
     }
     var go = $('petModalActions') && $('petModalActions').querySelector('.pet-btn-danger');
@@ -2287,7 +2302,7 @@
       title: '基因重置',
       sub: '<div class="pet-rst">' +
         seatRowHTML(slots) +
-        '<div class="pet-rst-hint">一次最多 2 只；普通 25、神话与天灾 40 星宠能量。用掉的席位各自冷却 8 小时，没用到的席位不进冷却。</div>' +
+        '<div class="pet-rst-hint">一次最多 2 只；普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。用掉的席位各自冷却 8 小时，没用到的席位不进冷却。</div>' +
         (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '') +
         '<div class="pet-rst-list">' + pets.map(function (p) {
           var sp = { baby_img: p.baby_img, adult_img: p.adult_img, skin_img: p.skin_img,
@@ -2298,7 +2313,7 @@
             '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form)) + '" alt="" loading="lazy"></span>' +
             '<span class="pet-rst-txt"><b>' + esc(p.name || p.pet_key) + '</b>' +
               '<em class="t-' + tier + '">' + tierCn + ' · Lv.' + num(p.level) + '</em></span>' +
-            '<span class="pet-rst-gain">+' + resetPrice(p.tier) + '</span>' +
+            '<span class="pet-rst-gain"><b>+' + resetPrice(p.tier) + '</b> 能量<em>+' + resetFood(p.tier) + ' 粮食</em></span>' +
           '</button>';
         }).join('') + '</div>' +
         '<div class="pet-rst-sum" id="petRstSum">还没选</div>' +
@@ -2381,9 +2396,14 @@
           }
         }
         if (st.catalog) st.catalog.energy = num(r.energy);
+        /* 回收伙伴同时到账粮食：同步顶栏粮食余额 */
+        if (r.food_balance != null && st.home && st.home.food) st.home.food.balance = num(r.food_balance);
         var chip = $('petEnergyNum');
         if (chip) chip.textContent = num(r.energy);
-        say('换回 ' + num(r.gained) + ' 星宠能量');
+        var gotE = num(r.gained), gotF = (r.food_gained != null) ? num(r.food_gained) : 0;
+        say(gotF > 0
+          ? '换回 ' + gotE + ' 星宠能量 + ' + gotF + ' 粮食'
+          : '换回 ' + gotE + ' 星宠能量');
         return loadBag().then(function () {
           if (st.home) render();                 /* 底下乐园一起刷新：伙伴全回收后转空乐园 */
           if (st.bagOpen) renderBag();
@@ -2406,7 +2426,7 @@
       '<div class="pet-rst-barmain">' +
         '<b>基因重置编码器</b>' +
         '<em>' + (have > 0
-          ? '可用席位 ' + free + ' / 2 · 普通 25、神话与天灾 40'
+          ? '可用席位 ' + free + ' / 2 · 普通 15 能量 + 15 粮食，神话与天灾 25 能量 + 25 粮食'
           : '背包里没有重置编码器') + '</em>' +
       '</div>' +
       '<span class="pet-rst-arrow">›</span>' +

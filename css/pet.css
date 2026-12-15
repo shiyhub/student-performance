@@ -1236,9 +1236,12 @@
 .pet-rst-txt em.t-mythic { color: #a8791b; }
 .pet-rst-txt em.t-disaster { color: #b3452b; }
 .pet-rst-gain {
-  flex: 0 0 auto; font-size: calc(var(--u) * 14); font-weight: 800; color: #d9821f;
-  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end;
+  font-size: calc(var(--u) * 12.5); font-weight: 800; color: #d9821f;
+  font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap;
 }
+.pet-rst-gain b { font-size: calc(var(--u) * 14); }
+.pet-rst-gain em { font-style: normal; font-size: calc(var(--u) * 11.5); font-weight: 700; color: #b98a3a; }
 .pet-rst-sum { font-size: calc(var(--u) * 13); color: #5f746c; text-align: center; }
 .pet-rst-sum b { color: #d9821f; font-variant-numeric: tabular-nums; }
 
