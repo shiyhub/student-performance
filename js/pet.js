@@ -497,7 +497,8 @@
       bindShell();
       return;
     }
-    if (!h.adopted || !(h.pets || []).length) { renderAdopt(h); return; }
+    /* 领养只能一次：领养过就进乐园，哪怕伙伴都回收了一只不剩，也不能再回领养页 */
+    if (!h.adopted) { renderAdopt(h); return; }
     renderPark(h);
   }
 
@@ -674,12 +675,25 @@
       '<div class="pet-who-hint">点一下换人 · 按座位找最快</div>' +
     '</div>';
 
-    /* 乐园里一只都没摆：只提示去背包 */
+    /* 乐园里一只都没摆：有伙伴只是都收回背包 → 去背包摆；一只伙伴都不剩 → 去商店换蛋孵 */
     if (!p) {
-      html += '<div class="pet-petname">还没有伙伴在乐园里</div>' +
-        '<div class="pet-owner">' + esc(who.name) + ' 的星宠乐园</div>' +
-        '<div class="pet-lv-tip">伙伴都收回背包了，打开背包把想见的那只摆出来吧。</div>' +
-        '<button type="button" class="pet-side-btn" id="petSideBag">打开背包</button>';
+      var ownedAll = (h.pets || []).length;
+      if (!ownedAll) {
+        var eggsLeft = bagEggCount();
+        html += '<div class="pet-petname">乐园里还没有伙伴</div>' +
+          '<div class="pet-owner">' + esc(who.name) + ' 的星宠乐园</div>' +
+          '<div class="pet-lv-tip">' + (eggsLeft > 0
+            ? '背包里还有 ' + eggsLeft + ' 颗星宠蛋，孵出来就能来乐园陪你啦。'
+            : '伙伴都不在身边了。去商店换一枚星宠蛋，孵出来就能来乐园陪你啦。') + '</div>' +
+          (eggsLeft > 0
+            ? '<button type="button" class="pet-side-btn" id="petSideBag">打开背包</button>'
+            : '<button type="button" class="pet-side-btn" id="petSideShop">去商店</button>');
+      } else {
+        html += '<div class="pet-petname">还没有伙伴在乐园里</div>' +
+          '<div class="pet-owner">' + esc(who.name) + ' 的星宠乐园</div>' +
+          '<div class="pet-lv-tip">伙伴都收回背包了，打开背包把想见的那只摆出来吧。</div>' +
+          '<button type="button" class="pet-side-btn" id="petSideBag">打开背包</button>';
+      }
       html += '</aside>';
       return html;
     }
@@ -751,7 +765,12 @@
     html += '<div class="pet-scene">';
     html += '<div class="pet-crowd' + (n === 3 ? ' is3' : '') + '" style="--crowd-gap:' + gap + '">';
     if (!n) {
-      html += '<div class="pet-crowd-empty">乐园里还空着。<br>打开背包，把想见的伙伴摆出来吧。</div>';
+      var emptyEggs = bagEggCount();
+      html += '<div class="pet-crowd-empty">' + ((h.pets || []).length
+        ? '乐园里还空着。<br>打开背包，把想见的伙伴摆出来吧。'
+        : (emptyEggs > 0
+            ? '乐园里还空着。<br>背包里有 ' + emptyEggs + ' 颗星宠蛋，孵出来就能来乐园陪你。'
+            : '乐园里还空着。<br>去商店换一枚星宠蛋，孵出来就能来乐园陪你。')) + '</div>';
     }
     pets.forEach(function (o, idx) {
       var sp = speciesOf(o.pet_key) || {};
@@ -855,6 +874,8 @@
 
     var sideBag = $('petSideBag');
     if (sideBag) sideBag.addEventListener('click', openBag);
+    var sideShop = $('petSideShop');
+    if (sideShop) sideShop.addEventListener('click', function () { st.tab = 'shop'; sound('tap'); render(); });
     var shopBag = $('petShopBag');
     if (shopBag) shopBag.addEventListener('click', openBag);
     var exBtn = $('petExchangeBtn');
@@ -2352,14 +2373,20 @@
         sound('success');
         closeModal();
         if (st.bag) st.bag.reset_slots = r.slots || st.bag.reset_slots;
-        if (st.home) st.home.energy = num(r.energy);
+        if (st.home) {
+          st.home.energy = num(r.energy);
+          /* 回收掉的伙伴先从本地名单拿掉：连最后一只也回收时，乐园立刻切到空态 */
+          if (pets && pets.length) {
+            st.home.pets = (st.home.pets || []).filter(function (o) { return pets.indexOf(o.pet_key) < 0; });
+          }
+        }
         if (st.catalog) st.catalog.energy = num(r.energy);
         var chip = $('petEnergyNum');
         if (chip) chip.textContent = num(r.energy);
         say('换回 ' + num(r.gained) + ' 星宠能量');
         return loadBag().then(function () {
+          if (st.home) render();                 /* 底下乐园一起刷新：伙伴全回收后转空乐园 */
           if (st.bagOpen) renderBag();
-          else if (st.tab === 'shop') render();
         });
       })
       .catch(function () {
@@ -2476,8 +2503,14 @@
     if (el.body) el.body.innerHTML = shellHTML() +
       '<div class="loading-row"><span class="spinner"></span>正在找你的伙伴…</div>';
     bindShell();
-    return load().then(function (h) {
-      if (h && h.adopted) return loadBag();
+    return load().then(afterHome);
+  }
+
+  /* 领养过就顺带读背包（蛋数角标）；空乐园的提示按钮看背包里有没有蛋，读回来要重画一次 */
+  function afterHome(h) {
+    if (!h || !h.adopted) return null;
+    return loadBag().then(function () {
+      if (st.open && st.home && !(st.home.pets || []).length) render();
       return null;
     });
   }
@@ -2517,7 +2550,7 @@
     handleBack: handleBack,
     refresh: function () {
       if (!st.open) return Promise.resolve(null);
-      return load().then(function (h) { if (h && h.adopted) return loadBag(); return null; });
+      return load().then(afterHome);
     },
     renderShop: renderShop,
     showEgg: showEgg,
