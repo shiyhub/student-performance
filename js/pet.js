@@ -261,8 +261,21 @@
     for (i = 0; i < list.length; i++) if (Number(list[i].level) === lv) return list[i];
     return null;
   }
-  /* 外观表：普通/神话取 forms 前 3 档（去重；兼容旧接口把 normal/mythic 规则混在一起返回）；
-     第 4 外观「完全体」只属于带 ultimate 立绘的神话物种（龙 / 凤凰）；天灾级走 forms_disaster（4 档） */
+  /* 神话四阶段物种（龙 / 凤凰）的四阶段图：DB stages 尚未写入（177 未执行）时前端兜底，
+     保证外观栏先显示四档且图片正确；DB 已写 stages 时以 DB 为准（逐键覆盖兜底） */
+  var MYTHIC_STAGES = {
+    dragon: {
+      baby: 'assets/pets/dragon-baby.webp', adult: 'assets/pets/dragon-adult.webp',
+      skin: 'assets/pets/dragon-skin.webp', ultimate: 'assets/pets/dragon-ultimate.webp'
+    },
+    phoenix: {
+      baby: 'assets/pets/phoenix-baby.webp', adult: 'assets/pets/phoenix-adult.webp',
+      skin: 'assets/pets/phoenix-skin.webp', ultimate: 'assets/pets/phoenix-ultimate.webp'
+    }
+  };
+
+  /* 外观表：普通 3 档；神话取本档规则（4 档），但第 4 档「完全体」只给有 ultimate 立绘的物种
+     （龙 / 凤凰，按 stages.ultimate 或内置兜底判断）；天灾级走 forms_disaster（4 档） */
   function formTable(tier, sp) {
     var h = st.home || {};
     var tr = String(tier || 'normal');
@@ -270,15 +283,19 @@
       var dl = h.forms_disaster || [];
       if (dl.length) return dl.slice();
     }
-    var raw = h.forms || [], list = [], seen = {};
+    /* 优先服务端按档位分好的 forms_mythic；旧接口只在 forms 里混着 normal/mythic 两套规则 */
+    var raw = (tr === 'mythic' && h.forms_mythic && h.forms_mythic.length) ? h.forms_mythic : (h.forms || []);
+    var list = [], seen = {}, four = null;
     for (var i = 0; i < raw.length; i++) {
       var f = raw[i], n = Number(f && f.form);
-      if (!(n >= 1) || n > 3 || seen[n]) continue;
+      if (!(n >= 1) || n > 4 || seen[n]) continue;
+      if (n === 4) { if (!four) four = f; continue; }
       seen[n] = 1;
       list.push(f);
     }
-    if (tr !== 'disaster' && sp && sp.stages && sp.stages.ultimate && !seen[4]) {
-      list.push({ form: 4, unlock_level: 5, stage: 'ultimate', label: '完全体' });
+    var sm = tr === 'mythic' ? stagesOf(sp) : null;
+    if (sm && sm.ultimate) {
+      list.push(four || { form: 4, unlock_level: 5, stage: 'ultimate', label: '完全体' });
     }
     return list;
   }
@@ -287,11 +304,21 @@
     for (var i = 0; i < list.length; i++) if (Number(list[i].form) === Number(form)) return list[i];
     return null;
   }
-  /* 老数据里没有 stages 映射时，按阶段名回退到三张老字段 */
+  function stagesOf(sp) {
+    if (!sp) return null;
+    var map = sp.stages || null, fb = MYTHIC_STAGES[sp.pet_key] || null;
+    if (!fb) return map;
+    if (!map) return fb;
+    var out = {}, k;
+    for (k in fb) out[k] = fb[k];
+    for (k in map) if (map[k]) out[k] = map[k];
+    return out;
+  }
+  /* 老数据里没有 stages 映射时，先取内置四阶段兜底，再按阶段名回退到三张老字段 */
   function stageSrc(sp, stage) {
     var s = String(stage || 'baby');
-    var map = sp.stages || null;
-    var src = (map && map[s]) || '';
+    var map = stagesOf(sp) || {};
+    var src = map[s] || '';
     if (src) return src;
     if (s === 'baby') src = sp.baby_img || sp.adult_img || '';
     else if (s === 'grow' || s === 'adult') src = sp.adult_img || sp.baby_img || '';
@@ -1183,6 +1210,7 @@
         if (!r || r.ok === false) {
           sound('oops');
           if (r && r.reason === 'locked') say('这个外观还没解锁，要到 Lv.' + num(r.need_level) + ' 才行');
+          else if (r && r.reason === 'bad_form') say('这个成长阶段还没开放，请稍后再试');
           else say('换外观失败，请稍后再试');
           return load();
         }
