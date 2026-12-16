@@ -623,6 +623,9 @@
           }).join('') +
         '</div>' +
         '<div class="pet-adopt-foot">' +
+          '<div class="pet-adopt-picked">' + (cur
+            ? '已选：<b>' + esc(cur.name) + '</b>'
+            : '还没选，点一张卡片吧') + '</div>' +
           '<button type="button" class="btn btn-primary" id="petAdoptGo"' + (cur && !st.busy ? '' : ' disabled') + '>' +
             (cur ? '就选「' + esc(cur.name) + '」' : '先点一只喜欢的') +
           '</button>' +
@@ -789,7 +792,7 @@
     '</div>';
     html += '<div class="pet-bar' + (max ? ' max' : '') + '"><i style="width:' + pct + '%"></i></div>';
     html += '<div class="pet-lv-tip">' +
-      (max ? '它已经长成最厉害的样子了' : '再喂 <b>' + needTimes(p) + '</b> 次（' + needFood(p) + ' 粮食）升到 LV.' + (num(p.level) + 1)) +
+      (max ? '已满级 · 外观可自由切换' : '再喂 <b>' + needTimes(p) + '</b> 次（' + needFood(p) + ' 粮食）升到 LV.' + (num(p.level) + 1)) +
     '</div>';
 
     /* 三个真实数据（不做假数值） */
@@ -812,6 +815,7 @@
     '</div>';
 
     /* 今日表现（真实数据） */
+    html += '<div class="pet-side-cap pet-side-cap-today">今日表现</div>';
     html += '<div class="pet-todaybox">' + todayHTML(h.today) + '</div>';
 
     html += '</aside>';
@@ -864,13 +868,13 @@
     if (p) {
       var max = Number(p.level) >= 5;
       var canFeed = !max && foodBal >= cost && needFood(p) > 0 && !st.busy;
-      html += '<div class="pet-feedbar">' +
+      html += '<div class="pet-feedbar' + (max ? ' is-max' : '') + '">' +
         '<button type="button" class="pet-feedbtn" id="petFeedBtn"' + (canFeed ? '' : ' disabled') + '>' +
           (max ? '已满级' : (foodBal < cost ? '粮食不够' : '喂食')) +
           (max ? '' : '<i>一次 ' + cost + ' 粮食</i>') +
         '</button>' +
         '<div class="pet-feedtip">' +
-          (max ? '它已经长成最厉害的样子了'
+          (max ? '想换换口味？<button type="button" class="pet-linkbtn" data-goto="shop">去商店看看新伙伴</button>'
             : (foodBal < cost
                 ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
                 : '点一下宠物可以摸摸它，它会对你笑')) +
@@ -885,8 +889,10 @@
     var eggs = bagEggCount();
     return '<div class="pet-shopwrap">' +
       '<div class="pet-shophead">' +
-        '<div class="pet-shoptitle">星宠商店</div>' +
-        '<div class="pet-shopsub">用星宠能量换粮食、星宠蛋和孵化道具；星光值可在右上角按 1:1 兑换</div>' +
+        '<div class="pet-shophead-main">' +
+          '<div class="pet-shoptitle">星宠商店</div>' +
+          '<div class="pet-shopsub">用星宠能量换粮食、星宠蛋和孵化道具。星光值可在右上角按 1:1 兑换。</div>' +
+        '</div>' +
         (eggs ? '<button type="button" class="pet-shop-bagbtn" id="petShopBag">' + ico('box') +
           '背包里有 ' + eggs + ' 颗蛋，去孵化</button>' : '') +
       '</div>' +
@@ -1344,68 +1350,80 @@
         '兑基因码 <i>' + geneCost + '</i></button>' +
     '</div>';
     html += flowHTML(0);
-    html += '<div class="pet-shop-tip">本店只用星宠能量结算；星光值可在右上角按 1:1 兑换。</div>';
 
-    html += '<section class="shop-group"><div class="shop-group-title">星宠口粮</div><div class="shop-grid">';
+    /* 口粮：横向一条，价格和三档数量并排，不再让单张卡片把整行撑空 */
     if (foodItem) {
-      html += tileHTML({
-        thumb: '<span class="shop-thumb" style="background:#fffaf2;color:#b8781a">' + ico('leaf', 'ico-2x') + '</span>',
-        name: foodItem.name,
-        price: priceTagHTML(foodItem),
-        btn: '<button type="button" class="shop-btn buy" data-pet-food="1">换 1 份</button>' +
-             '<button type="button" class="shop-btn buy" data-pet-food="10">换 10 份</button>' +
-             '<button type="button" class="shop-btn buy" data-pet-food="50">换 50 份</button>'
-      });
+      html += '<section class="shop-group pet-shop-food">' +
+        '<div class="shop-group-title">星宠口粮<span class="shop-group-tip">喂食一次 10 份，按需补充</span></div>' +
+        '<div class="pet-foodrow">' +
+          '<div class="pet-foodinfo">' +
+            '<span class="pet-foodico">' + ico('leaf', 'ico-2x') + '</span>' +
+            '<div class="pet-foodtxt">' +
+              '<div class="pet-foodname">' + esc(foodItem.name) + '</div>' +
+              '<div class="pet-foodprice">' + priceTagHTML(foodItem) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pet-foodacts">' +
+            '<button type="button" class="shop-btn buy" data-pet-food="1">换 1 份</button>' +
+            '<button type="button" class="shop-btn buy" data-pet-food="10">换 10 份</button>' +
+            '<button type="button" class="shop-btn buy" data-pet-food="50">换 50 份</button>' +
+          '</div>' +
+        '</div>' +
+      '</section>';
     }
-    html += '</div></section>';
 
+    /* 星宠蛋：盲盒与指定蛋合成一个网格，卡片宽度一致、按可用宽度自动排行数 */
+    var eggCards = [];
     if (blind) {
-      html += '<section class="shop-group"><div class="shop-group-title">盲盒星宠蛋' +
-        '<span class="shop-group-tip">需孵化 6 小时，可用道具加速</span></div><div class="shop-grid">' +
-        tileHTML({
-          thumb: '<span class="shop-thumb is-img"><img src="' + EGG_SRC + '" alt="" loading="lazy"></span>',
-          name: blind.name,
-          price: priceTagHTML(blind),
-          btn: buyBtnHTML(blind, energy, '换一颗')
-        }) +
-      '</div></section>';
+      eggCards.push(tileHTML({
+        thumb: '<span class="shop-thumb is-img"><img src="' + EGG_SRC + '" alt="" loading="lazy"></span>',
+        name: blind.name,
+        note: '孵化 6 小时',
+        price: priceTagHTML(blind),
+        btn: buyBtnHTML(blind, energy, '换一颗')
+      }));
     }
-
-    if (named.length) {
-      html += '<section class="shop-group"><div class="shop-group-title">指定星宠蛋' +
-        '<span class="shop-group-tip">' + named.length + ' 种 · 用星宠基因码解出，放进背包用孵化器打开</span></div><div class="shop-grid">' +
-        named.map(function (it) {
-          var key = String(it.item_key).replace(/^egg:/, '');
-          var sp = speciesOf(key);
-          var btn;
-          if (it.owned) btn = '<span class="shop-btn equipped">已拥有</span>';
-          else if (it.in_bag) btn = '<span class="shop-btn equipped">蛋在背包</span>';
-          else btn = buyBtnHTML(it, energy, '克隆这只');
-          return tileHTML({
-            thumb: '<span class="shop-thumb is-img"><img src="' + esc(sp ? smallSrc(sp.baby_img) : EGG_SRC) + '" alt="" loading="lazy"></span>',
-            name: it.name,
-            price: priceTagHTML(it),
-            btn: btn
-          });
-        }).join('') +
-      '</div></section>';
+    named.forEach(function (it) {
+      var key = String(it.item_key).replace(/^egg:/, '');
+      var sp = speciesOf(key);
+      var btn;
+      if (it.owned) btn = '<span class="shop-btn equipped">已拥有</span>';
+      else if (it.in_bag) btn = '<span class="shop-btn equipped">蛋在背包</span>';
+      else btn = buyBtnHTML(it, energy, '克隆这只');
+      eggCards.push(tileHTML({
+        thumb: '<span class="shop-thumb is-img"><img src="' + esc(sp ? smallSrc(sp.baby_img) : EGG_SRC) + '" alt="" loading="lazy"></span>',
+        name: it.name,
+        price: priceTagHTML(it),
+        btn: btn
+      }));
+    });
+    if (eggCards.length) {
+      html += '<section class="shop-group pet-shop-eggs">' +
+        '<div class="shop-group-title">星宠蛋<span class="shop-group-tip">盲盒需孵化 6 小时；指定蛋用孵化器直接打开</span></div>' +
+        '<div class="shop-grid pet-egg-grid">' + eggCards.join('') + '</div>' +
+      '</section>';
     }
 
     if (tools.length) {
-      html += '<section class="shop-group"><div class="shop-group-title">孵化道具' +
-        '<span class="shop-group-tip">各加速 3 小时，可重复买</span></div><div class="shop-grid">' +
+      html += '<section class="shop-group pet-shop-tools">' +
+        '<div class="shop-group-title">孵化道具<span class="shop-group-tip">各加速 3 小时，可重复买</span></div>' +
+        '<div class="shop-grid pet-tool-grid">' +
         tools.map(function (it) {
           var held = num(it.held);
-          return tileHTML({
-            thumb: '<span class="shop-thumb" style="background:#eef4ff;color:#3b6fd6">' +
-              ico(/tweezers/.test(it.item_key) ? 'key' : 'hourglass', 'ico-2x') + '</span>',
-            name: it.name,
-            price: priceTagHTML(it),
-            btn: buyBtnHTML(it, energy, '换') +
-              (held > 0 ? '<span class="shop-btn equipped">背包里有 ' + held + ' 个</span>' : '')
-          });
+          var isTw = /tweezers/.test(it.item_key);
+          return '<div class="shop-item pet-tool-card">' +
+            '<span class="pet-tool-ico' + (isTw ? ' is-blue' : '') + '">' +
+              ico(isTw ? 'key' : 'hourglass', 'ico-2x') + '</span>' +
+            '<div class="pet-tool-main">' +
+              '<div class="shop-name">' + esc(it.name) + '</div>' +
+              priceTagHTML(it) +
+              (held > 0 ? '<span class="pet-tool-held">背包里有 ' + held + ' 个</span>' : '') +
+            '</div>' +
+            '<div class="pet-tool-act">' + buyBtnHTML(it, energy, '换') + '</div>' +
+          '</div>';
         }).join('') +
-      '</div></section>';
+        '</div>' +
+      '</section>';
     }
 
     html += '<div class="pet-rule">盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b></div>';
@@ -1815,7 +1833,7 @@
             (twz > 0 ? '' : ' disabled') + '>镊子 ×' + twz + '</button>';
         }
         if (rst > 0 && num(e.recycle_gain) > 0) {
-          html += '<button type="button" class="pet-bag-btn ghost mini" data-recycle-egg="' + esc(e.id) +
+          html += '<button type="button" class="pet-bag-btn ghost mini danger-soft" data-recycle-egg="' + esc(e.id) +
             '" data-gain="' + num(e.recycle_gain) + '">回收 +' + num(e.recycle_gain) + '</button>';
         }
         html += '</div></div>';
@@ -2110,7 +2128,7 @@
         '>兑 1 枚 · 30</button>' +
     '</div>';
 
-    html += '<div class="pet-codex-miles">' + (cx.claims || []).map(function (m) {
+    html += '<div class="pet-codex-miles"><span class="pet-codex-miles-cap">收集奖励</span>' + (cx.claims || []).map(function (m) {
       var cls = m.claimed ? ' done' : (m.can_claim ? ' can' : '');
       return '<button type="button" class="pet-mile' + cls + '"' +
         (m.can_claim ? ' data-claim="' + num(m.milestone) + '"' : ' disabled') + '>' +
