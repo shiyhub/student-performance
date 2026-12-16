@@ -132,6 +132,7 @@
   var st = {
     open: false,
     home: null,        // pet_get_home 的返回
+    homeWho: '',       // st.home 属于哪位同学（cls\u0001name）：同一位同学重拉数据时保住当前选中的伙伴
     bag: null,         // pet_get_bag 的返回
     seq: 0,            // 换人后丢弃上一位同学的迟到响应
     bagSeq: 0,
@@ -469,18 +470,31 @@
   /* ---------- 加载 ---------- */
   function load() {
     var who = D.getWho();
-    if (!who.cls || !who.name || !D.online()) { st.home = null; st.bag = null; render(); return Promise.resolve(null); }
+    if (!who.cls || !who.name || !D.online()) { st.home = null; st.homeWho = ''; st.bag = null; render(); return Promise.resolve(null); }
+    var whoKey = who.cls + '\u0001' + who.name;
+    var cur = st.home && st.homeWho === whoKey ? activePet() : null;
+    var keepKey = cur ? cur.pet_key : '';
     var seq = ++st.seq;
     return D.rpc('pet_get_home', { p_class: who.cls, p_student: who.name })
       .then(function (d) {
         if (seq !== st.seq) return null;          // 换人了，丢弃旧响应
         st.home = d && d.ok !== false ? d : null;
+        st.homeWho = st.home ? whoKey : '';
+        /* 外观切换 / 喂食等操作会整包重拉首页；服务端 active_pet 可能是旧值
+           （摸满 5 次后再点选别的伙伴不会走 pet_touch），这里按当前画面把选中对象钉住 */
+        if (st.home && keepKey) {
+          var list = placedPets(st.home);
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].pet_key === keepKey) { st.home.active_pet = keepKey; break; }
+          }
+        }
         render();
         return st.home;
       })
       .catch(function () {
         if (seq !== st.seq) return null;
         st.home = null;
+        st.homeWho = '';
         render();
         return null;
       });
@@ -996,6 +1010,10 @@
       st.smileKey = '';
       render();                // 左侧信息卡要换人，这一步躲不掉
       pulseSmile(key);         // 重画换掉了 DOM，补一次表情
+      /* 摸满 5 次 / 上一次抚摸还在路上时不会走 pet_touch，这里单独把「正在看着」落库，
+         否则接着换外观重拉首页，选中对象会跳回旧的那只 */
+      var w0 = D.getWho();
+      D.rpc('pet_set_active', { p_class: w0.cls, p_student: w0.name, p_pet_key: key }).catch(function () {});
     }
     /* 上一次抚摸还没回来：这次只给表情和动作，不再发请求（连点保护，不是把点击吞掉） */
     if (st.busy) return;
@@ -1075,6 +1093,8 @@
     var fig = smileFig(key);
     if (!fig) return null;
     fig.setAttribute('data-smile', '0');
+    fig._fullDone = '';
+    fig.classList.remove('pet-full-on');
     var sp = fig.querySelector('.pet-smile-sprite');
     if (sp) sp.remove();
     void fig.offsetWidth;

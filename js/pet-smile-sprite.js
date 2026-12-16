@@ -15,6 +15,7 @@
   var FULL = g.PET_SMILE_FULL || {};      // 整图四帧（龙 / 凤凰）：assets/pets/smile/mythic/
   var FULL_BASE = 'assets/pets/smile/mythic/';
   var FULL_FRAMES = 4;
+  var FULL_STEPS = 7;                     // 去程 1→2→3→4，回程 3→2→1，整轮只播一次
   var fullIdx = {};
   var ROAR = {};
   (function () {
@@ -32,14 +33,20 @@
 
   function preload(key) {
     if (!key || loaded[key]) return;
-    var url = '';
-    if (FULL[key]) url = FULL_BASE + FULL[key].files[0] + '.webp';
-    else if (DATA[key]) url = BASE + key + '.webp';
-    if (!url) return;
+    var urls = [];
+    if (FULL[key]) {
+      var files = FULL[key].files || [];
+      for (var i = 0; i < files.length; i++) urls.push(FULL_BASE + files[i] + '.webp');
+    } else if (DATA[key]) {
+      urls.push(BASE + key + '.webp');
+    }
+    if (!urls.length) return;
     loaded[key] = true;
-    var im = new Image();
-    im.decoding = 'async';
-    im.src = url;
+    for (var j = 0; j < urls.length; j++) {
+      var im = new Image();
+      im.decoding = 'async';
+      im.src = urls[j];
+    }
   }
 
   /* 咆哮：复制一层同源图做缩放，进攻→带抖→收回；不新增资源、不产生接缝 */
@@ -80,13 +87,24 @@
     var key = keyOf(img.getAttribute('src'));
     if (ROAR[key]) {                 /* 凶兽后三阶段：不做微笑，改咆哮 */
       if (sp) sp.remove();
+      fig.classList.remove('pet-full-on');
       roar(fig, on);
       return;
     }
-    /* 龙 / 凤凰重制版：整图四帧精灵覆盖整个宠物画布（不是只贴脸部），帧序 1→2→3→4 循环 */
+    /* 龙 / 凤凰重制版：整图四帧精灵覆盖整个宠物画布（不是只贴脸部），
+       一轮：1→2→3→4→3→2→1，只播一次，播完撤层露出主图。
+       层在期间给 fig 挂 pet-full-on 隐藏主图：精灵帧里翅膀/嘴巴离开原位时，
+       底下若还露着主图，就会看到「原地不动的翅膀」 */
     var full = FULL[key];
     if (full) {
-      if (!on) { if (sp) sp.remove(); return; }
+      if (!on) {
+        if (sp) { if (sp._fullTimer) { clearTimeout(sp._fullTimer); sp._fullTimer = 0; } sp.remove(); }
+        fig.classList.remove('pet-full-on');
+        fig._fullDone = '';
+        return;
+      }
+      /* 这一轮已经播完（data-smile 还停在 1 的尾巴里）：别被观察器/resize 重复触发 */
+      if (!sp && fig._fullDone === key) { fig.classList.remove('pet-full-on'); return; }
       if (sp && !sp.classList.contains('pet-smile-full')) { sp.remove(); sp = null; }
       if (!img.naturalWidth || !img.naturalHeight) return;
       var fcw = img.clientWidth, fch = img.clientHeight;
@@ -100,10 +118,23 @@
         var files = full.files || [], fi = fullIdx[key] || 0;
         var fname = files[fi % files.length];
         fullIdx[key] = (fi + 1) % files.length;
+        var fdur = (full.ms || 150) * FULL_STEPS;
         sp.style.backgroundImage = 'url("' + FULL_BASE + fname + '.webp")';
-        sp.style.animationDuration = ((full.ms || 120) * FULL_FRAMES) + 'ms';
-        sp.style.animationIterationCount = 'infinite';
+        sp.style.animationDuration = fdur + 'ms';
+        sp.style.animationIterationCount = '1';
+        sp.style.animationFillMode = 'both';
+        fig._fullDone = '';
         fig.appendChild(sp);
+        fig.classList.add('pet-full-on');
+        var fdone = function () {
+          if (sp.parentNode !== fig) return;
+          if (sp._fullTimer) { clearTimeout(sp._fullTimer); sp._fullTimer = 0; }
+          sp.remove();
+          fig.classList.remove('pet-full-on');
+          fig._fullDone = key;          /* 本轮已播完，剩余 2600ms 内不再重播 */
+        };
+        sp.addEventListener('animationend', fdone);
+        sp._fullTimer = setTimeout(fdone, fdur + 250);   /* 减少动效/后台标签页不派发 animationend 时兜底 */
       }
       sp.style.left = fox.toFixed(1) + 'px';
       sp.style.top = (foy + (full.dy || 0) * fs).toFixed(1) + 'px';   /* dy：对齐主图脚底基线 */
@@ -118,6 +149,7 @@
        不要清空，否则会连原来的微笑一起弄丢 */
     if (!on || !d || !img.naturalWidth) {
       if (sp) sp.remove();
+      fig.classList.remove('pet-full-on');
       if (svg && !d) { /* 无数据：不动 SVG，让 pet.js 的贴片继续生效 */ }
       else if (svg && !on) svg.innerHTML = '';
       if (svg) svg.style.display = '';
