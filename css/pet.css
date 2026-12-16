@@ -1819,3 +1819,112 @@
   .pet-rail:hover, .pet-adopt-item:hover, .shop-item:hover, .pet-rail:active { transform: none; }
   .pet-flow-node, .pet-flow-line, .pet-flow-line::after { animation: none; }
 }
+
+/* ==========================================================================
+ * v277 · 规范补丁：按 GitHub 上的规则清单逐条补齐
+ *   · vercel-labs/web-interface-guidelines（Web Interface Guidelines）
+ *   · enmerasoftware/ai-design-check 的 RULES.md（100+ 条可检查规则）
+ *   · thedaviddias/Front-End-Design-Checklist（网格 / 字体 / 表单 / 响应式）
+ *   1) 触控：控件 touch-action: manipulation；手机 ≤719px 点击目标 ≥ 44px
+ *   2) 滚动：弹窗滚动区 overscroll-behavior: contain；弹窗高度补 dvh
+ *   3) 排版：长标题 text-wrap: balance、说明段落 pretty；10px 小字抬到 11px 下限
+ *   4) 对比度：橙字加厚到 ≥4.5:1，浅灰说明/禁用文字加深
+ *   5) 阴影：卡片与按钮统一中性投影，不用品牌色投影
+ *   6) 选中态：文字「已选」+ 线性对勾图标，不只靠底色
+ * ========================================================================== */
+
+/* 1) 触控 */
+#petView button,
+#petBagModal button,
+#petModal button,
+#shopView [data-pet-shop] button { touch-action: manipulation; }
+#petView button,
+#petBagModal button,
+#petModal button { -webkit-tap-highlight-color: rgba(14, 156, 141, .12); }
+
+/* 2) 滚动与手机视口高度 */
+#petBagModal .pet-bagmodal { max-height: 88dvh; }
+#petBagModal .pet-bag-body,
+#petModal .pet-rst-list { overscroll-behavior: contain; }
+
+/* 3) 排版：标题均衡换行、段落避免孤字；小字统一 11px 下限 */
+#petView .pet-petname,
+#petView .pet-shoptitle,
+#petView .pet-adopt .pet-card-title,
+#petBagModal .pet-bag-title,
+#petBagModal .pet-codex-title,
+#petBagModal .pet-bag-eggname,
+#petModal .pet-modal h3 { text-wrap: balance; }
+#petView .pet-shopsub,
+#petView .pet-adopt-tip,
+#petView .pet-adopt-copy,
+#petView .pet-rule,
+#petBagModal .pet-bag-hint,
+#petBagModal .pet-bag-empty,
+#petBagModal .pet-bag-itemnote,
+#petModal .pet-modal-sub,
+#petModal .pet-exhint,
+#petModal .pet-rst-hint { text-wrap: pretty; }
+#petView .pet-formchip i,
+#petView .pet-crowd.is3 .pet-slot-lv,
+#petBagModal .pet-bag-name .pet-tag-mythic,
+#petBagModal .pet-bag-name .pet-tag-disaster { font-size: calc(var(--u) * 11); }
+
+/* 4) 对比度：橙色强调文字与浅灰文字加深到 ≥4.5:1 */
+#petView .pet-adopt-tip b { color: #8a4a0c; }
+#petBagModal .pet-bag-eggstate b { color: #9a5200; }
+#petBagModal .pet-bag-tabs button:not(.on) i { color: #56675f; }
+#petBagModal .pet-bag-btn.off { color: #56675f; }
+#petBagModal .pet-codex-btn.poor { color: #5d6f68; }
+#petModal .pet-rst-hint b,
+#petModal .pet-rst-gain,
+#petModal .pet-rst-sum b { color: #9a5200; }
+#petModal .pet-rst-gain em { color: #8a5a12; }
+#petModal .pet-rst-txt em { color: #5d6f68; }
+#petModal .pet-rst-txt em.t-mythic { color: #8a6210; }
+#petModal .pet-rst-txt em.t-disaster { color: #a8321c; }
+
+/* 5) 阴影：统一中性投影 */
+#petView .pet-slot.on .pet-slot-lv { box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(60, 60, 40, .18); }
+#petView .pet-adopt-item:hover { box-shadow: 0 calc(var(--u) * 8) calc(var(--u) * 18) rgba(60, 60, 40, .10); }
+#petView .pet-adopt-item.on { box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 16) rgba(60, 60, 40, .12); }
+#petView .pet-foodacts .shop-btn,
+#shopView [data-pet-shop] .pet-foodacts .shop-btn { box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(60, 60, 40, .14); }
+#petView .pet-shopwrap .shop-item:hover,
+#shopView [data-pet-shop] .shop-item:hover { box-shadow: 0 calc(var(--u) * 8) calc(var(--u) * 20) rgba(60, 60, 40, .10); }
+
+/* 6) 选中态：文字 + 线描对勾，不只靠颜色 */
+#petView .pet-adopt-item.on::after {
+  content: '已选';
+  padding: calc(var(--u) * 2) calc(var(--u) * 9) calc(var(--u) * 2) calc(var(--u) * 23);
+  background-color: var(--warn);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234a2c00' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.2 6.5-7.2'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: calc(var(--u) * 8) center;
+  background-size: calc(var(--u) * 11) calc(var(--u) * 11);
+}
+
+/* 手机端点击目标 ≥ 44px（Vercel WIG / WCAG 2.5.5） */
+@media (max-width: 719px) {
+  #petView .pet-formchip,
+  #petView .pet-shop-bagbtn,
+  #petView .pet-energybar-btn,
+  #petView .pet-menu button,
+  #petView .pet-chip-btn,
+  #petView .pet-rail-back,
+  #petView .pet-rail-bag,
+  #petBagModal .pet-codex-genebtn,
+  #petBagModal .pet-codex-btn,
+  #petBagModal .pet-bag-btn,
+  #petModal .pet-exchip { min-height: calc(var(--u) * 44); }
+  #petView .pet-foodacts .shop-btn,
+  #shopView [data-pet-shop] .pet-foodacts .shop-btn,
+  #petView .pet-shopwrap .shop-item .shop-btn-row .shop-btn,
+  #shopView [data-pet-shop] .shop-item .shop-btn-row .shop-btn,
+  #petView .pet-shopwrap .pet-tool-act .shop-btn,
+  #shopView [data-pet-shop] .pet-tool-act .shop-btn { min-height: calc(var(--u) * 44); }
+  #petBagModal .pet-bag-tabs button { min-height: calc(var(--u) * 44); }
+  #petBagModal .pet-bag-x { width: calc(var(--u) * 44); height: calc(var(--u) * 44); }
+  #petView .pet-adopt-foot .btn { min-height: calc(var(--u) * 48); }
+  #petView .pet-feedbtn { min-height: calc(var(--u) * 48); }
+}
