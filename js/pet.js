@@ -6,7 +6,7 @@
  * 界面结构：
  *   左侧常驻返回按钮（fixed，任何页面、任何滚动位置都在）
  *   右侧常驻背包入口（fixed，带蛋数 / 道具数角标）
- *   顶部：品牌 + 菜单（只有「培养」「商店」）+ 星光值 / 粮食
+ *   顶部：品牌 + 菜单（「培养」「商店」「公告」）+ 星光值 / 粮食
  *   左侧绿色信息卡：切换学生（正在看着）/ 宠物名 / XX 的伙伴 / LV + 喂食进度 /
  *                   粮食·抚摸·伙伴三个真实数据 / 外观切换 / 今日表现
  *   中间共同生活区：所有「已摆放」的宠物站在同一片草地上，按 slot 排队，
@@ -723,6 +723,7 @@
         '<nav class="pet-menu" id="petMenu">' +
           '<button type="button" data-tab="grow"' + (st.tab === 'grow' ? ' class="on"' : '') + '>培养</button>' +
           '<button type="button" data-tab="shop"' + (st.tab === 'shop' ? ' class="on"' : '') + '>商店</button>' +
+          '<button type="button" id="petNoticeBtn" class="pet-notice-btn" aria-haspopup="dialog" title="查看本期公告">公告</button>' +
         '</nav>' +
         '<div class="pet-chips">' +
           '<span class="pet-chip x-energy">星宠能量 <b id="petEnergyNum">' + num(h.energy) + '</b></span>' +
@@ -929,6 +930,9 @@
         render();
       });
     }
+
+    var noticeBtn = $('petNoticeBtn');
+    if (noticeBtn) noticeBtn.addEventListener('click', openNotice);
 
     var whoBtn = $('petWhoBtn');
     if (whoBtn) {
@@ -2533,6 +2537,27 @@
     '</div>';
   }
 
+  /* ---------- 公告：顶栏「公告」按钮 → 本期公告弹窗 ---------- */
+  var NOTICE = {
+    tag: '本期公告',
+    title: '星宠乐园公告',
+    body: '修改部分神话和天灾的各阶段图，优化视觉效果。'
+  };
+  function openNotice() {
+    sound('tap');
+    openModal({
+      kind: 'notice',
+      noImg: true,
+      tag: NOTICE.tag,
+      tagCls: ' notice-tag',
+      title: NOTICE.title,
+      sub: '<div class="pet-notice">' + esc(NOTICE.body) + '</div>',
+      actions: [
+        { label: '知道啦', cls: 'btn-primary', fn: closeModal }
+      ]
+    });
+  }
+
   /* ---------- 弹窗 ---------- */
   function openModal(o) {
     if (!el.modal || !el.card) return;
@@ -2592,6 +2617,10 @@
     bindImgFallback();
     if (el.modal) {
       el.modal.addEventListener('click', function (e) { if (e.target === el.modal) closeModal(); });
+      /* Esc 也能收起宠物弹窗（公告 / 兑换 / 升级 / 开蛋） */
+      document.addEventListener('keydown', function (e) {
+        if ((e.key === 'Escape' || e.key === 'Esc') && el.modal.classList.contains('show')) closeModal();
+      });
     }
     if (el.bagModal) {
       el.bagModal.addEventListener('click', function (e) { if (e.target === el.bagModal) closeBag(); });

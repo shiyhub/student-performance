@@ -1928,3 +1928,34 @@
   #petView .pet-adopt-foot .btn { min-height: calc(var(--u) * 48); }
   #petView .pet-feedbtn { min-height: calc(var(--u) * 48); }
 }
+
+/* ============================================================================
+ * v278 · 公告：顶栏「公告」入口 + 本期公告弹窗（2026-12-16）
+ *   按钮排在「商店」右侧，沿用同一套胶囊底；右上角朱红小点提示有公告。
+ *   弹窗沿用通用 #petModal，点遮罩 / Esc / 「知道啦」都能关闭。
+ * ========================================================================== */
+#petView .pet-menu button.pet-notice-btn { position: relative; }
+#petView .pet-menu button.pet-notice-btn::after {
+  content: ''; position: absolute; top: calc(var(--u) * 8); right: calc(var(--u) * 11);
+  width: calc(var(--u) * 6); height: calc(var(--u) * 6); border-radius: 50%;
+  background: #e4572e;
+}
+#petModal .pet-modal-tag.notice-tag { background: #fff1d6; color: #8a4a0c; }
+#petModal .pet-notice {
+  padding: var(--ps-3) var(--ps-4);
+  border-radius: var(--pet-r-sm);
+  border: calc(var(--u) * 1) solid #f0ddb8;
+  background: #fff9ee;
+  color: #33433d;
+  font-size: var(--pt-3);
+  line-height: 1.8;
+  text-align: left;
+  text-wrap: pretty;
+}
+@media (max-width: 479px) {
+  #petView .pet-menu { width: 100%; max-width: calc(var(--u) * 280); }
+  #petView .pet-menu button { flex: 1 1 0; min-width: 0; padding-left: var(--ps-2); padding-right: var(--ps-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #petView .pet-menu button { transition: none; }
+}
