@@ -40,6 +40,7 @@ const Nav = (() => {
 window.addEventListener('popstate', e => Nav.onPop(e));
 
 function NavBack() {
+  if (document.getElementById('dutyPickModal') && document.getElementById('dutyPickModal').classList.contains('show')) { closeDutyPick(); return true; }
   if (els.shopRefundModal && els.shopRefundModal.classList.contains('show')) { closeShopRefund(); return true; }
   if (els.recordModal.classList.contains('show')) { closeRecordModal(); return true; }
   if (els.classQrModal.classList.contains('show')) { closeClassQr(); return true; }
@@ -4494,12 +4495,41 @@ function renderCheckinDayBox() {
 
 /* ---------------- v277：班级事务（值日排班） ----------------
    表：duty_project（项目）/ duty_slot（某天某项目两人）/ duty_done（完成记录）
-   学生端可认领空位、点完成加分；教师端可增删项目、生成日期、任意改人。 */
-const dutyCkState = { projects: [], board: null, roster: [], bound: false };
+   排班表：第一列日期、后面每列一个项目；点格子用座位表选人（每格最多 2 人）。
+   学生端可认领空位、点完成加分；教师端可增删项目、按日期排班、任意改人。 */
+const dutyCkState = {
+  projects: [], board: null, roster: [], bound: false,
+  dates: [], boardMap: {}, seatPlaced: {}, pick: null, busy: false, seq: 0
+};
 const DUTY_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
 const DUTY_DIM_COLOR = CK_DIM_COLOR;
+const DUTY_WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+const DUTY_SEAT_ROWS = 7, DUTY_SEAT_COLS = 6;
+
+function dutyDayISO(d) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function dutyAddDays(iso, n) {
+  const d = new Date(iso + 'T00:00:00');
+  d.setDate(d.getDate() + n);
+  return dutyDayISO(d);
+}
+function dutyWeekday(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  return isNaN(d.getTime()) ? '' : '周' + DUTY_WEEKDAYS[d.getDay()];
+}
+function dutyBuildDays(startIso) {
+  const arr = [];
+  for (let i = 0; i < 7; i++) arr.push(dutyAddDays(startIso, i));
+  return arr;
+}
+function dutySeatKey(r, c) { return r + '_' + c; }
 
 async function activateDutyTab() {
+  const mask = document.getElementById('dutyPickModal');
+  if (mask) mask.classList.remove('show');
+  dutyCkState.pick = null;
   const sel = document.getElementById('dutyClass');
   if (sel && !sel.options.length) {
     const { data } = await supabase.from('student_info').select('class').order('class');
@@ -4515,24 +4545,108 @@ async function activateDutyTab() {
 function bindDutyAdmin() {
   if (dutyCkState.bound) return;
   dutyCkState.bound = true;
-  document.getElementById('btnDutyRefresh').addEventListener('click', loadDutyAdmin);
-  document.getElementById('dutyClass').addEventListener('change', loadDutyAdmin);
-  document.getElementById('dutyAdminDate').addEventListener('change', loadDutyAdmin);
-  document.getElementById('addDutyForm').addEventListener('submit', onAddDutyProject);
-  document.getElementById('btnDutyGenWeek').addEventListener('click', genDutyWeek);
-  document.getElementById('dutyProjectList').addEventListener('click', e => {
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+  on('btnDutyRefresh', 'click', () => loadDutyAdmin({ keepDates: true }));
+  on('dutyClass', 'change', () => loadDutyAdmin());
+  on('dutyAdminDate', 'change', () => loadDutyAdmin());
+  on('btnDutyPrev', 'click', () => dutyShiftDays(-7));
+  on('btnDutyNext', 'click', () => dutyShiftDays(7));
+  on('btnDutyToday', 'click', () => {
+    const dt = document.getElementById('dutyAdminDate');
+    if (dt) dt.value = todayISO();
+    dutyCkState.dates = [];
+    loadDutyAdmin();
+  });
+  on('addDutyForm', 'submit', onAddDutyProject);
+  on('btnDutyGenWeek', 'click', genDutyWeek);
+
+  const projBox = document.getElementById('dutyProjectList');
+  if (projBox) projBox.addEventListener('click', e => {
     const row = e.target.closest('.ck-row');
     if (!row) return;
     if (e.target.closest('.ck-save')) saveDutyProjectRow(row);
     else if (e.target.closest('.ck-del')) delDutyProjectRow(row);
   });
-  document.getElementById('dutySlotList').addEventListener('click', e => {
-    const row = e.target.closest('.duty-admin-row');
-    if (!row) return;
-    if (e.target.closest('.duty-admin-save')) saveDutySlotRow(row);
-    else if (e.target.closest('.duty-admin-clear')) clearDutySlotRow(row);
-    else if (e.target.closest('.duty-admin-done')) cancelDutyDone(e.target.closest('.duty-admin-done').dataset.id);
+
+  const slotBox = document.getElementById('dutySlotList');
+  if (slotBox) {
+    slotBox.addEventListener('click', e => {
+      if (e.target.closest('.duty-day-input')) return;
+      const del = e.target.closest('.duty-day-del');
+      if (del) {
+        const i = Number(del.dataset.delRow);
+        if (dutyCkState.dates.length > 1 && i >= 0 && i < dutyCkState.dates.length) {
+          dutyCkState.dates.splice(i, 1);
+          loadDutyAdmin({ keepDates: true });
+        }
+        return;
+      }
+      if (e.target.closest('.duty-addday')) {
+        const sorted = dutyCkState.dates.slice().sort();
+        const next = sorted.length ? dutyAddDays(sorted[sorted.length - 1], 1) : dutyDate();
+        dutyCkState.dates.push(next);
+        loadDutyAdmin({ keepDates: true });
+        return;
+      }
+      const cell = e.target.closest('.duty-cell');
+      if (cell) openDutyPick(cell.dataset.date, cell.dataset.project);
+    });
+    slotBox.addEventListener('change', e => {
+      const inp = e.target.closest('.duty-day-input');
+      if (!inp) return;
+      const idx = Number(inp.dataset.row);
+      const v = inp.value;
+      if (!v || !dutyCkState.dates[idx]) { inp.value = dutyCkState.dates[idx] || ''; return; }
+      if (v !== dutyCkState.dates[idx]) {
+        const tmp = dutyCkState.dates.slice(); tmp[idx] = v;
+        const sd = tmp.slice().sort();
+        const span = (new Date(sd[sd.length - 1] + 'T00:00:00') - new Date(sd[0] + 'T00:00:00')) / 86400000;
+        if (span > 30) {
+          toast('表里日期最多跨 31 天，先把相隔太远的日期从表里移除再改');
+          inp.value = dutyCkState.dates[idx];
+          return;
+        }
+        dutyCkState.dates[idx] = v;
+        loadDutyAdmin({ keepDates: true });
+      }
+    });
+    slotBox.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const cell = e.target.closest('.duty-cell');
+      if (!cell) return;
+      e.preventDefault();
+      openDutyPick(cell.dataset.date, cell.dataset.project);
+    });
+  }
+
+  const pickModal = document.getElementById('dutyPickModal');
+  if (pickModal) pickModal.addEventListener('click', e => {
+    if (e.target === pickModal) { closeDutyPick(); return; }
+    if (e.target.closest('#dutyPickClose') || e.target.closest('#dutyPickCancel')) { closeDutyPick(); return; }
+    if (e.target.closest('#dutyPickSave')) { saveDutyPick(); return; }
+    if (e.target.closest('#dutyPickClear')) {
+      if (!dutyCkState.pick) return;
+      dutyCkState.pick.selected = [];
+      renderDutyPick();
+      return;
+    }
+    const stu = e.target.closest('[data-pick-stu]');
+    if (stu) { toggleDutyPick(stu.dataset.pickStu); return; }
+    const undo = e.target.closest('[data-pick-undo]');
+    if (undo) { cancelDutyDone(undo.dataset.pickUndo, undo.dataset.name); return; }
   });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && dutyCkState.pick) closeDutyPick();
+  });
+}
+
+function dutyShiftDays(n) {
+  const base = dutyCkState.dates.length ? dutyCkState.dates.slice().sort()[0] : dutyDate();
+  const nd = dutyAddDays(base, n);
+  const dt = document.getElementById('dutyAdminDate');
+  if (dt) dt.value = nd;
+  dutyCkState.dates = dutyBuildDays(nd);
+  loadDutyAdmin({ keepDates: true });
 }
 
 function dutyCls() {
@@ -4544,43 +4658,69 @@ function dutyDate() {
   return (el && el.value) ? el.value : todayISO();
 }
 
-async function loadDutyAdmin() {
+async function loadDutyAdmin(opts) {
+  opts = (opts && typeof opts === 'object') ? opts : {};
+  const seq = ++dutyCkState.seq;
   const r1 = await supabase.rpc('get_duty_projects', { p_all: true });
+  if (seq !== dutyCkState.seq) return;
   if (r1.error) {
-    document.getElementById('dutyProjectList').innerHTML =
-      '<p class="text-muted">班级事务还没启用：请先在 Supabase 执行 database/173-duty-task.sql。</p>';
-    document.getElementById('dutySlotList').innerHTML = '';
+    const pj = document.getElementById('dutyProjectList');
+    const sl = document.getElementById('dutySlotList');
+    if (pj) pj.innerHTML = '<p class="text-muted">班级事务还没启用：请先在 Supabase 执行 database/173-duty-task.sql。</p>';
+    if (sl) sl.innerHTML = '';
     return;
   }
   dutyCkState.projects = (r1.data && r1.data.items) || [];
   renderDutyProjectRows();
 
   const cls = dutyCls();
-  if (!cls) { dutyCkState.board = null; renderDutySlotList(); return; }
+  if (!cls) {
+    dutyCkState.board = null; dutyCkState.boardMap = {}; dutyCkState.dates = [];
+    dutyCkState.roster = []; dutyCkState.seatPlaced = {};
+    renderDutySlotList();
+    return;
+  }
+  if (!opts.keepDates || !dutyCkState.dates.length) dutyCkState.dates = dutyBuildDays(dutyDate());
+  const sorted = dutyCkState.dates.slice().sort();
+  const from = sorted[0], to = sorted[sorted.length - 1];
 
-  // 名单：用于下拉选人
-  const { data: roster } = await supabase.from('student_info')
-    .select('student_name').eq('class', cls).order('student_name');
-  dutyCkState.roster = (roster || []).map(s => s.student_name).filter(Boolean);
+  const safe = p => Promise.resolve(p).catch(() => null);
+  const [roRes, seatRes, boardRes] = await Promise.all([
+    safe(supabase.from('student_info').select('student_name').eq('class', cls).order('student_name')),
+    safe(supabase.from('seat_grid').select('seat_row,seat_col,student_name').eq('class', cls)),
+    safe(supabase.rpc('get_duty_board', { p_class: cls, p_from: from, p_to: to }))
+  ]);
+  if (seq !== dutyCkState.seq) return;
 
-  const r2 = await supabase.rpc('get_duty_board', { p_class: cls, p_from: dutyDate(), p_to: dutyDate() });
-  dutyCkState.board = (r2 && !r2.error && r2.data && r2.data.ok !== false) ? r2.data : null;
-  await fillDutyRecIds(cls);
+  dutyCkState.roster = ((roRes && roRes.data) || []).map(s => s.student_name).filter(Boolean);
+  const placed = {};
+  ((seatRes && seatRes.data) || []).forEach(s => { placed[dutySeatKey(s.seat_row, s.seat_col)] = s.student_name; });
+  dutyCkState.seatPlaced = placed;
+  dutyCkState.board = (boardRes && !boardRes.error && boardRes.data && boardRes.data.ok !== false) ? boardRes.data : null;
+  await fillDutyRecIds(cls, from, to);
+  if (seq !== dutyCkState.seq) return;
+
+  const map = {};
+  ((dutyCkState.board && dutyCkState.board.days) || []).forEach(day => {
+    if (day && day.date) map[String(day.date)] = day.items || [];
+  });
+  dutyCkState.boardMap = map;
   renderDutySlotList();
 }
 
 /* 撤销完成必须拿到那一条完成记录的 id。
    get_duty_board 的新版本会带 done_ids；万一线上还是旧函数（没这个字段），
    这里直接查一次 duty_done 补上，避免出现「点了撤销说记录找不到」。 */
-async function fillDutyRecIds(cls) {
-  const day = dutyCkState.board && dutyCkState.board.days && dutyCkState.board.days[0];
-  const items = (day && day.items) || [];
+async function fillDutyRecIds(cls, from, to) {
+  const days = (dutyCkState.board && dutyCkState.board.days) || [];
+  const items = [];
+  days.forEach(day => (day.items || []).forEach(it => items.push(it)));
   const need = items.some(it => (it.done || []).length && !(it.done_ids && Object.keys(it.done_ids).length));
   if (!need) return;
   try {
     const { data } = await supabase.from('duty_done')
       .select('id,slot_id,student_name')
-      .eq('class', cls).eq('task_date', dutyDate());
+      .eq('class', cls).gte('task_date', from).lte('task_date', to);
     const map = {};
     (data || []).forEach(x => {
       if (!map[x.slot_id]) map[x.slot_id] = {};
@@ -4618,51 +4758,222 @@ function renderDutySlotList() {
   const box = document.getElementById('dutySlotList');
   const total = document.getElementById('dutyDayTotal');
   if (!box) return;
-  const d = dutyCkState.board;
-  const items = (d && d.days && d.days[0] && d.days[0].items) || [];
-  // 尚未生成的项目也要能安排：用项目表补出空缺行
-  const byProj = {};
-  items.forEach(it => { byProj[it.project_id] = it; });
   const enabledProjs = dutyCkState.projects.filter(p => p.enabled);
-
-  if (!enabledProjs.length) {
-    box.innerHTML = '<p class="text-muted">还没有启用的项目。</p>';
+  const dates = dutyCkState.dates || [];
+  if (!dutyCls()) {
+    box.innerHTML = '<p class="text-muted">先选一个班级。</p>';
     if (total) total.textContent = '';
     return;
   }
-  const doneCnt = items.reduce((s, it) => s + (it.done || []).length, 0);
-  if (total) total.textContent = `· ${dutyDate()} 共 ${doneCnt} 人次完成`;
+  if (!enabledProjs.length) {
+    box.innerHTML = '<p class="text-muted">还没有启用的项目。在下面的「项目」里添加或启用后再排班。</p>';
+    if (total) total.textContent = '';
+    return;
+  }
+  if (!dates.length) {
+    box.innerHTML = '<p class="text-muted">先选一个日期。</p>';
+    if (total) total.textContent = '';
+    return;
+  }
 
-  const opts = (cur) => ['<option value="">（空）</option>']
-    .concat(dutyCkState.roster.map(n =>
-      `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`)).join('');
+  const today = todayISO();
+  let assigned = 0, doneCnt = 0;
+  const headCells = enabledProjs.map(p => `
+    <th scope="col" class="duty-th-proj">
+      <div class="duty-th-name">${p.icon ? esc(p.icon) + ' ' : ''}${esc(p.name)}</div>
+      <div class="duty-th-meta"><span class="ck-dim-tag" style="color:${DUTY_DIM_COLOR[p.dim] || '#e67e22'}">${DUTY_DIM[p.dim] || '劳'}</span><span>+${Number(p.xp) || 0} 星光</span></div>
+    </th>`).join('');
 
-  box.innerHTML = enabledProjs.map(p => {
-    const it = byProj[p.id];
-    const w1 = it ? (it.worker1 || '') : '';
-    const w2 = it ? (it.worker2 || '') : '';
-    const done = (it && it.done) || [];
-    const doneChips = done.length
-      ? `<div class="ck-day-names">${done.map(n => {
-          const recId = it && it.done_ids ? it.done_ids[n] : '';
-          return `<button class="ck-chip duty-admin-done" type="button" data-id="${esc(recId || '')}" data-name="${esc(n)}" title="点击撤销这条完成，扣回星光">${esc(n)} ✓</button>`;
-        }).join('')}</div>`
-      : '<span class="text-muted" style="font-size:12px;">还没有人点完成</span>';
-    return `<div class="duty-admin-row" data-project="${esc(p.id)}" data-slot="${esc(it ? it.slot_id : '')}">
-        <div class="duty-admin-head">
-          <b>${esc(p.name)}</b>
-          <span class="ck-dim-tag" style="color:${DUTY_DIM_COLOR[p.dim] || '#e67e22'}">${DUTY_DIM[p.dim] || '劳'}</span>
-          <span class="text-muted">+${Number(p.xp) || 0} 星光</span>
+  const rows = dates.map((ds, di) => {
+    const items = dutyCkState.boardMap[ds] || [];
+    const byProj = {};
+    items.forEach(it => { byProj[String(it.project_id)] = it; });
+    const cells = enabledProjs.map(p => {
+      const it = byProj[String(p.id)];
+      const w1 = it ? (it.worker1 || '') : '';
+      const w2 = it ? (it.worker2 || '') : '';
+      const done = (it && it.done) || [];
+      const doneSet = {};
+      done.forEach(n => { doneSet[n] = true; });
+      const names = [];
+      if (w1) names.push(w1);
+      if (w2 && w2 !== w1) names.push(w2);
+      if (names.length) assigned++;
+      doneCnt += done.length;
+      const namesHTML = names.length
+        ? names.map(n => `<span class="duty-worker${doneSet[n] ? ' is-done' : ''}" title="${doneSet[n] ? '已完成' : '待完成'}">${esc(n)}${doneSet[n] ? '<i aria-hidden="true">✓</i>' : ''}</span>`).join('')
+        : '<span class="duty-cell-empty">＋ 选人</span>';
+      const aria = `${ds} ${p.name}：${names.length ? names.join('、') : '未安排'}${done.length ? '，已完成：' + done.join('、') : ''}，点击${names.length ? '改人' : '选人'}`;
+      return `<td class="duty-cell${names.length ? ' has-worker' : ' is-empty'}${done.length ? ' has-done' : ''}" data-date="${esc(ds)}" data-project="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(aria)}">${namesHTML}</td>`;
+    }).join('');
+    const d = new Date(ds + 'T00:00:00');
+    const wk = isNaN(d.getTime()) ? '' : DUTY_WEEKDAYS[d.getDay()];
+    const delBtn = dates.length > 1
+      ? `<button type="button" class="duty-day-del" data-del-row="${di}" title="从表里移除这一行（不会删库里的安排）" aria-label="从表里移除 ${esc(ds)}">×</button>`
+      : '';
+    return `<tr class="${ds === today ? 'is-today' : ''}" data-date="${esc(ds)}">
+      <th scope="row" class="duty-td-date">
+        <input class="input duty-day-input" type="date" value="${esc(ds)}" data-row="${di}" aria-label="第 ${di + 1} 行日期">
+        <div class="duty-day-meta">
+          <span class="duty-wd">周${wk}</span>
+          ${ds === today ? '<span class="duty-today-tag">今天</span>' : ''}
+          ${delBtn}
         </div>
-        <div class="duty-admin-pick">
-          <label>完成人1</label><select class="input duty-w1">${opts(w1)}</select>
-          <label>完成人2</label><select class="input duty-w2">${opts(w2)}</select>
-          <button class="btn btn-primary duty-admin-save" type="button">保存</button>
-          <button class="btn duty-admin-clear" type="button" title="清空两人">清空</button>
-        </div>
-        <div class="duty-admin-donebox">${doneChips}</div>
-      </div>`;
+      </th>${cells}</tr>`;
   }).join('');
+
+  if (total) {
+    const s = dates.slice().sort();
+    total.textContent = `· ${s[0]} 至 ${s[s.length - 1]} · 已排 ${assigned} 格 · 已完成 ${doneCnt} 人次`;
+  }
+  box.innerHTML = `<div class="duty-table-scroll"><table class="duty-sched" style="min-width:${132 + enabledProjs.length * 128}px">
+      <thead><tr><th scope="col" class="duty-th-date">日期</th>${headCells}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <div class="duty-table-foot">
+      <button type="button" class="btn btn-ghost btn-sm duty-addday">＋ 添加一天</button>
+      <span class="text-muted">点格子用座位表选人，每格最多 2 人；带 ✓ 的名字表示学生已点完成，点格子进入后可撤销。</span>
+    </div>`;
+}
+
+function openDutyPick(ds, pid) {
+  const p = dutyCkState.projects.find(x => x.enabled && String(x.id) === String(pid));
+  if (!p) { toast('这个项目已停用，刷新一下再排'); return; }
+  const items = dutyCkState.boardMap[ds] || [];
+  const it = items.find(x => String(x.project_id) === String(pid));
+  const selected = [];
+  if (it && it.worker1) selected.push(it.worker1);
+  if (it && it.worker2 && it.worker2 !== it.worker1) selected.push(it.worker2);
+  dutyCkState.pick = {
+    date: ds, projectId: String(pid), name: p.name, dim: p.dim, xp: Number(p.xp) || 0,
+    selected, done: (it && it.done) || [], doneIds: (it && it.done_ids) || {}, hasSlot: !!it
+  };
+  renderDutyPick();
+  const mask = document.getElementById('dutyPickModal');
+  if (mask) mask.classList.add('show');
+  try { if (typeof Nav !== 'undefined' && Nav && Nav.push) Nav.push('dutyPick'); } catch (e) {}
+}
+
+function closeDutyPick() {
+  dutyCkState.pick = null;
+  const mask = document.getElementById('dutyPickModal');
+  if (mask) mask.classList.remove('show');
+}
+
+function renderDutyPick() {
+  const pk = dutyCkState.pick;
+  if (!pk) return;
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  setText('dutyPickTitle', `选完成人 · ${pk.date} ${dutyWeekday(pk.date)} · ${pk.name}`);
+  setText('dutyPickSub', `在座位表上点学生，最多选 2 人，再点一次取消。本格 +${pk.xp} 星光（${DUTY_DIM[pk.dim] || '劳'}）。`);
+
+  const selBox = document.getElementById('dutyPickSel');
+  if (selBox) {
+    selBox.innerHTML = [0, 1].map(i => {
+      const n = pk.selected[i];
+      return n
+        ? `<button type="button" class="duty-pickslot is-on" data-pick-stu="${esc(n)}" title="点击移出">${i + 1}. ${esc(n)}<span aria-hidden="true"> ×</span></button>`
+        : `<span class="duty-pickslot">${i + 1}. ${i === 0 ? '点座位表选第 1 人' : '选第 2 人（可空）'}</span>`;
+    }).join('');
+  }
+
+  const doneSet = {};
+  (pk.done || []).forEach(n => { doneSet[n] = true; });
+
+  const seatBox = document.getElementById('dutyPickSeat');
+  const placed = dutyCkState.seatPlaced || {};
+  const placedKeys = Object.keys(placed);
+  const placedNames = new Set(placedKeys.map(k => placed[k]));
+  if (seatBox) {
+    if (!placedKeys.length) {
+      seatBox.innerHTML = '<p class="duty-seat-none text-muted">这个班还没有在「座位编排」里排座位，先在下面名单里点名字吧。</p>';
+    } else {
+      let maxR = DUTY_SEAT_ROWS - 1, maxC = DUTY_SEAT_COLS - 1;
+      placedKeys.forEach(k => {
+        const parts = k.split('_');
+        maxR = Math.max(maxR, Number(parts[0]) || 0);
+        maxC = Math.max(maxC, Number(parts[1]) || 0);
+      });
+      const rows = maxR + 1, cols = maxC + 1;
+      let cellsHTML = '';
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const name = placed[dutySeatKey(r, c)];
+          if (!name) { cellsHTML += '<span class="duty-seat is-blank" aria-hidden="true"></span>'; continue; }
+          const idx = pk.selected.indexOf(name);
+          const cls = 'duty-seat' + (idx >= 0 ? ' is-on' : '') + (doneSet[name] ? ' is-done' : '');
+          cellsHTML += `<button type="button" class="${cls}" data-pick-stu="${esc(name)}" aria-pressed="${idx >= 0 ? 'true' : 'false'}" title="${esc(name)}${doneSet[name] ? '（已完成）' : ''}"><span class="duty-seat-name">${esc(name)}</span>${idx >= 0 ? `<span class="duty-seat-no" aria-hidden="true">${idx + 1}</span>` : ''}</button>`;
+        }
+      }
+      seatBox.innerHTML = `<div class="duty-seat-front">讲台</div><div class="duty-seatgrid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));">${cellsHTML}</div>`;
+    }
+  }
+
+  const poolBox = document.getElementById('dutyPickPool');
+  if (poolBox) {
+    const pool = (dutyCkState.roster || []).filter(n => !placedNames.has(n));
+    poolBox.innerHTML = pool.length
+      ? `<div class="duty-pick-cap">未排座位的同学（${pool.length} 人）</div><div class="duty-pool">${pool.map(n => {
+          const idx = pk.selected.indexOf(n);
+          const cls = 'duty-pool-chip' + (idx >= 0 ? ' is-on' : '') + (doneSet[n] ? ' is-done' : '');
+          return `<button type="button" class="${cls}" data-pick-stu="${esc(n)}" aria-pressed="${idx >= 0 ? 'true' : 'false'}">${esc(n)}${idx >= 0 ? ' ' + (idx + 1) : ''}</button>`;
+        }).join('')}</div>`
+      : '';
+  }
+
+  const foot = document.getElementById('dutyPickFoot');
+  if (foot) {
+    const doneHTML = (pk.done || []).map(n => {
+      const rid = pk.doneIds ? pk.doneIds[n] : '';
+      return `<button type="button" class="duty-undo-chip" data-pick-undo="${esc(rid || '')}" data-name="${esc(n)}" title="撤销完成并扣回星光">${esc(n)} 已完成 · 撤销</button>`;
+    }).join('');
+    foot.innerHTML = doneHTML
+      ? `<div class="duty-pick-done"><span class="text-muted">已完成（点撤销会扣回星光）：</span>${doneHTML}</div>`
+      : '';
+  }
+  const clearBtn = document.getElementById('dutyPickClear');
+  if (clearBtn) clearBtn.disabled = !pk.selected.length && !pk.hasSlot;
+}
+
+function toggleDutyPick(name) {
+  const pk = dutyCkState.pick;
+  if (!pk || !name) return;
+  const i = pk.selected.indexOf(name);
+  if (i >= 0) pk.selected.splice(i, 1);
+  else if (pk.selected.length >= 2) { toast('一格最多两个人，先点掉一个再换'); return; }
+  else pk.selected.push(name);
+  renderDutyPick();
+}
+
+async function saveDutyPick() {
+  const pk = dutyCkState.pick;
+  if (!pk || dutyCkState.busy) return;
+  const cls = dutyCls();
+  if (!cls) { toast('先选班级'); return; }
+  const w1 = pk.selected[0] || '';
+  const w2 = pk.selected[1] || '';
+  const dropped = (pk.done || []).filter(n => n !== w1 && n !== w2);
+  if (dropped.length && !confirm(`${dropped.join('、')} 已点完成并加过星光。\n移出完成人不会自动扣回星光，需要撤销请点下方「已完成 · 撤销」后再保存。\n仍要保存吗？`)) return;
+  const btn = document.getElementById('dutyPickSave');
+  dutyCkState.busy = true;
+  if (btn) btn.disabled = true;
+  try {
+    const { data, error } = await supabase.rpc('upsert_duty_slot', {
+      p_class: cls, p_date: pk.date, p_project_id: pk.projectId, p_worker1: w1, p_worker2: w2
+    });
+    if (error) { toast('保存失败：' + error.message); return; }
+    if (!data || !data.ok) {
+      const why = { same_person: '两个人不能是同一个人', no_project: '项目已不存在', unauthorized: '没有教师权限' }[data && data.reason] || '保存失败';
+      toast(why);
+      return;
+    }
+    toast(w1 || w2 ? `已排：${[w1, w2].filter(Boolean).join('、')}` : '已清空');
+    closeDutyPick();
+    await loadDutyAdmin({ keepDates: true });
+  } finally {
+    dutyCkState.busy = false;
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function saveDutyProjectRow(row) {
@@ -4684,7 +4995,7 @@ async function saveDutyProjectRow(row) {
     return;
   }
   toast('已保存');
-  loadDutyAdmin();
+  loadDutyAdmin({ keepDates: true });
 }
 
 async function delDutyProjectRow(row) {
@@ -4694,7 +5005,7 @@ async function delDutyProjectRow(row) {
   if (error) { toast('删除失败：' + error.message); return; }
   if (!data || !data.ok) { toast('删除失败'); return; }
   toast(data.disabled ? `「${name}」已有 ${data.used} 条安排，已改为停用` : `「${name}」已删除`);
-  loadDutyAdmin();
+  loadDutyAdmin({ keepDates: true });
 }
 
 async function onAddDutyProject(e) {
@@ -4720,44 +5031,11 @@ async function onAddDutyProject(e) {
   document.getElementById('addDutyForm').reset();
   document.getElementById('addDutyXp').value = 2;
   document.getElementById('addDutySort').value = 50;
-  loadDutyAdmin();
+  loadDutyAdmin({ keepDates: true });
 }
 
-async function saveDutySlotRow(row) {
-  const cls = dutyCls();
-  if (!cls) { toast('先选班级'); return; }
-  const pid = row.dataset.project;
-  const w1 = (row.querySelector('.duty-w1').value || '').trim();
-  const w2 = (row.querySelector('.duty-w2').value || '').trim();
-  if (w1 && w1 === w2) { toast('两个人不能是同一个人'); return; }
-  const { data, error } = await supabase.rpc('upsert_duty_slot', {
-    p_class: cls, p_date: dutyDate(), p_project_id: pid, p_worker1: w1, p_worker2: w2
-  });
-  if (error) { toast('保存失败：' + error.message); return; }
-  if (!data || !data.ok) {
-    const why = { same_person: '两个人不能是同一个人', no_project: '项目已不存在', unauthorized: '没有教师权限' }[data && data.reason] || '保存失败';
-    toast(why);
-    return;
-  }
-  toast('已保存');
-  loadDutyAdmin();
-}
-
-async function clearDutySlotRow(row) {
-  const cls = dutyCls();
-  if (!cls) return;
-  const pid = row.dataset.project;
-  const { data, error } = await supabase.rpc('upsert_duty_slot', {
-    p_class: cls, p_date: dutyDate(), p_project_id: pid, p_worker1: '', p_worker2: ''
-  });
-  if (error) { toast('清空失败：' + error.message); return; }
-  if (!data || !data.ok) { toast('清空失败'); return; }
-  toast('已清空');
-  loadDutyAdmin();
-}
-
-async function cancelDutyDone(id) {
-  if (!id) { toast('没读到这条完成记录，点「查看当天安排」刷新后再试'); return; }
+async function cancelDutyDone(id, fallbackName) {
+  if (!id) { toast(`没读到${fallbackName ? '「' + fallbackName + '」' : ''}这条完成记录，关闭后重新打开格子再试`); return; }
   if (!confirm('撤销这条完成记录？\n这名同学加上的星光会一并扣回。')) return;
   const { data, error } = await supabase.rpc('cancel_duty_done', { p_id: id });
   if (error) { toast('撤销失败：' + error.message); return; }
@@ -4770,24 +5048,24 @@ async function cancelDutyDone(id) {
     return;
   }
   toast(`已撤销 ${data.student}，扣回 ${data.xp} 星光`);
-  loadDutyAdmin();
+  closeDutyPick();
+  loadDutyAdmin({ keepDates: true });
 }
 
 async function genDutyWeek() {
   const cls = dutyCls();
   if (!cls) { toast('先选班级'); return; }
-  if (!confirm(`从 ${dutyDate()} 起生成未来 7 天的全部项目安排？\n已有人名的格子不会被覆盖。`)) return;
-  const start = new Date(dutyDate() + 'T00:00:00');
-  let made = 0;
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(start); d.setDate(start.getDate() + i);
-    const p = n => String(n).padStart(2, '0');
-    const ds = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const dates = (dutyCkState.dates || []).slice();
+  if (!dates.length) { toast('表里还没有日期'); return; }
+  if (!confirm(`给表里 ${dates.length} 天生成全部项目的空位？\n已经排了人的格子不会被覆盖；生成后学生端才能看到并认领空位。`)) return;
+  let made = 0, bad = 0;
+  for (const ds of dates) {
     const { data, error } = await supabase.rpc('add_duty_date', { p_class: cls, p_date: ds });
     if (!error && data && data.ok) made += Number(data.created) || 0;
+    else bad++;
   }
-  toast(`已生成 ${made} 条安排`);
-  loadDutyAdmin();
+  toast(bad ? `已生成 ${made} 条，${bad} 天失败` : `已生成 ${made} 条空位`);
+  loadDutyAdmin({ keepDates: true });
 }
 
 async function saveCheckinRow(row) {

@@ -1370,16 +1370,27 @@ addEventListener('DOMContentLoaded', function () {
 
     <section id="tabDuty" hidden>
       <h2><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-calendar"/></svg> 班级事务</h2>
-      <p class="text-muted">按日期给每个事务项目排两个完成人。学生端在班级头像里能看到并自己填报空位（填好后需你才能改），做完点「完成」加星光。这里可以随时改人、生成安排、看完成情况。</p>
+      <p class="text-muted">像课表一样给每天、每个事务项目排两个人：点格子打开座位表选人，保存后学生端就能看到自己哪天值日。学生可认领空位（填好后需你才能改），做完点「完成」加星光；这里可以随时改人、看完成情况。</p>
 
       <div class="ck-bar">
         <label>班级</label><select class="input" id="dutyClass" style="max-width:200px;"></select>
-        <label>日期</label><input class="input" type="date" id="dutyAdminDate" style="max-width:170px;">
-        <button class="btn btn-primary" id="btnDutyRefresh" type="button"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg> 查看当天安排</button>
-        <button class="btn btn-ghost" id="btnDutyGenWeek" type="button" title="从所选日期起，生成下周同步的 7 天安排">生成未来 7 天</button>
+        <label>起始日期</label><input class="input" type="date" id="dutyAdminDate" style="max-width:170px;">
+        <button class="btn btn-ghost btn-sm" id="btnDutyPrev" type="button" title="往前看一周">‹ 上一周</button>
+        <button class="btn btn-ghost btn-sm" id="btnDutyToday" type="button">今天</button>
+        <button class="btn btn-ghost btn-sm" id="btnDutyNext" type="button" title="往后看一周">下一周 ›</button>
+        <button class="btn btn-primary btn-sm" id="btnDutyRefresh" type="button"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg> 刷新</button>
       </div>
 
-      <div class="card" style="margin-bottom:12px;">
+      <div class="card t-duty-card">
+        <div class="duty-grid-head">
+          <h3>排班表 <span id="dutyDayTotal" class="text-muted"></span></h3>
+          <button class="btn btn-ghost btn-sm" id="btnDutyGenWeek" type="button" title="给表里每一天生成全部项目的空位，学生端才能看到并认领；已有人名的格子不会被覆盖">生成表内日期的空位</button>
+        </div>
+        <p class="text-muted duty-grid-tip">第一列选日期，后面每列一个项目。点格子用座位表选人，每格最多 2 人；名字带 ✓ 表示学生已点完成，点格子进入后可撤销（扣回星光）。改第一列的日期可以给那天排班，「添加一天」可以加一行。</p>
+        <div id="dutySlotList"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:0;">
         <h3 style="margin:0 0 4px;">项目</h3>
         <p class="text-muted" style="margin:0 0 10px;">改完点该行的「保存」。已生成过安排的项删除时只会停用，历史仍可追溯。</p>
         <div id="dutyProjectList" class="ck-list"></div>
@@ -1395,12 +1406,6 @@ addEventListener('DOMContentLoaded', function () {
           <input class="input" id="addDutySort" type="number" value="50" title="排序，小的在前">
           <button class="btn btn-primary" type="submit">添加</button>
         </form>
-      </div>
-
-      <div class="card">
-        <h3 style="margin:0 0 8px;">当天安排 <span id="dutyDayTotal" class="text-muted"></span></h3>
-        <p class="text-muted" style="margin:0 0 10px;">两个下拉从本班名单选人，选完点「保存」；清空即解除。已完成的记录点名字可撤销（扣回星光）。</p>
-        <div id="dutySlotList"></div>
       </div>
     </section>
 
@@ -1531,6 +1536,27 @@ addEventListener('DOMContentLoaded', function () {
     </div>
   </div>
 </div>
+
+<!-- 班级事务：座位表选人 -->
+<div class="modal-mask" id="dutyPickModal">
+  <div class="modal t-duty-pick" role="dialog" aria-modal="true" aria-labelledby="dutyPickTitle">
+    <div class="duty-pick-head">
+      <h3 id="dutyPickTitle">选完成人</h3>
+      <button class="duty-pick-x" type="button" id="dutyPickClose" aria-label="关闭">×</button>
+    </div>
+    <p class="text-muted" id="dutyPickSub"></p>
+    <div id="dutyPickSel" class="duty-picksel"></div>
+    <div id="dutyPickSeat" class="duty-pickseat"></div>
+    <div id="dutyPickPool" class="duty-pickpool"></div>
+    <div id="dutyPickFoot" class="duty-pickfoot"></div>
+    <div class="modal-actions duty-pick-actions">
+      <button class="btn btn-ghost" type="button" id="dutyPickClear">清空已选</button>
+      <button class="btn btn-ghost" type="button" id="dutyPickCancel">取消</button>
+      <button class="btn btn-primary" type="button" id="dutyPickSave">保存</button>
+    </div>
+  </div>
+</div>
+
 
 <div id="toast"></div>
 
