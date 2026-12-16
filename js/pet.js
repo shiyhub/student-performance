@@ -372,8 +372,9 @@
     for (i = 0; i < list.length; i++) if (Number(list[i].level) === lv) return list[i];
     return null;
   }
-  /* 神话四阶段物种（龙 / 凤凰）的四阶段图：DB stages 尚未写入（177 未执行）时前端兜底，
-     保证外观栏先显示四档且图片正确；DB 已写 stages 时以 DB 为准（逐键覆盖兜底） */
+  /* 神话四阶段物种（龙 / 凤凰 / 麒麟 / 穷奇 / 狻猊）的四阶段图：
+     DB stages 尚未写入（177 / 178 未执行）时前端兜底，保证外观栏先显示四档且图片正确；
+     DB 已写 stages 时以 DB 为准（逐键覆盖兜底） */
   var MYTHIC_STAGES = {
     dragon: {
       baby: 'assets/pets/dragon-baby.webp', adult: 'assets/pets/dragon-adult.webp',
@@ -382,11 +383,23 @@
     phoenix: {
       baby: 'assets/pets/phoenix-baby.webp', adult: 'assets/pets/phoenix-adult.webp',
       skin: 'assets/pets/phoenix-skin.webp', ultimate: 'assets/pets/phoenix-ultimate.webp'
+    },
+    qilin: {
+      baby: 'assets/pets/qilin-baby.webp', adult: 'assets/pets/qilin-adult.webp',
+      skin: 'assets/pets/qilin-skin.webp', ultimate: 'assets/pets/qilin-ultimate.webp'
+    },
+    qiongqi: {
+      baby: 'assets/pets/qiongqi-baby.webp', adult: 'assets/pets/qiongqi-adult.webp',
+      skin: 'assets/pets/qiongqi-skin.webp', ultimate: 'assets/pets/qiongqi-ultimate.webp'
+    },
+    suanni: {
+      baby: 'assets/pets/suanni-baby.webp', adult: 'assets/pets/suanni-adult.webp',
+      skin: 'assets/pets/suanni-skin.webp', ultimate: 'assets/pets/suanni-ultimate.webp'
     }
   };
 
   /* 外观表：普通 3 档；神话取本档规则（4 档），但第 4 档「完全体」只给有 ultimate 立绘的物种
-     （龙 / 凤凰，按 stages.ultimate 或内置兜底判断）；天灾级走 forms_disaster（4 档） */
+     （龙 / 凤凰 / 麒麟 / 穷奇 / 狻猊，按 stages.ultimate 或内置兜底判断）；天灾级走 forms_disaster（4 档） */
   function formTable(tier, sp) {
     var h = st.home || {};
     var tr = String(tier || 'normal');

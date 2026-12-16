@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v179';
+const CACHE = 'sp-cache-v180';
 const ASSETS = [
   './',
   './index.html',
@@ -537,12 +537,16 @@ const ASSETS = [
   './assets/pets/qilin-baby.webp',
   './assets/pets/qilin-skin-s.webp',
   './assets/pets/qilin-skin.webp',
+  './assets/pets/qilin-ultimate-s.webp',
+  './assets/pets/qilin-ultimate.webp',
   './assets/pets/qiongqi-adult-s.webp',
   './assets/pets/qiongqi-adult.webp',
   './assets/pets/qiongqi-baby-s.webp',
   './assets/pets/qiongqi-baby.webp',
   './assets/pets/qiongqi-skin-s.webp',
   './assets/pets/qiongqi-skin.webp',
+  './assets/pets/qiongqi-ultimate-s.webp',
+  './assets/pets/qiongqi-ultimate.webp',
   './assets/pets/qiongqi2-baby-s.webp',
   './assets/pets/qiongqi2-baby.webp',
   './assets/pets/qiongqi2-grow-s.webp',
@@ -600,6 +604,8 @@ const ASSETS = [
   './assets/pets/suanni-baby.webp',
   './assets/pets/suanni-skin-s.webp',
   './assets/pets/suanni-skin.webp',
+  './assets/pets/suanni-ultimate-s.webp',
+  './assets/pets/suanni-ultimate.webp',
   './assets/pets/taotie-baby-s.webp',
   './assets/pets/taotie-baby.webp',
   './assets/pets/taotie-grow-s.webp',
