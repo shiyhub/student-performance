@@ -121,6 +121,15 @@
   /* 一次性动画的时长（与 pet.css 对齐）：连点保护要靠它判断"这段还播完没有" */
   var ANIM_MS = { jump: 560, wiggle: 700, squash: 460, shake: 520, coquettish: 900 };
 
+  /* 防狂点（v279）：1 秒内对宠物/喂食连点 8 次先警告；警告后 8 秒内再犯 →「晕乎乎」暂停互动。
+     惩罚逐次升级 5 → 10 → 20 秒；60 秒没再犯回第一档。纯前端，不扣星光/粮食、不改数据库 */
+  var FAST_TAP_WIN = 1000;
+  var FAST_TAP_LIMIT = 8;
+  var FAST_TAP_HINT_MS = 1500;     // 晕乎乎期间重复点的提示最多 1.5 秒一次
+  var FAST_WARN_MEMORY = 8000;     // 警告后 8 秒内再狂点算再犯
+  var DIZZY_STEPS = [5, 10, 20];   // 晕乎乎秒数（第 1 / 2 / 3 次及以后）
+  var DIZZY_FORGET = 60000;        // 60 秒内再点晕才升档
+
   /* 浮层层级栈：后打开的永远在上层，业务里不要再手写 z-index */
   var layerZ = 800;
   function raiseLayer(node, base) {
@@ -156,7 +165,15 @@
     codexSeq: 0,
     beg: null,         // { key, stage }  stage 1 = 讨要中 / 2 = 撒娇
     begTimer: 0,
-    lastLine: { beg: -1, flat: -1 }
+    lastLine: { beg: -1, flat: -1 },
+    /* v279 防狂点状态 */
+    fastTaps: [],      // 滑动窗口内的点击时间戳
+    fastWarnAt: 0,     // 上次警告时间
+    dizzyUntil: 0,     // 晕乎乎结束时间戳；> Date.now() 即正在晕
+    dizzyAt: 0,        // 上次进入晕乎乎的时间（算惩罚档位用）
+    dizzyLv: 0,        // 惩罚档位 0=5s 1=10s 2=20s
+    dizzyTimer: 0,     // 倒计时刷新句柄
+    dizzyHintAt: 0     // 晕乎乎时提示节流
   };
   var el = {};
 
@@ -227,6 +244,99 @@
   function esc(s) { return D.esc(s); }
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
   function ico(name, cls) { return window.I && window.I[name] ? window.I[name](cls) : ''; }
+
+  /* ---------- v279：防狂点（警告 + 晕乎乎惩罚） ---------- */
+  function isDizzy() { return Date.now() < st.dizzyUntil; }
+  function dizzyLeft() { return Math.max(1, Math.ceil((st.dizzyUntil - Date.now()) / 1000)); }
+
+  function paintDizzy(sec) {
+    if (!el.body) return;
+    Array.prototype.forEach.call(el.body.querySelectorAll('[data-dizzy-left]'), function (n) { n.textContent = sec; });
+  }
+
+  /* 记录一次宠物互动点击。返回 true = 这次已升级成「晕乎乎」，调用方应停下
+     （不再播表情、不发请求）；false = 按原逻辑继续（首次只是警告，不打断抚摸） */
+  function noteFastTap() {
+    if (st.modalKind || st.bagOpen) return false;   // 弹窗里的点击都有明确目的，不计数
+    if (isDizzy()) return false;                    // 晕乎乎期间由 dizzyHint 接管
+    var now = Date.now();
+    var q = st.fastTaps;
+    while (q.length && now - q[0] > FAST_TAP_WIN) q.shift();
+    q.push(now);
+    if (q.length < FAST_TAP_LIMIT) return false;
+    q.length = 0;
+    if (st.fastWarnAt && now - st.fastWarnAt <= FAST_WARN_MEMORY) {
+      startDizzy(now);
+      return true;
+    }
+    st.fastWarnAt = now;
+    sound('oops');
+    say('慢一点哦，小家伙会晕的～再这样点要让它歇一会儿');
+    return false;
+  }
+
+  function startDizzy(now) {
+    st.fastWarnAt = 0;
+    st.fastTaps = [];
+    /* 60 秒内再次点晕才升级；隔久了从最短档重新算 */
+    st.dizzyLv = (st.dizzyAt && now - st.dizzyAt <= DIZZY_FORGET)
+      ? Math.min(st.dizzyLv + 1, DIZZY_STEPS.length - 1)
+      : 0;
+    var sec = DIZZY_STEPS[st.dizzyLv];
+    st.dizzyAt = now;
+    st.dizzyUntil = now + sec * 1000;
+    endBeg();
+    clearTimeout(st.smileTimer);
+    clearTimeout(st.bubbleTimer);
+    var bb = $('petBubble');
+    if (bb) bb.hidden = true;
+    st.smileKey = '';
+    sound('oops');
+    say('点晕啦！小家伙要缓 ' + sec + ' 秒，慢一点它才愿意理你～');
+    render();
+    clearInterval(st.dizzyTimer);
+    st.dizzyTimer = setInterval(function () {
+      if (!st.dizzyUntil) { clearInterval(st.dizzyTimer); st.dizzyTimer = 0; return; }
+      var left = st.dizzyUntil - Date.now();
+      if (left <= 0) { finishDizzy(); return; }
+      paintDizzy(Math.ceil(left / 1000));
+    }, 250);
+  }
+
+  /* 晕乎乎期间点宠物/喂食：只给节流提示，不播动画、不发请求 */
+  function dizzyHint() {
+    if (!isDizzy()) return;
+    var now = Date.now();
+    if (now - st.dizzyHintAt < FAST_TAP_HINT_MS) return;
+    st.dizzyHintAt = now;
+    sound('oops');
+    say('它还晕乎乎的，等 ' + dizzyLeft() + ' 秒再陪它玩吧');
+  }
+
+  function finishDizzy() {
+    clearInterval(st.dizzyTimer);
+    st.dizzyTimer = 0;
+    st.dizzyUntil = 0;
+    st.fastTaps = [];
+    st.fastWarnAt = 0;
+    if (!st.open) return;
+    if (st.home && st.home.adopted) {
+      render();
+      sound('pick');
+      bubble('缓过来啦～慢慢点，我会笑给你看');
+    }
+  }
+
+  function resetFastTap() {
+    clearInterval(st.dizzyTimer);
+    st.dizzyTimer = 0;
+    st.fastTaps = [];
+    st.fastWarnAt = 0;
+    st.dizzyUntil = 0;
+    st.dizzyAt = 0;
+    st.dizzyLv = 0;
+    st.dizzyHintAt = 0;
+  }
 
   /* ---------- 小工具 ---------- */
   function smallSrc(src) { return String(src || '').replace(/\.webp$/, '-s.webp'); }
@@ -836,10 +946,17 @@
     var gap = n <= 1 ? 0 : (n === 3 ? 3 : -8);
     var cost = feedCost();
     var foodBal = num((h.food || {}).balance);
+    var dizzy = isDizzy();
 
     var html = '<section class="pet-stagecard">';
     html += '<div class="pet-scene">';
-    html += '<div class="pet-crowd' + (n === 3 ? ' is3' : '') + '" style="--crowd-gap:' + gap + '">';
+    if (dizzy) {
+      html += '<div class="pet-dizzy-tag" id="petDizzyTag" role="status">' +
+        '<i class="pet-dizzy-ico" aria-hidden="true"></i>' +
+        '晕乎乎 · <b data-dizzy-left>' + dizzyLeft() + '</b> 秒后缓过来' +
+      '</div>';
+    }
+    html += '<div class="pet-crowd' + (n === 3 ? ' is3' : '') + (dizzy ? ' is-dizzy' : '') + '" style="--crowd-gap:' + gap + '">';
     if (!n) {
       var emptyEggs = bagEggCount();
       html += '<div class="pet-crowd-empty">' + ((h.pets || []).length
@@ -868,17 +985,19 @@
 
     if (p) {
       var max = Number(p.level) >= 5;
-      var canFeed = !max && foodBal >= cost && needFood(p) > 0 && !st.busy;
+      var canFeed = !max && foodBal >= cost && needFood(p) > 0 && !st.busy && !dizzy;
       html += '<div class="pet-feedbar' + (max ? ' is-max' : '') + '">' +
         '<button type="button" class="pet-feedbtn" id="petFeedBtn"' + (canFeed ? '' : ' disabled') + '>' +
-          (max ? '已满级' : (foodBal < cost ? '粮食不够' : '喂食')) +
-          (max ? '' : '<i>一次 ' + cost + ' 粮食</i>') +
+          (dizzy ? '晕乎乎的' : (max ? '已满级' : (foodBal < cost ? '粮食不够' : '喂食'))) +
+          (dizzy ? '<i>等它缓一缓</i>' : (max ? '' : '<i>一次 ' + cost + ' 粮食</i>')) +
         '</button>' +
         '<div class="pet-feedtip">' +
-          (max ? '想换换口味？<button type="button" class="pet-linkbtn" data-goto="shop">去商店看看新伙伴</button>'
-            : (foodBal < cost
-                ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
-                : '点一下宠物可以摸摸它，它会对你笑')) +
+          (dizzy
+            ? '它被点晕啦，等 <b data-dizzy-left>' + dizzyLeft() + '</b> 秒再陪它玩'
+            : (max ? '想换换口味？<button type="button" class="pet-linkbtn" data-goto="shop">去商店看看新伙伴</button>'
+              : (foodBal < cost
+                  ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
+                  : '点一下宠物可以摸摸它，它会对你笑'))) +
         '</div>' +
       '</div>';
     }
@@ -1001,6 +1120,7 @@
   function switchStudent(name) {
     st.whoOpen = false;
     st.smileKey = '';
+    resetFastTap();
     endBeg();
     if (typeof D.switchStudent === 'function') { D.switchStudent(name); return; }
     say('请先在主页选择名字');
@@ -1011,6 +1131,8 @@
     var h = st.home;
     if (!h) return;
     if (!ownedOf(key)) return;
+    if (isDizzy()) { dizzyHint(); return; }
+    if (noteFastTap()) return;     // 再犯：进入「晕乎乎」，这一下不再播表情
     /* 表情与动作先本地执行：不等网络、也不看今天还剩几次抚摸，
        这样学生每点一下都能看到回应（原来是 RPC 成功才笑，摸满 5 次就再也不笑） */
     pulseSmile(key);
@@ -1124,6 +1246,7 @@
   }
 
   function bubble(text, cheer) {
+    if (isDizzy()) return;   // 晕乎乎时不吐字（迟到的抚摸响应也不打断惩罚）
     var b = $('petBubble');
     if (!b) return;
     b.textContent = text;
@@ -1153,8 +1276,10 @@
 
   /* ---------- 喂食（一次 10 粮食） ---------- */
   function feed() {
+    if (isDizzy()) { dizzyHint(); return; }
     var p = activePet();
     if (!p || st.busy) return;
+    if (noteFastTap()) return;
     var who = D.getWho();
     st.busy = true;
     render();
@@ -2639,6 +2764,7 @@
 
   function open() {
     st.open = true;
+    resetFastTap();
     st.pick = '';
     st.busy = false;
     st.tab = 'grow';
@@ -2665,6 +2791,7 @@
   }
 
   function close() {
+    resetFastTap();
     st.open = false;
     st.busy = false;
     st.whoOpen = false;

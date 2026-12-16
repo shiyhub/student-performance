@@ -1959,3 +1959,56 @@
 @media (prefers-reduced-motion: reduce) {
   #petView .pet-menu button { transition: none; }
 }
+
+/* ============================================================================
+ * v279 · 防狂点：快速连点警告 + 「晕乎乎」惩罚（2026-12-16）
+ *   1 秒内对宠物/喂食连点 8 次 → 警告；警告后 8 秒内再犯 → 晕乎乎 5/10/20 秒
+ *   晕乎乎期间宠物歪头晃、不播表情、抚摸/喂食不发请求；顶部出倒计时
+ * ========================================================================== */
+@keyframes petDizzy {
+  0%, 100% { transform: rotate(0); }
+  22% { transform: rotate(-5deg); }
+  46% { transform: rotate(5deg); }
+  70% { transform: rotate(-3deg); }
+}
+#petView .pet-crowd.is-dizzy .pet-fig { animation: petDizzy 1.1s ease-in-out infinite; }
+#petView .pet-crowd.is-dizzy .pet-fig img {
+  filter: grayscale(.35) drop-shadow(0 calc(var(--u) * 8) calc(var(--u) * 14) rgba(90, 70, 40, .14));
+}
+#petView .pet-crowd.is-dizzy .pet-slot { cursor: not-allowed; }
+#petView .pet-crowd.is-dizzy .pet-slot:active { transform: none; }
+
+#petView .pet-dizzy-tag {
+  position: absolute; z-index: 4; top: var(--ps-3); left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: calc(var(--u) * 6);
+  max-width: calc(100% - var(--u) * 24);
+  padding: calc(var(--u) * 6) calc(var(--u) * 16);
+  border-radius: 999px;
+  background: #2f4b43; color: #fff;
+  font-size: var(--pt-2); font-weight: 800; line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 16) rgba(20, 40, 35, .24);
+  animation: petPop .24s ease;
+}
+#petView .pet-dizzy-tag b { color: #ffd76b; font-variant-numeric: tabular-nums; }
+#petView .pet-dizzy-ico {
+  flex: 0 0 auto; width: calc(var(--u) * 10); height: calc(var(--u) * 10);
+  border-radius: 50%;
+  border: calc(var(--u) * 2) dashed #ffd76b;
+  animation: petDizzy 1.1s ease-in-out infinite;
+}
+#petView .pet-feedtip b { color: #8a4a0c; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 479px) {
+  #petView .pet-dizzy-tag {
+    font-size: var(--pt-1);
+    padding: calc(var(--u) * 6) calc(var(--u) * 12);
+    gap: calc(var(--u) * 5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #petView .pet-crowd.is-dizzy .pet-fig,
+  #petView .pet-dizzy-ico,
+  #petView .pet-dizzy-tag { animation: none; }
+}
