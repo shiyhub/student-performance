@@ -261,16 +261,29 @@
     for (i = 0; i < list.length; i++) if (Number(list[i].level) === lv) return list[i];
     return null;
   }
-  /* 外观表按 tier 取：普通/神话 3 个，天灾级 4 个（baby / grow / mature / ultimate） */
-  function formTable(tier) {
+  /* 外观表：普通/神话取 forms 前 3 档（去重；兼容旧接口把 normal/mythic 规则混在一起返回）；
+     第 4 外观「完全体」只属于带 ultimate 立绘的神话物种（龙 / 凤凰）；天灾级走 forms_disaster（4 档） */
+  function formTable(tier, sp) {
     var h = st.home || {};
     var tr = String(tier || 'normal');
-    var list = tr === 'disaster' ? (h.forms_disaster || []) : null;
-    if (!list || !list.length) list = h.forms || [];
+    if (tr === 'disaster') {
+      var dl = h.forms_disaster || [];
+      if (dl.length) return dl.slice();
+    }
+    var raw = h.forms || [], list = [], seen = {};
+    for (var i = 0; i < raw.length; i++) {
+      var f = raw[i], n = Number(f && f.form);
+      if (!(n >= 1) || n > 3 || seen[n]) continue;
+      seen[n] = 1;
+      list.push(f);
+    }
+    if (tr !== 'disaster' && sp && sp.stages && sp.stages.ultimate && !seen[4]) {
+      list.push({ form: 4, unlock_level: 5, stage: 'ultimate', label: '完全体' });
+    }
     return list;
   }
-  function formOf(form, tier) {
-    var list = formTable(tier);
+  function formOf(form, tier, sp) {
+    var list = formTable(tier, sp);
     for (var i = 0; i < list.length; i++) if (Number(list[i].form) === Number(form)) return list[i];
     return null;
   }
@@ -289,7 +302,16 @@
   /* 某个物种在某个外观下用哪张图：优先 stages 映射，缺失时回退老字段 */
   function imgOf(sp, form, sm) {
     if (!sp) return '';
-    var f = formOf(form, sp.tier) || { stage: 'baby' };
+    var f = formOf(form, sp.tier, sp);
+    if (!f) {
+      /* 请求的外观不在该物种可用表里（例如无第四形态的神话被落库成 form 4）：退到不高于它的最高外观 */
+      var list = formTable(sp.tier, sp), best = null;
+      for (var i = 0; i < list.length; i++) {
+        var n = Number(list[i].form);
+        if (n <= Number(form) && (!best || n > Number(best.form))) best = list[i];
+      }
+      f = best || { stage: 'baby' };
+    }
     var src = stageSrc(sp, f.stage);
     return sm ? smallSrc(src) : src;
   }
@@ -354,7 +376,10 @@
   function faceOf(src) {
     var t = window.PET_FACE;
     if (!t) return null;
-    return t[faceKeyOf(src)] || null;
+    var fk = faceKeyOf(src);
+    /* 整图四帧精灵（龙 / 凤凰重制版）自带表情，不再贴 SVG 脸部 */
+    if (window.PET_SMILE_FULL && window.PET_SMILE_FULL[fk]) return null;
+    return t[fk] || null;
   }
 
   /* 画一只眼睛的笑眼 + 遮盖 + 腮红（坐标 = 图片真实像素）
@@ -735,7 +760,7 @@
 
     /* 外观切换 */
     html += '<div class="pet-formchips">' +
-      formTable(p.tier).map(function (f) {
+      formTable(p.tier, sp).map(function (f) {
         var locked = num(p.level) < num(f.unlock_level);
         var on = Number(f.form) === Number(p.form);
         return '<button type="button" class="pet-formchip' + (on ? ' on' : '') + (locked ? ' locked' : '') + '"' +
@@ -1110,7 +1135,16 @@
     sound('success');
     var unlock = num(r.unlocked_form);
     if (unlock > 0) {
-      var f = formOf(unlock, sp.tier) || { label: '新外观' };
+      /* 只提示该物种真实拥有的外观：没有第四形态的神话（后端统一按 mythic 档给到 4）退回最高可用档 */
+      var avail = formTable(sp.tier, sp), mapped = 0;
+      for (var ai = 0; ai < avail.length; ai++) {
+        var fn = Number(avail[ai].form);
+        if (fn <= unlock && fn > mapped) mapped = fn;
+      }
+      unlock = mapped;
+    }
+    if (unlock > 0) {
+      var f = formOf(unlock, sp.tier, sp) || { label: '新外观' };
       openModal({
         kind: 'levelup',
         shiny: true,

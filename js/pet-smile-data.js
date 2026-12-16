@@ -5,4 +5,16 @@
 
   /* 灾厄版凶兽后三阶段不做微笑：被摸到时改为咆哮（整只前冲，不贴表情帧） */
   g.PET_ROAR = ["dis-hundun-grow","dis-qiongqi2-grow","dis-taowu-grow","dis-taotie-grow","dis-xiangliu-grow","dis-fei-grow","dis-hundun-mature","dis-qiongqi2-mature","dis-taowu-mature","dis-taotie-mature","dis-xiangliu-mature","dis-fei-mature","dis-hundun-ultimate","dis-qiongqi2-ultimate","dis-taowu-ultimate","dis-taotie-ultimate","dis-xiangliu-ultimate","dis-fei-ultimate"];
+
+  /* 龙 / 凤凰重制版：整图 4 帧横排精灵（2048×512，每帧 512），覆盖整个宠物画布；
+     files 在 assets/pets/smile/mythic/ 下，多个时每次触发轮换（龙·完全体：振翅 / 咆哮） */
+  /* dy = 叠加层相对主图向下的像素补偿（512 画布口径）：精灵帧脚底比主图高约 15~17px，补平免得点一下「往上跳」 */
+  g.PET_SMILE_FULL = {
+    "dragon-adult":     { files: ["dragon-adult-smile"], ms: 110, dy: 17 },
+    "dragon-skin":      { files: ["dragon-skin-smile"], ms: 110, dy: 17 },
+    "dragon-ultimate":  { files: ["dragon-ultimate-flap", "dragon-ultimate-roar"], ms: 120, dy: 17 },
+    "phoenix-adult":    { files: ["phoenix-adult-hideface"], ms: 120, dy: 17 },
+    "phoenix-skin":     { files: ["phoenix-skin-flameflap"], ms: 120, dy: 15 },
+    "phoenix-ultimate": { files: ["phoenix-ultimate-blaze"], ms: 120, dy: 0 }
+  };
 })(window);

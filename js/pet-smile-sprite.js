@@ -12,6 +12,10 @@
 (function (g) {
   'use strict';
   var DATA = g.PET_SMILE || {};
+  var FULL = g.PET_SMILE_FULL || {};      // 整图四帧（龙 / 凤凰）：assets/pets/smile/mythic/
+  var FULL_BASE = 'assets/pets/smile/mythic/';
+  var FULL_FRAMES = 4;
+  var fullIdx = {};
   var ROAR = {};
   (function () {
     var arr = g.PET_ROAR || [];
@@ -27,11 +31,15 @@
   }
 
   function preload(key) {
-    if (!key || loaded[key] || !DATA[key]) return;
+    if (!key || loaded[key]) return;
+    var url = '';
+    if (FULL[key]) url = FULL_BASE + FULL[key].files[0] + '.webp';
+    else if (DATA[key]) url = BASE + key + '.webp';
+    if (!url) return;
     loaded[key] = true;
     var im = new Image();
     im.decoding = 'async';
-    im.src = BASE + key + '.webp';
+    im.src = url;
   }
 
   /* 咆哮：复制一层同源图做缩放，进攻→带抖→收回；不新增资源、不产生接缝 */
@@ -73,6 +81,36 @@
     if (ROAR[key]) {                 /* 凶兽后三阶段：不做微笑，改咆哮 */
       if (sp) sp.remove();
       roar(fig, on);
+      return;
+    }
+    /* 龙 / 凤凰重制版：整图四帧精灵覆盖整个宠物画布（不是只贴脸部），帧序 1→2→3→4 循环 */
+    var full = FULL[key];
+    if (full) {
+      if (!on) { if (sp) sp.remove(); return; }
+      if (sp && !sp.classList.contains('pet-smile-full')) { sp.remove(); sp = null; }
+      if (!img.naturalWidth || !img.naturalHeight) return;
+      var fcw = img.clientWidth, fch = img.clientHeight;
+      if (!fcw || !fch) return;
+      var fnw = img.naturalWidth, fnh = img.naturalHeight;
+      var fs = Math.min(fcw / fnw, fch / fnh);
+      var fox = (fcw - fnw * fs) / 2, foy = (fch - fnh * fs) / 2;
+      if (!sp) {
+        sp = document.createElement('span');
+        sp.className = 'pet-smile-sprite pet-smile-full';
+        var files = full.files || [], fi = fullIdx[key] || 0;
+        var fname = files[fi % files.length];
+        fullIdx[key] = (fi + 1) % files.length;
+        sp.style.backgroundImage = 'url("' + FULL_BASE + fname + '.webp")';
+        sp.style.animationDuration = ((full.ms || 120) * FULL_FRAMES) + 'ms';
+        sp.style.animationIterationCount = 'infinite';
+        fig.appendChild(sp);
+      }
+      sp.style.left = fox.toFixed(1) + 'px';
+      sp.style.top = (foy + (full.dy || 0) * fs).toFixed(1) + 'px';   /* dy：对齐主图脚底基线 */
+      sp.style.width = (fnw * fs).toFixed(1) + 'px';
+      sp.style.height = (fnh * fs).toFixed(1) + 'px';
+      sp.style.backgroundSize = (FULL_FRAMES * fnw * fs) + 'px ' + (fnh * fs) + 'px';
+      if (svg) { svg.innerHTML = ''; svg.style.display = 'none'; }
       return;
     }
     var d = DATA[key];
