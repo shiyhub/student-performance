@@ -2806,8 +2806,95 @@ html[data-weather] .mate[data-ct] { background: var(--ct-bg) !important; }
   from { transform: translateX(0); }
   to   { transform: translateX(-50%); }
 }
+/* v278：播报分段标签（今天 / 下一次 · 日期） */
+.db-seg-tag {
+  display: inline-block; margin-right: 5px; padding: 0 7px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 800; line-height: 1.6; border: 1px solid transparent;
+}
+.db-seg-tag.is-today { background: #fff2df; border-color: #f0b96a; color: #a9660d; }
+.db-seg-tag.is-next { background: #eef4fb; border-color: #b9d3ea; color: #2e6fa8; }
 @media (prefers-reduced-motion: reduce) {
   .db-run { animation: none; }
+}
+
+/* ===== v278：全部安排（只读，同教师端排班表） ===== */
+.duty-all-open {
+  border: 1.5px solid #f0c98c; background: #fff8ec; color: #a9660d;
+  border-radius: 999px; padding: 3px 11px; font: inherit; font-size: 12px; font-weight: 800;
+  line-height: 1.6; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.duty-all-open:hover { background: #fff2df; border-color: #e8b265; }
+.duty-all-open:active { transform: scale(.97); }
+.duty-wrap[hidden], .duty-all[hidden] { display: none; }
+.duty-all { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; min-width: 0; }
+.duty-all-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.duty-all-back {
+  border: 1.5px solid #e6ece8; background: #fff; color: #5c6f68;
+  border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12.5px; font-weight: 800;
+  cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.duty-all-back:hover { background: #f4faf8; border-color: #bcd8cc; color: #2b463e; }
+.duty-all-back:active { transform: scale(.97); }
+.duty-all-readonly { margin-left: auto; font-size: 11.5px; font-weight: 700; color: #8d9a94; }
+.duty-all-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.duty-all-step {
+  border: 1.5px solid #e6ece8; background: #fff; color: #5c6f68;
+  border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12px; font-weight: 800;
+  cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.duty-all-step:hover { background: #fff7ea; border-color: #f0c98c; color: #a9660d; }
+.duty-all-step:active { transform: scale(.97); }
+.duty-all-range { margin-left: auto; font-size: 12px; font-weight: 700; color: #8d9a94; text-align: right; }
+.duty-all-box { min-width: 0; }
+.duty-all-scroll {
+  overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  border: 1px solid #efe6d8; border-radius: 14px; background: #fff;
+}
+.duty-all-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.duty-all-table th, .duty-all-table td { border-right: 1px solid #f1ece2; border-bottom: 1px solid #f1ece2; }
+.duty-all-table th:last-child, .duty-all-table td:last-child { border-right: 0; }
+.duty-all-table tbody tr:last-child th, .duty-all-table tbody tr:last-child td { border-bottom: 0; }
+.duty-all-table thead th { background: #fff9ef; padding: 8px 6px; text-align: center; vertical-align: middle; }
+.duty-all-table .duty-all-th-date, .duty-all-table .duty-all-date {
+  position: sticky; left: 0; width: 96px; text-align: left; z-index: 1;
+}
+.duty-all-table .duty-all-th-date {
+  z-index: 2; background: #fff4e2; font-size: 12px; font-weight: 800; color: #a9660d; padding-left: 10px;
+}
+.duty-all-table .duty-all-date {
+  background: #fffdf9; padding: 7px 8px 7px 10px; box-shadow: 2px 0 0 #f1ece2; font-weight: 700;
+}
+.duty-all-table tr.is-today .duty-all-date { background: #fff5e4; }
+.duty-all-md { display: block; font-size: 12.5px; font-weight: 800; color: #3a4a44; line-height: 1.3; }
+.duty-all-wd {
+  display: flex; align-items: center; gap: 4px; margin-top: 1px;
+  font-size: 11px; font-weight: 700; color: #8d9a94; white-space: nowrap;
+}
+.duty-all-today {
+  font-style: normal; background: #ffe9c6; color: #8a5a12; border-radius: 999px;
+  padding: 0 5px; font-size: 10.5px; line-height: 1.6;
+}
+.duty-all-th-name { display: block; font-size: 12px; font-weight: 800; color: #3a4a44; line-height: 1.3; overflow-wrap: anywhere; }
+.duty-all-th-meta {
+  display: inline-flex; align-items: center; gap: 3px; margin-top: 2px;
+  font-size: 11px; color: #8d9a94; white-space: nowrap;
+}
+.duty-all-dim { font-style: normal; font-weight: 800; color: #b4741f; }
+.duty-all-td { padding: 6px 4px; text-align: center; vertical-align: middle; height: 50px; background: #fff; }
+.duty-all-td.is-empty { color: #c3cec9; font-size: 12px; background: #fcfdfc; }
+.duty-all-td.has-done { background: #f6fbf7; }
+.duty-all-name {
+  display: inline-flex; align-items: center; gap: 2px; margin: 2px 1px; padding: 3px 8px;
+  border-radius: 999px; border: 1px solid #f0d9b5; background: #fff6e8; color: #7d4f0c;
+  font-size: 12px; font-weight: 800; line-height: 1.35; white-space: nowrap;
+}
+.duty-all-name.is-done { background: #e6f7ec; border-color: #aee0c1; color: #1a6942; }
+.duty-all-name i { font-style: normal; font-weight: 900; font-size: 11px; color: #1f9d5b; }
+@media (max-width: 719px) {
+  .duty-all-open, .duty-all-back, .duty-all-step { min-height: 44px; min-width: 44px; }
 }
 
 .cs-modal { max-width: 680px; }

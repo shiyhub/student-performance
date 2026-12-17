@@ -598,9 +598,10 @@ addEventListener('DOMContentLoaded', function () {
       <button class="ci-tab" type="button" data-citab="checkin" role="tab">日常打卡</button>
     </div>
     <div class="ci-pane" id="ciPaneDuty">
-      <div class="duty-wrap">
+      <div class="duty-wrap" id="dutyTodayPane">
         <div class="duty-bar">
-          <span class="duty-tip">今天做完点完成加星光，明天的先认领</span>
+          <span class="duty-tip">今天做完点完成加星光</span>
+          <button class="duty-all-open" id="dutyAllBtn" type="button">查看全部安排</button>
           <button class="duty-hello duty-who" id="dutyHello" type="button"></button>
         </div>
         <div id="dutyBox" class="duty-days"></div>
@@ -609,6 +610,20 @@ addEventListener('DOMContentLoaded', function () {
           <span><i class="lg lg-done"></i>已完成</span>
           <span><i class="lg lg-empty"></i>空位，可认领</span>
         </div>
+      </div>
+      <!-- v278：全部安排（与教师端排班表同步，只读） -->
+      <div class="duty-all" id="dutyAllPane" hidden>
+        <div class="duty-all-bar">
+          <button class="duty-all-back" id="dutyAllBack" type="button">← 回到今天</button>
+          <span class="duty-all-readonly">同步老师排班表 · 仅供查看</span>
+        </div>
+        <div class="duty-all-nav">
+          <button class="duty-all-step" id="dutyAllPrev" type="button">‹ 上一周</button>
+          <button class="duty-all-step" id="dutyAllToday" type="button">今天</button>
+          <button class="duty-all-step" id="dutyAllNext" type="button">下一周 ›</button>
+          <span class="duty-all-range" id="dutyAllRange"></span>
+        </div>
+        <div class="duty-all-box" id="dutyAllBox"></div>
       </div>
     </div>
     <div class="ci-pane" id="ciPaneCheckin" hidden>

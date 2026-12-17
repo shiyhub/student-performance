@@ -669,6 +669,11 @@ const els = {
   ciPaneDuty: $('#ciPaneDuty'), ciPaneCheckin: $('#ciPaneCheckin'),
   dutyBox: $('#dutyBox'), dutyHello: $('#dutyHello'),
   dutyBroadcast: $('#dutyBroadcast'),
+  // v278：全部安排（只读）
+  dutyTodayPane: $('#dutyTodayPane'), dutyAllPane: $('#dutyAllPane'),
+  dutyAllBtn: $('#dutyAllBtn'), dutyAllBack: $('#dutyAllBack'),
+  dutyAllPrev: $('#dutyAllPrev'), dutyAllToday: $('#dutyAllToday'), dutyAllNext: $('#dutyAllNext'),
+  dutyAllRange: $('#dutyAllRange'), dutyAllBox: $('#dutyAllBox'),
   checkinSeatModal: $('#checkinSeatModal'), csTitle: $('#csTitle'), csSub: $('#csSub'),
   csHeadIcon: $('#csHeadIcon'), csBoard: $('#csBoard'), csPool: $('#csPool'),
   csCount: $('#csCount'), csAll: $('#csAll'), csNone: $('#csNone'), csSubmit: $('#csSubmit'),
@@ -2214,6 +2219,12 @@ function bindEvents() {
     if (np && !np.hidden) return;
     dutyPickIdentity(() => { sfx.tap(); renderDutyBoard(); });
   });
+  // v278：查看全部安排（只读，同教师端排班表）
+  if (els.dutyAllBtn) els.dutyAllBtn.addEventListener('click', () => { sfx.tap(); setDutyView('all'); });
+  if (els.dutyAllBack) els.dutyAllBack.addEventListener('click', () => { sfx.back(); setDutyView('today'); });
+  if (els.dutyAllPrev) els.dutyAllPrev.addEventListener('click', () => { sfx.tap(); dutyAllShift(-7); });
+  if (els.dutyAllToday) els.dutyAllToday.addEventListener('click', () => { sfx.tap(); dutyAllShift(0); });
+  if (els.dutyAllNext) els.dutyAllNext.addEventListener('click', () => { sfx.tap(); dutyAllShift(7); });
   els.btnCheckinLottery.addEventListener('click', () => { closeCheckin(); openLottery(); });
   els.btnCsClose.addEventListener('click', () => { sfx.back(); closeCheckinSeat(); });
   els.checkinSeatModal.addEventListener('click', e => { if (e.target === els.checkinSeatModal) { sfx.back(); closeCheckinSeat(); } });
@@ -4124,7 +4135,7 @@ function ciIcon(it) {
 
 const checkinState = { items: [], item: null, picked: new Set(), done: new Set(), dayMap: {} };
 // v277：班级事务（值日排班）
-const dutyState = { cls: '', date: '', days: [], loaded: false, tab: 'duty', busy: false };
+const dutyState = { cls: '', date: '', days: [], loaded: false, tab: 'duty', busy: false, view: 'today' };
 
 // 当前身份名（事务认领/完成都用它）：优先表单填写人，其次本机记住的身份
 function dutyMyName() {
@@ -4144,7 +4155,7 @@ function switchCiTab(name) {
   if (els.ciPaneCheckin) els.ciPaneCheckin.hidden = name !== 'checkin';
   if (name === 'duty') {
     els.ciHeadIcon.textContent = '📋';
-    els.ciSub.textContent = (dutyState.cls || state.currentClass || '') + ' · 今天与明天';
+    els.ciSub.textContent = dutySubText();
   } else {
     els.ciHeadIcon.textContent = '🧹';
     els.ciSub.textContent = (state.currentClass || '') + ' · ' + todayStr();
@@ -4164,6 +4175,8 @@ async function openCheckin(reopen) {
 
   const tab = dutyState.tab || 'duty';
   switchCiTab(tab);
+  // v278：每次进入默认显示当天；查看全部安排只从「查看全部安排」按钮进
+  if (!reopen) { dutyAllState.base = ''; setDutyView('today'); }
 
   els.ciGrid.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载打卡项…</div>';
   els.dutyBox.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载值日安排…</div>';
@@ -4203,15 +4216,14 @@ async function loadCheckinItems() {
   renderCheckinItems();
 }
 
-// 读值日安排：学生端固定展示「今天 + 明天」两天，一屏看完
+// 读值日安排：学生端默认只展示「今天」一段；全部日期走只读的「查看全部安排」
 async function loadDutyBoard() {
   const cls = dutyState.cls || state.currentClass;
-  const from = dutyTodayStr();
-  const to = dutyTomorrowStr();
+  const today = dutyTodayStr();
   if (!cls) return;
   try {
     const r = await withTimeout(supabase.rpc('get_duty_board', {
-      p_class: cls, p_from: from, p_to: to
+      p_class: cls, p_from: today, p_to: today
     }), DATA_TIMEOUT);
     if (r && r.error) throw r.error;
     if (!r || !r.data || r.data.ok === false) {
@@ -4266,7 +4278,7 @@ function dutyPickIdentity(onPick) {
   return okOpen;
 }
 
-// 两天都在 dutyState.days 里，按 slot_id 反查它属于哪一天
+// 按 slot_id 反查它属于哪一天（现在只加载今天）
 function dutyFindSlot(slotId) {
   const days = dutyState.days || [];
   for (let i = 0; i < days.length; i++) {
@@ -4350,7 +4362,7 @@ function dutyDayHtml(day) {
           </div>`;
         return proj + dutyCellHtml(it, 1, it.worker1, day.date) + dutyCellHtml(it, 2, it.worker2, day.date);
       }).join('')
-    : '<div class="duty-day-empty">这一天还没有值日安排</div>';
+    : '<div class="duty-day-empty">今天还没有值日安排，点上面「查看全部安排」看看其他日期</div>';
 
   return `<section class="duty-day">
       <div class="duty-dayhead">
@@ -4366,20 +4378,154 @@ function renderDutyBoard() {
   const me = dutyMyName();
   if (els.dutyHello) els.dutyHello.textContent = me ? `我是 ${me}` : '先点这里选名字';
 
-  const days = (dutyState.days || []).filter(d => d && d.date).slice()
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const today = dutyTodayStr();
+  const days = (dutyState.days || []).filter(d => d && d.date === today).slice();
 
-  // 固定两段：明天没排也留一段说明，学生才知道是「没排」而不是「看不到」
-  const tm = dutyTomorrowStr();
-  if (!days.some(d => d.date === tm)) days.push({ date: tm, items: [] });
+  // 今天没排也留一段说明，学生才知道是「没排」而不是「看不到」；其余日期在「查看全部安排」里看
+  if (!days.length) days.push({ date: today, items: [] });
 
-  if (!days.length) {
-    els.dutyBox.innerHTML = '<div class="ci-empty">这两天还没有值日安排<br>' +
-      '<span style="font-size:12px;color:#a9b6b0">老师可以在教师端「班级事务」里生成</span></div>';
+  els.dutyBox.innerHTML = days.map(dutyDayHtml).join('');
+}
+
+/* ===== v278：全部安排（只读） =====
+   与教师端「班级事务」排班表同款：日期（今天起 7 天，可上一周/下一周）× 启用项目。
+   数据同源（get_duty_projects + get_duty_board），但只做展示：没有输入框、没有点选事件，不能改任何安排。 */
+var dutyAllState = { base: '', projects: [], boardMap: {}, seq: 0 };
+
+function dutyAddDays(iso, n) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+  d.setDate(d.getDate() + n);
+  const p = x => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function dutyMd(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${Number(m[2])}/${Number(m[3])}` : '';
+}
+function dutyWeekText(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return '周' + ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+}
+function dutySubText() {
+  return (dutyState.cls || state.currentClass || '') + (dutyState.view === 'all' ? ' · 全部安排（只读）' : ' · 今天');
+}
+
+// 切换「今天 / 全部安排」两屏
+function setDutyView(view) {
+  const v = view === 'all' ? 'all' : 'today';
+  dutyState.view = v;
+  if (els.dutyTodayPane) els.dutyTodayPane.hidden = v !== 'today';
+  if (els.dutyAllPane) els.dutyAllPane.hidden = v !== 'all';
+  if (els.ciSub && dutyState.tab === 'duty') els.ciSub.textContent = dutySubText();
+  if (v === 'all') {
+    if (!dutyAllState.base) dutyAllState.base = dutyTodayStr();
+    loadDutyAll();
+  }
+}
+
+function dutyAllShift(n) {
+  const base = dutyAllState.base || dutyTodayStr();
+  dutyAllState.base = n === 0 ? dutyTodayStr() : dutyAddDays(base, n);
+  loadDutyAll();
+}
+
+async function loadDutyAll() {
+  const cls = dutyState.cls || state.currentClass;
+  const box = els.dutyAllBox;
+  if (!box) return;
+  const base = dutyAllState.base || dutyTodayStr();
+  dutyAllState.base = base;
+  const seq = ++dutyAllState.seq;
+  if (els.dutyAllRange) els.dutyAllRange.textContent = '';
+  if (!cls) { box.innerHTML = '<div class="ci-empty">先选班级</div>'; return; }
+  box.innerHTML = '<div class="ci-empty"><span class="spinner"></span>正在加载全部安排…</div>';
+  const from = base, to = dutyAddDays(base, 6);
+  try {
+    const [pr, br] = await withTimeout(Promise.all([
+      supabase.rpc('get_duty_projects', { p_all: false }),
+      supabase.rpc('get_duty_board', { p_class: cls, p_from: from, p_to: to })
+    ]), DATA_TIMEOUT);
+    if (seq !== dutyAllState.seq) return;
+    if (pr && pr.error) throw pr.error;
+    if (br && br.error) throw br.error;
+    if (!br || !br.data || br.data.ok === false) throw new Error('board');
+    if (!pr || !pr.data || pr.data.ok === false) throw new Error('projects');
+    dutyAllState.projects = (pr.data.items || []).filter(p => p && p.enabled);
+    const map = {};
+    (br.data.days || []).forEach(d => { if (d && d.date) map[String(d.date)] = d.items || []; });
+    dutyAllState.boardMap = map;
+    renderDutyAll();
+  } catch (e) {
+    if (seq !== dutyAllState.seq) return;
+    box.innerHTML = '<div class="ci-empty">全部安排加载失败<br>' +
+      '<span style="font-size:12px;color:#a9b6b0">检查网络后再试</span></div>';
+  }
+}
+
+function renderDutyAll() {
+  const box = els.dutyAllBox;
+  if (!box) return;
+  const base = dutyAllState.base || dutyTodayStr();
+  const projs = dutyAllState.projects || [];
+  const today = dutyTodayStr();
+  const dates = [];
+  for (let i = 0; i < 7; i++) dates.push(dutyAddDays(base, i));
+
+  if (!projs.length) {
+    if (els.dutyAllRange) els.dutyAllRange.textContent = '';
+    box.innerHTML = '<div class="ci-empty">还没有启用的班级事务项目<br>' +
+      '<span style="font-size:12px;color:#a9b6b0">请老师在教师端「班级事务」里设置</span></div>';
     return;
   }
 
-  els.dutyBox.innerHTML = days.map(dutyDayHtml).join('');
+  let assigned = 0, doneCnt = 0;
+  const head = projs.map(p => `
+      <th scope="col" class="duty-all-th">
+        <span class="duty-all-th-name">${p.icon ? esc(p.icon) + ' ' : ''}${esc(p.name)}</span>
+        <span class="duty-all-th-meta"><i class="duty-all-dim">${esc(DUTY_DIM_LABEL[p.dim] || '劳')}</i>+${Number(p.xp) || 0}</span>
+      </th>`).join('');
+
+  const rows = dates.map(ds => {
+    const items = dutyAllState.boardMap[ds] || [];
+    const byProj = {};
+    items.forEach(it => { byProj[String(it.project_id)] = it; });
+    const cells = projs.map(p => {
+      const it = byProj[String(p.id)];
+      const names = [];
+      if (it) {
+        const w1 = String(it.worker1 || '').trim();
+        const w2 = String(it.worker2 || '').trim();
+        if (w1) names.push(w1);
+        if (w2 && w2 !== w1) names.push(w2);
+      }
+      const done = (it && it.done) || [];
+      assigned += names.length;
+      doneCnt += done.length;
+      if (!names.length) return '<td class="duty-all-td is-empty">—</td>';
+      const namesHtml = names.map(n => {
+        const ok = done.includes(n);
+        return `<span class="duty-all-name${ok ? ' is-done' : ''}">${esc(n)}${ok ? '<i aria-hidden="true">✓</i>' : ''}</span>`;
+      }).join('');
+      return `<td class="duty-all-td${done.length ? ' has-done' : ''}">${namesHtml}</td>`;
+    }).join('');
+    return `<tr class="${ds === today ? 'is-today' : ''}">
+        <th scope="row" class="duty-all-date">
+          <span class="duty-all-md">${esc(dutyMd(ds))}</span>
+          <span class="duty-all-wd">${esc(dutyWeekText(ds))}${ds === today ? '<em class="duty-all-today">今天</em>' : ''}</span>
+        </th>${cells}</tr>`;
+  }).join('');
+
+  box.innerHTML = `<div class="duty-all-scroll"><table class="duty-all-table" style="min-width:${96 + projs.length * 108}px">
+      <thead><tr><th scope="col" class="duty-all-th duty-all-th-date">日期</th>${head}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+
+  if (els.dutyAllRange) {
+    els.dutyAllRange.textContent = `${dutyMd(dates[0])} – ${dutyMd(dates[6])} · 已排 ${assigned} 格 · 已完成 ${doneCnt} 人次`;
+  }
 }
 
 function dutyIcon(it) {
@@ -4397,7 +4543,7 @@ function dutyIcon(it) {
 function claimDutySlot(slotId, slotNo) {
   if (dutyState.busy) return;
   const hit = dutyFindSlot(slotId);
-  // 今天和明天都能认领，过去的不行
+  // 今天可以认领，过去的不行
   if (hit && dutyIsPastOf(hit.day.date)) { toast('过去的日期不能再填报了'); return; }
   dutyPickIdentity(name => submitDutyClaim(slotId, slotNo, name));
 }
@@ -4484,44 +4630,69 @@ async function submitDutyDone(slotId, me) {
   }
 }
 
-// 星光墙播报：当天值日项目与人员
+// 星光墙值日栏滚动播放：当天 + 下一次有排班的安排（v278）
 // 注意：init() 在文件前部就执行 loadWall()，这里必须用 var（提升后为 undefined），
 // 用 let 会落在暂时性死区导致首帧报错。
 var dutyBroadcastDay = '';
+var DUTY_BC_SPAN = 30;   // 往后找「下一次」的天数（get_duty_board 单次最多 31 天）
+
+function dutyBcShown(items) {
+  return (items || []).filter(it => it && (String(it.worker1 || '').trim() || String(it.worker2 || '').trim()));
+}
+// 一段播报：🐳 岗位 名字·名字 ｜ 已完成 x/y ｜
+function dutyBcSeg(items) {
+  const parts = items.map(it => {
+    const done = it.done || [];
+    const who = [it.worker1, it.worker2]
+      .map(x => String(x || '').trim())
+      .filter((n, i, a) => n && a.indexOf(n) === i)
+      .map(n => done.includes(n)
+        ? `<span class="db-w ok">${esc(n)}✓</span>`
+        : `<span class="db-w wait">${esc(n)}</span>`)
+      .join('<span class="db-dot">·</span>');
+    return `${dutyIcon(it)} ${esc(it.name)} ${who}`;
+  });
+  const st = dutyStats(items);
+  const tail = st.total ? `<span class="db-sum">已完成 ${st.done}/${st.total}</span>` : '';
+  return parts.join(' <i>｜</i> ') + (tail ? ' <i>｜</i> ' + tail : '') + ' <i>｜</i> ';
+}
+
 async function loadDutyBroadcast(cls, force) {
   const el = els.dutyBroadcast;
   if (!el || !cls || !ready) { if (el) el.hidden = true; return; }
   const today = todayStr();
   if (!force && dutyBroadcastDay === cls + '|' + today) return;   // 同一班级同一天只拉一次
   try {
+    // 一次拉到今天起 30 天：当天 + 下一次有排班的日期
     const r = await withTimeout(supabase.rpc('get_duty_board', {
-      p_class: cls, p_from: today, p_to: today
+      p_class: cls, p_from: today, p_to: dutyAddDays(today, DUTY_BC_SPAN)
     }), DATA_TIMEOUT);
     if (r && r.error) throw r.error;
-    const day = r && r.data && r.data.ok !== false && (r.data.days || [])[0];
-    const items = (day && day.items) || [];
-    const shown = items.filter(it => (it.worker1 || '').trim() || (it.worker2 || '').trim());
-    if (!shown.length) { el.hidden = true; return; }
+    const days = (r && r.data && r.data.ok !== false && r.data.days) || [];
+    const todayDay = days.find(d => d && d.date === today);
+    const cur = dutyBcShown(todayDay && todayDay.items);
+    const nextDay = days.find(d => d && d.date > today && dutyBcShown(d.items).length);
+    const next = dutyBcShown(nextDay && nextDay.items);
 
-    // 每条后面跟人员，已完成的人名变绿打勾，未完成保持暖色
-    const parts = shown.map(it => {
-      const done = it.done || [];
-      const who = [it.worker1, it.worker2]
-        .map(x => String(x || '').trim()).filter(Boolean)
-        .map(n => done.includes(n)
-          ? `<span class="db-w ok">${esc(n)}✓</span>`
-          : `<span class="db-w wait">${esc(n)}</span>`)
-        .join('<span class="db-dot">·</span>');
-      return `${dutyIcon(it)} ${esc(it.name)} ${who}`;
-    });
-    const st = dutyStats(items);
-    const tail = st.total
-      ? `<span class="db-sum">今日已完成 ${st.done}/${st.total}</span>`
-      : '';
-    const line = parts.join(' <i>｜</i> ') + ' <i>｜</i> ' + tail + ' <i>｜</i> ';
+    if (!cur.length && !next.length) { el.hidden = true; return; }
+
+    let line = '';
+    if (cur.length) {
+      line += `<span class="db-seg-tag is-today">今天</span>` + dutyBcSeg(cur);
+    }
+    if (next.length) {
+      const d = nextDay.date;
+      const when = (d === dutyAddDays(today, 1) ? '明天 ' : '') + dutyMd(d) + ' ' + dutyWeekText(d);
+      line += `<span class="db-seg-tag is-next">下一次 · ${esc(when)}</span>` + dutyBcSeg(next);
+    }
+
+    const tag = cur.length && next.length ? '值日播报' : (cur.length ? '今日值日' : '下次值日');
+    // 内容越长滚得越久，保持匀速可读
+    const plain = line.replace(/<[^>]+>/g, '');
+    const dur = Math.max(22, Math.min(90, Math.round(plain.length * 0.55)));
     // 复制一遍做无缝滚动（CSS 走 -50%）
-    el.innerHTML = `<span class="db-tag">今日值日</span>` +
-      `<div class="db-track"><div class="db-run"><span class="db-seg">${line}</span><span class="db-seg" aria-hidden="true">${line}</span></div></div>`;
+    el.innerHTML = `<span class="db-tag">${tag}</span>` +
+      `<div class="db-track"><div class="db-run" style="animation-duration:${dur}s"><span class="db-seg">${line}</span><span class="db-seg" aria-hidden="true">${line}</span></div></div>`;
     el.hidden = false;
     dutyBroadcastDay = cls + '|' + today;
   } catch (e) {
