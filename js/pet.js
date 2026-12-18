@@ -2305,7 +2305,8 @@
         html += '<div class="pet-codex-card' + (owned ? ' is-owned' : ' is-grey') + '">' +
           '<span class="pet-codex-fig">' + (img ? '<img src="' + img + '" alt="" loading="lazy">' : '') + '</span>' +
           '<span class="pet-codex-name">' + name + '</span>' +
-          (owned ? '<span class="pet-codex-lv">Lv.' + num(sp.level) + '</span>' : '') +
+          /* 图鉴永久解锁：卖掉后仍 owned=true，但没有当前等级（level=0）就不显示 Lv */
+          (owned && num(sp.level) > 0 ? '<span class="pet-codex-lv">Lv.' + num(sp.level) + '</span>' : '') +
           btn +
         '</div>';
       });
@@ -2629,6 +2630,8 @@
         }
         sound('success');
         closeModal();
+        /* 图鉴永久解锁：回收不再让图鉴退回未激活，只刷新这只的当前等级（卖掉后 Lv 隐藏） */
+        st.codex = null;
         if (st.bag) st.bag.reset_slots = r.slots || st.bag.reset_slots;
         if (st.home) {
           st.home.energy = num(r.energy);
