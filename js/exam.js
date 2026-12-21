@@ -105,27 +105,32 @@
   }
 
   /* ------------ v116：星光值加成 ------------ */
-  /* v183：新增 +10% ~ +90% 八档（1.1 ~ 1.9 倍，10% 一档）；原 0.25/0.5/0.75/1/1.5/2 保留。
+  /* v184：档位改为 0.1 ~ 1 倍、步进 0.05（共 19 档：0.1/0.15/…/0.95/1）。
+     例：0.1 倍 = 按分数 10% 给星光（95 分 → 10），0.2 倍 = 20%（95 分 → 19）。
      须与 database/180-exam-star-multiplier-levels.sql 的 is_valid_star_multiplier 保持一致。 */
-  const STAR_MULTIPLIERS = [0.25, 0.5, 0.75, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
+  const STAR_MULTIPLIERS = [0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
   const MULT_LABEL = {
-    0.25: '0.25 倍（-75%）', 0.5: '0.5 倍（-50%）', 0.75: '0.75 倍（-25%）',
-    1: '1 倍（原倍）',
-    1.1: '1.1 倍（+10%）', 1.2: '1.2 倍（+20%）', 1.3: '1.3 倍（+30%）', 1.4: '1.4 倍（+40%）',
-    1.5: '1.5 倍（+50%）', 1.6: '1.6 倍（+60%）', 1.7: '1.7 倍（+70%）', 1.8: '1.8 倍（+80%）',
-    1.9: '1.9 倍（+90%）', 2: '2 倍（+100%）'
+    0.1: '0.1 倍（10%）', 0.15: '0.15 倍（15%）', 0.2: '0.2 倍（20%）', 0.25: '0.25 倍（25%）',
+    0.3: '0.3 倍（30%）', 0.35: '0.35 倍（35%）', 0.4: '0.4 倍（40%）', 0.45: '0.45 倍（45%）',
+    0.5: '0.5 倍（50%）', 0.55: '0.55 倍（55%）', 0.6: '0.6 倍（60%）', 0.65: '0.65 倍（65%）',
+    0.7: '0.7 倍（70%）', 0.75: '0.75 倍（75%）', 0.8: '0.8 倍（80%）', 0.85: '0.85 倍（85%）',
+    0.9: '0.9 倍（90%）', 0.95: '0.95 倍（95%）', 1: '1 倍（100%）',
+    /* 历史批次（v183 及更早）可能存过 1.5 / 2 倍，仅用于展示，不再作为可选档位 */
+    1.5: '1.5 倍（150%）', 2: '2 倍（200%）'
   };
 
   function normMultiplier(v) {
     const n = Number(v);
     return STAR_MULTIPLIERS.indexOf(n) >= 0 ? n : 1;
   }
-  /** 星光值口径：分数 × 倍数，四舍五入取整（与 126 号脚本 star_from_score 一致） */
+  /** 星光值口径：分数 × 倍数，四舍五入取整（与 126 号脚本 star_from_score 一致）。
+      用百分数整数相乘再除 100，避免 85×0.7 在 JS 得 59.4999… 被舍成 59（应为 60）。 */
   function starsFromScore(score, mult) {
     if (score == null || String(score).trim() === '') return 0;
     const n = Number(score);
     if (!isFinite(n)) return 0;
-    return Math.max(0, Math.round(n * normMultiplier(mult)));
+    const pct = Math.round(normMultiplier(mult) * 100);
+    return Math.max(0, Math.round(n * pct / 100));
   }
   function batchMultiplier() { return normMultiplier(els.batchMultiplier ? els.batchMultiplier.value : 1); }
   function isParentVisible(hideEl) { return !(hideEl && hideEl.checked); }
