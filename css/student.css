@@ -3688,40 +3688,10 @@ body.pi-lock { overflow: hidden; }
 /* 点名面板：没有搜索词时按座位表排 */
 .np-grid.is-seat { display: block; }
 
-/* ===== v279：班级宣传栏（公告） ===== */
-.notice-board {
-  margin: 0 0 12px;
-  border-radius: 16px;
-  border: 1.5px solid #ecd6ae;
-  background: #fffdf6;
-  box-shadow: 0 4px 14px rgba(120, 82, 30, .08);
-  overflow: hidden;
-}
-.notice-board[hidden] { display: none; }
-.nb-head {
-  display: flex; align-items: center; gap: 7px;
-  padding: 8px 14px;
-  background: linear-gradient(90deg, #b4533c, #cc6a4c);
-  color: #fff; font-size: 14px; font-weight: 800; letter-spacing: .5px;
-}
-.nb-head .ico { width: 17px; height: 17px; flex: 0 0 auto; }
-.nb-list { padding: 2px 14px 6px; }
-.nb-item { padding: 10px 0 9px; border-top: 1px dashed #ecd9b8; }
-.nb-item:first-child { border-top: 0; }
-.nb-item-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
-.nb-tag {
-  font-size: 11.5px; font-weight: 800; line-height: 1.7;
-  color: #a63f2b; background: #fdeee8; border: 1px solid #f0c3b4;
-  border-radius: 999px; padding: 0 9px;
-}
-.nb-date { font-size: 11.5px; color: #9a8a70; }
-.nb-title { font-size: 14.5px; font-weight: 800; color: #4a3a26; margin-bottom: 2px; text-wrap: balance; }
-.nb-body { margin: 0; font-size: 12.5px; line-height: 1.7; color: #6b5d48; white-space: pre-line; text-wrap: pretty; }
-@media (max-width: 520px) {
-  .nb-head { font-size: 13px; padding: 7px 12px; }
-  .nb-list { padding: 0 12px 4px; }
-  .nb-title { font-size: 14px; }
-}
+/* ===== v185：宣传栏公告并入值日播报（与班务安排轮流滚动） ===== */
+.db-seg-tag.is-notice { background: #fdeee8; border-color: #f0c3b4; color: #a63f2b; }
+.db-n-t { font-weight: 800; color: #8a3d28; }
+.db-n-b { color: #7a5a44; }
 
 /* ===== v279：复习期间班级转盘停用（入口置灰 + 说明） ===== */
 .ci-wheel-box { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }

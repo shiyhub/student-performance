@@ -15,10 +15,11 @@ const supabase = (window.supabase && SUPABASE_CFG && SUPABASE_CFG.url)
 const ready = !!supabase &&
   !String(SUPABASE_CFG.url || '').includes('YOUR_PROJECT_REF');
 
-/* ===== v279：期末复习期间 班级转盘停用 + 班级宣传栏公告 =====
+/* ===== v279/v185：期末复习期间 班级转盘停用 + 班级宣传栏公告 =====
  * 停用：LOTTERY_PAUSED = true → 打卡面板的转盘入口置灰、点了只弹说明，
  *       openLottery() 也直接拦截（不会打开转盘页）；复习结束改回 false 即恢复。
- * 宣传栏：NOTICE_BOARD 每条 { tag, date, title, body }，在星光墙顶部展示，空数组则整栏隐藏。 */
+ * 宣传栏：NOTICE_BOARD 每条 { tag, date, title, body }；公告的 title/body 并入星光墙顶部播报条，
+ *       与班务安排（今天 / 下一次）轮流滚动（v185，renderBroadcast）；空数组则只播值日段。 */
 const LOTTERY_PAUSED = true;
 const LOTTERY_PAUSED_MSG = '期末复习期间，班级转盘暂停开放';
 const NOTICE_BOARD = [
@@ -877,7 +878,7 @@ function initCardFolds() {
 init();
 
 function init() {
-  renderNoticeBoard();
+  renderBroadcast();
   applyLotteryPaused();
   els.wallDate.textContent = todayLabel();
   els.todayLabel.textContent = todayLabel();
@@ -3610,23 +3611,20 @@ function closePet() {
   if (typeof Nav !== 'undefined' && Nav.pop) Nav.pop();
 }
 
-/* ---------------- v279：班级宣传栏公告 + 转盘停用 ---------------- */
-function renderNoticeBoard() {
-  const box = document.getElementById('noticeBoard');
-  const list = document.getElementById('noticeList');
-  if (!box || !list) return;
-  const items = Array.isArray(NOTICE_BOARD) ? NOTICE_BOARD : [];
-  if (!items.length) { box.hidden = true; return; }
-  list.innerHTML = items.map(x => `
-    <div class="nb-item">
-      <div class="nb-item-top">
-        <span class="nb-tag">${esc(x.tag || '公告')}</span>
-        <span class="nb-date">${esc(x.date || '')}</span>
-      </div>
-      <div class="nb-title">${esc(x.title || '')}</div>
-      <p class="nb-body">${esc(x.body || '')}</p>
-    </div>`).join('');
-  box.hidden = false;
+/* ---------------- v279/v185：班级宣传栏公告（并入值日播报轮流滚动）+ 转盘停用 ---------------- */
+/* 公告段：每条公告输出「宣传栏」标签 + 标题 + 正文；与值日段（今天 / 下一次）拼在同一滚动条里轮流滚动 */
+function noticeBcSegs() {
+  return (Array.isArray(NOTICE_BOARD) ? NOTICE_BOARD : [])
+    .filter(x => x && (String(x.title || '').trim() || String(x.body || '').trim()))
+    .map(x => {
+      const title = String(x.title || '').trim();
+      const body = String(x.body || '').trim();
+      return `<span class="db-seg-tag is-notice">宣传栏</span>` +
+        (title ? `<span class="db-n-t">${esc(title)}</span>` : '') +
+        (title && body ? ' <i>｜</i> ' : '') +
+        (body ? `<span class="db-n-b">${esc(body)}</span>` : '') +
+        ' <i>｜</i> ';
+    });
 }
 
 /* 转盘入口：暂停期间改文案、置灰并显示原因（LOTTERY_PAUSED = false 即恢复原样） */
@@ -4690,11 +4688,14 @@ async function submitDutyDone(slotId, me) {
   }
 }
 
-// 星光墙值日栏滚动播放：当天 + 下一次有排班的安排（v278）
+// 星光墙播报栏（v278 值日播报 → v185 公告与值日轮流滚动）
+// 顺序：宣传栏公告段 → 今天 → 下一次（有排班的日期），循环滚动；
+// 没有值日数据时仍播公告，没有公告时只播值日（保留 v278 行为）。
 // 注意：init() 在文件前部就执行 loadWall()，这里必须用 var（提升后为 undefined），
 // 用 let 会落在暂时性死区导致首帧报错。
 var dutyBroadcastDay = '';
 var DUTY_BC_SPAN = 30;   // 往后找「下一次」的天数（get_duty_board 单次最多 31 天）
+var dutyBcState = { today: [], next: [], nextDate: '' };
 
 function dutyBcShown(items) {
   return (items || []).filter(it => it && (String(it.worker1 || '').trim() || String(it.worker2 || '').trim()));
@@ -4717,9 +4718,48 @@ function dutyBcSeg(items) {
   return parts.join(' <i>｜</i> ') + (tail ? ' <i>｜</i> ' + tail : '') + ' <i>｜</i> ';
 }
 
+/* 依据 dutyBcState + NOTICE_BOARD 渲染播报条（公告与值日轮流滚动；无任何内容则隐藏） */
+function renderBroadcast() {
+  const el = els.dutyBroadcast;
+  if (!el) return;
+  const st = dutyBcState || {};
+  const cur = st.today || [];
+  const next = st.next || [];
+  const today = todayStr();
+  const noticeSegs = noticeBcSegs();
+  const parts = [];
+  noticeSegs.forEach(html => parts.push(html));
+  if (cur.length) parts.push('<span class="db-seg-tag is-today">今天</span>' + dutyBcSeg(cur));
+  if (next.length) {
+    const d = st.nextDate;
+    const when = (d === dutyAddDays(today, 1) ? '明天 ' : '') + dutyMd(d) + ' ' + dutyWeekText(d);
+    parts.push(`<span class="db-seg-tag is-next">下一次 · ${esc(when)}</span>` + dutyBcSeg(next));
+  }
+  if (!parts.length) { el.hidden = true; return; }
+
+  const line = parts.join('');
+  const hasNotice = noticeSegs.length > 0;
+  const hasDuty = cur.length > 0 || next.length > 0;
+  const tag = hasNotice && hasDuty ? '班级播报'
+    : hasNotice ? '宣传栏'
+    : (cur.length && next.length ? '值日播报' : (cur.length ? '今日值日' : '下次值日'));
+  // 内容越长滚得越久，保持匀速可读
+  const plain = line.replace(/<[^>]+>/g, '');
+  const dur = Math.max(22, Math.min(120, Math.round(plain.length * 0.55)));
+  // 复制一遍做无缝滚动（CSS 走 -50%）
+  el.innerHTML = `<span class="db-tag">${tag}</span>` +
+    `<div class="db-track"><div class="db-run" style="animation-duration:${dur}s"><span class="db-seg">${line}</span><span class="db-seg" aria-hidden="true">${line}</span></div></div>`;
+  el.hidden = false;
+}
+
 async function loadDutyBroadcast(cls, force) {
   const el = els.dutyBroadcast;
-  if (!el || !cls || !ready) { if (el) el.hidden = true; return; }
+  if (!el) return;
+  if (!cls || !ready) {
+    dutyBcState = { today: [], next: [], nextDate: '' };
+    renderBroadcast();   // 拉不到值日时仍播宣传栏公告
+    return;
+  }
   const today = todayStr();
   if (!force && dutyBroadcastDay === cls + '|' + today) return;   // 同一班级同一天只拉一次
   try {
@@ -4733,30 +4773,12 @@ async function loadDutyBroadcast(cls, force) {
     const cur = dutyBcShown(todayDay && todayDay.items);
     const nextDay = days.find(d => d && d.date > today && dutyBcShown(d.items).length);
     const next = dutyBcShown(nextDay && nextDay.items);
-
-    if (!cur.length && !next.length) { el.hidden = true; return; }
-
-    let line = '';
-    if (cur.length) {
-      line += `<span class="db-seg-tag is-today">今天</span>` + dutyBcSeg(cur);
-    }
-    if (next.length) {
-      const d = nextDay.date;
-      const when = (d === dutyAddDays(today, 1) ? '明天 ' : '') + dutyMd(d) + ' ' + dutyWeekText(d);
-      line += `<span class="db-seg-tag is-next">下一次 · ${esc(when)}</span>` + dutyBcSeg(next);
-    }
-
-    const tag = cur.length && next.length ? '值日播报' : (cur.length ? '今日值日' : '下次值日');
-    // 内容越长滚得越久，保持匀速可读
-    const plain = line.replace(/<[^>]+>/g, '');
-    const dur = Math.max(22, Math.min(90, Math.round(plain.length * 0.55)));
-    // 复制一遍做无缝滚动（CSS 走 -50%）
-    el.innerHTML = `<span class="db-tag">${tag}</span>` +
-      `<div class="db-track"><div class="db-run" style="animation-duration:${dur}s"><span class="db-seg">${line}</span><span class="db-seg" aria-hidden="true">${line}</span></div></div>`;
-    el.hidden = false;
+    dutyBcState = { today: cur, next: next, nextDate: nextDay ? nextDay.date : '' };
+    renderBroadcast();
     dutyBroadcastDay = cls + '|' + today;
   } catch (e) {
-    el.hidden = true;
+    dutyBcState = { today: [], next: [], nextDate: '' };
+    renderBroadcast();   // 出错时保留宣传栏公告，不整条藏掉
   }
 }
 

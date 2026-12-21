@@ -62,13 +62,7 @@ addEventListener('DOMContentLoaded', function () {
 
   <div id="testModeBanner" class="test-mode-banner" hidden>测试模式</div>
 
-  <!-- v279：班级宣传栏（公告；内容在 js/student.js 的 NOTICE_BOARD） -->
-  <section class="notice-board" id="noticeBoard" hidden aria-label="班级宣传栏">
-    <div class="nb-head"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-bell"/></svg> 班级宣传栏</div>
-    <div class="nb-list" id="noticeList"></div>
-  </section>
-
-  <!-- v277：今日值日播报（当天有排班才显示） -->
+  <!-- v185：班级播报（宣传栏公告与值日安排轮流滚动；内容见 js/student.js 的 NOTICE_BOARD + loadDutyBroadcast） -->
   <div id="dutyBroadcast" class="duty-broadcast" hidden></div>
 
   <div class="wall-top">
