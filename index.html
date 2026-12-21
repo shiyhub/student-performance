@@ -62,6 +62,12 @@ addEventListener('DOMContentLoaded', function () {
 
   <div id="testModeBanner" class="test-mode-banner" hidden>测试模式</div>
 
+  <!-- v279：班级宣传栏（公告；内容在 js/student.js 的 NOTICE_BOARD） -->
+  <section class="notice-board" id="noticeBoard" hidden aria-label="班级宣传栏">
+    <div class="nb-head"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-bell"/></svg> 班级宣传栏</div>
+    <div class="nb-list" id="noticeList"></div>
+  </section>
+
   <!-- v277：今日值日播报（当天有排班才显示） -->
   <div id="dutyBroadcast" class="duty-broadcast" hidden></div>
 
@@ -629,7 +635,10 @@ addEventListener('DOMContentLoaded', function () {
     <div class="ci-pane" id="ciPaneCheckin" hidden>
       <div class="ci-grid" id="ciGrid"></div>
       <div class="ci-foot">
-        <button class="btn btn-ghost ci-wheel" id="btnCheckinLottery" type="button">🎡 班级转盘</button>
+        <div class="ci-wheel-box">
+          <button class="btn btn-ghost ci-wheel" id="btnCheckinLottery" type="button">🎡 班级转盘</button>
+          <div class="ci-wheel-tip" id="ciWheelTip" hidden></div>
+        </div>
       </div>
     </div>
   </div>

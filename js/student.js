@@ -15,6 +15,21 @@ const supabase = (window.supabase && SUPABASE_CFG && SUPABASE_CFG.url)
 const ready = !!supabase &&
   !String(SUPABASE_CFG.url || '').includes('YOUR_PROJECT_REF');
 
+/* ===== v279：期末复习期间 班级转盘停用 + 班级宣传栏公告 =====
+ * 停用：LOTTERY_PAUSED = true → 打卡面板的转盘入口置灰、点了只弹说明，
+ *       openLottery() 也直接拦截（不会打开转盘页）；复习结束改回 false 即恢复。
+ * 宣传栏：NOTICE_BOARD 每条 { tag, date, title, body }，在星光墙顶部展示，空数组则整栏隐藏。 */
+const LOTTERY_PAUSED = true;
+const LOTTERY_PAUSED_MSG = '期末复习期间，班级转盘暂停开放';
+const NOTICE_BOARD = [
+  {
+    tag: '复习公告',
+    date: '2026-12-21',
+    title: '期末复习期间 班级转盘暂停开放',
+    body: '期末复习阶段，班级升级转盘暂时停用，请同学们把时间和精力放在复习上。复习结束后恢复开放，具体时间听老师通知。'
+  }
+];
+
 /* ===== 返回导航（RSK-10）：浏览器返回键 / 手机返回手势 → 返回上一级菜单 =====
  * 打开子视图（墙/表单/弹窗）时 push 一层 history；
  * 用户按浏览器返回（PC 返回键 / 手机手势 / 安卓返回键）触发 popstate → NavBack()
@@ -665,6 +680,7 @@ const els = {
   dimNote: $('#dimNote'),
   checkinModal: $('#checkinModal'), ciGrid: $('#ciGrid'), ciSub: $('#ciSub'), ciHeadIcon: $('#ciHeadIcon'),
   btnCheckinClose: $('#btnCheckinClose'), btnCheckinLottery: $('#btnCheckinLottery'),
+  ciWheelTip: $('#ciWheelTip'),
   // v277：班级事务（值日排班）
   ciPaneDuty: $('#ciPaneDuty'), ciPaneCheckin: $('#ciPaneCheckin'),
   dutyBox: $('#dutyBox'), dutyHello: $('#dutyHello'),
@@ -861,6 +877,8 @@ function initCardFolds() {
 init();
 
 function init() {
+  renderNoticeBoard();
+  applyLotteryPaused();
   els.wallDate.textContent = todayLabel();
   els.todayLabel.textContent = todayLabel();
   renderStars();
@@ -2225,7 +2243,10 @@ function bindEvents() {
   if (els.dutyAllPrev) els.dutyAllPrev.addEventListener('click', () => { sfx.tap(); dutyAllShift(-7); });
   if (els.dutyAllToday) els.dutyAllToday.addEventListener('click', () => { sfx.tap(); dutyAllShift(0); });
   if (els.dutyAllNext) els.dutyAllNext.addEventListener('click', () => { sfx.tap(); dutyAllShift(7); });
-  els.btnCheckinLottery.addEventListener('click', () => { closeCheckin(); openLottery(); });
+  els.btnCheckinLottery.addEventListener('click', () => {
+    if (LOTTERY_PAUSED) { sfx.tap(); toast(LOTTERY_PAUSED_MSG); return; }
+    closeCheckin(); openLottery();
+  });
   els.btnCsClose.addEventListener('click', () => { sfx.back(); closeCheckinSeat(); });
   els.checkinSeatModal.addEventListener('click', e => { if (e.target === els.checkinSeatModal) { sfx.back(); closeCheckinSeat(); } });
   els.csBoard.addEventListener('click', e => {
@@ -3589,8 +3610,47 @@ function closePet() {
   if (typeof Nav !== 'undefined' && Nav.pop) Nav.pop();
 }
 
+/* ---------------- v279：班级宣传栏公告 + 转盘停用 ---------------- */
+function renderNoticeBoard() {
+  const box = document.getElementById('noticeBoard');
+  const list = document.getElementById('noticeList');
+  if (!box || !list) return;
+  const items = Array.isArray(NOTICE_BOARD) ? NOTICE_BOARD : [];
+  if (!items.length) { box.hidden = true; return; }
+  list.innerHTML = items.map(x => `
+    <div class="nb-item">
+      <div class="nb-item-top">
+        <span class="nb-tag">${esc(x.tag || '公告')}</span>
+        <span class="nb-date">${esc(x.date || '')}</span>
+      </div>
+      <div class="nb-title">${esc(x.title || '')}</div>
+      <p class="nb-body">${esc(x.body || '')}</p>
+    </div>`).join('');
+  box.hidden = false;
+}
+
+/* 转盘入口：暂停期间改文案、置灰并显示原因（LOTTERY_PAUSED = false 即恢复原样） */
+function applyLotteryPaused() {
+  const btn = els.btnCheckinLottery;
+  if (!btn) return;
+  btn.classList.toggle('is-paused', LOTTERY_PAUSED);
+  if (LOTTERY_PAUSED) {
+    btn.textContent = '🎡 班级转盘（复习期间暂停）';
+    btn.title = LOTTERY_PAUSED_MSG;
+    if (els.ciWheelTip) {
+      els.ciWheelTip.textContent = '期末复习期间转盘暂停开放，专心复习哦～';
+      els.ciWheelTip.hidden = false;
+    }
+  } else {
+    btn.textContent = '🎡 班级转盘';
+    btn.removeAttribute('title');
+    if (els.ciWheelTip) els.ciWheelTip.hidden = true;
+  }
+}
+
 /* ---------------- 班级转盘抽奖 ---------------- */
 async function openLottery() {
+  if (LOTTERY_PAUSED) { toast(LOTTERY_PAUSED_MSG); return; }
   const cls = state.currentClass || (els.inpClass.value || '').trim();
   if (!cls) { toast('请先选择班级'); return; }
   sfx.tap();
