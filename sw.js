@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v185';
+const CACHE = 'sp-cache-v186';
 const ASSETS = [
   './',
   './index.html',
@@ -574,6 +574,19 @@ const ASSETS = [
   './assets/pets/samoyed-skin-s.webp',
   './assets/pets/samoyed-skin.webp',
   './assets/pets/scene-bg.webp',
+  './assets/pets/scene/meadow-s.webp',
+  './assets/pets/scene/spring.webp',
+  './assets/pets/scene/spring-s.webp',
+  './assets/pets/scene/sea.webp',
+  './assets/pets/scene/sea-s.webp',
+  './assets/pets/scene/forest.webp',
+  './assets/pets/scene/forest-s.webp',
+  './assets/pets/scene/autumn.webp',
+  './assets/pets/scene/autumn-s.webp',
+  './assets/pets/scene/snow.webp',
+  './assets/pets/scene/snow-s.webp',
+  './assets/pets/scene/sky.webp',
+  './assets/pets/scene/sky-s.webp',
   './assets/pets/seal-adult-s.webp',
   './assets/pets/seal-adult.webp',
   './assets/pets/seal-baby-s.webp',

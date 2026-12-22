@@ -98,6 +98,25 @@
   /* 乐园只有第一行三个栏位。服务端 165 号补丁是硬上限，这里是兜底与显示 */
   var PARK_MAX = 3;
 
+  /* ---------- 乐园场景（v186） ----------
+     统一构图口径「上景下空」：景物只在上半幅和左右两侧，下方约 40% 是干净的地面，
+     宠物站在地面上，名字标签不会被背景花纹吃掉。
+     · src   1600×900 主图（cover 铺满 .pet-scene）
+     · thumb 320 宽缩略图，只给场景选择面板用
+     · pos   background-position：竖屏裁掉两侧时往上偏一点，别把地面裁没了
+     · shadow 脚下投影的 rgb 三元组：雪地、沙滩不能沿用草地的绿影 */
+  var SCENES = [
+    { key: 'meadow', name: '晴空草地', src: 'assets/pets/scene-bg.webp',        thumb: 'assets/pets/scene/meadow-s.webp', pos: 'center 15%', shadow: '50,82,30' },
+    { key: 'spring', name: '樱花庭院', src: 'assets/pets/scene/spring.webp',    thumb: 'assets/pets/scene/spring-s.webp', pos: 'center 20%', shadow: '60,88,40' },
+    { key: 'sea',    name: '夏日海边', src: 'assets/pets/scene/sea.webp',       thumb: 'assets/pets/scene/sea-s.webp',    pos: 'center 20%', shadow: '120,92,48' },
+    { key: 'forest', name: '森林空地', src: 'assets/pets/scene/forest.webp',    thumb: 'assets/pets/scene/forest-s.webp', pos: 'center 20%', shadow: '40,70,30' },
+    { key: 'autumn', name: '金秋枫林', src: 'assets/pets/scene/autumn.webp',    thumb: 'assets/pets/scene/autumn-s.webp', pos: 'center 20%', shadow: '110,74,24' },
+    { key: 'snow',   name: '冬日雪原', src: 'assets/pets/scene/snow.webp',      thumb: 'assets/pets/scene/snow-s.webp',   pos: 'center 20%', shadow: '70,90,130' },
+    { key: 'sky',    name: '云端浮岛', src: 'assets/pets/scene/sky.webp',       thumb: 'assets/pets/scene/sky-s.webp',    pos: 'center 20%', shadow: '44,92,62' }
+  ];
+  var SCENE_AUTO = 'auto';        // 「每天换一个」：按 日期 + 同学 算哈希，同一天同一位同学不变
+  var SCENE_STORE = 'sp-pet-scene';
+
   /* 抚摸次数用完后的台词：先讨要食物；讨要不成 → 撒娇 + 夸主人（多套，轮着来不连重） */
   var BEG_LINES = [
     '主人～我肚子咕咕叫啦，赏我一口粮食嘛！',
@@ -244,6 +263,35 @@
   function esc(s) { return D.esc(s); }
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
   function ico(name, cls) { return window.I && window.I[name] ? window.I[name](cls) : ''; }
+
+  /* ---------- v186：乐园场景（选择 / 记忆 / 每日轮换） ---------- */
+  function sceneByKey(k) {
+    for (var i = 0; i < SCENES.length; i++) if (SCENES[i].key === k) return SCENES[i];
+    return null;
+  }
+  /* 场景偏好按「班级 + 姓名」分人存：一台设备多个同学换着用，互不干扰。
+     localStorage 可能被禁用（隐私模式 / file://），读写都兜住，读不到就当「每天换一个」 */
+  function sceneWho() { var w = D.getWho() || {}; return (w.cls || '') + '\u0001' + (w.name || ''); }
+  function sceneStore() {
+    try { return JSON.parse(window.localStorage.getItem(SCENE_STORE) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function scenePref() {
+    var v = sceneStore()[sceneWho()];
+    return (v === SCENE_AUTO || sceneByKey(v)) ? v : SCENE_AUTO;
+  }
+  function sceneSave(v) {
+    try {
+      var all = sceneStore();
+      all[sceneWho()] = v;
+      window.localStorage.setItem(SCENE_STORE, JSON.stringify(all));
+    } catch (e) {}
+  }
+  function sceneToday() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function sceneHash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
+  /* 手动选定的场景优先；「每天换一个」按 日期|同学 的哈希取模，今天内不会跳来跳去 */
+  function currentScene() {
+    return sceneByKey(scenePref()) || SCENES[sceneHash(sceneToday() + '|' + sceneWho()) % SCENES.length];
+  }
 
   /* ---------- v279：防狂点（警告 + 晕乎乎惩罚） ---------- */
   function isDizzy() { return Date.now() < st.dizzyUntil; }
@@ -962,7 +1010,14 @@
     var dizzy = isDizzy();
 
     var html = '<section class="pet-stagecard">';
-    html += '<div class="pet-scene">';
+    var sc = currentScene();
+    /* 背景图必须写在内联 style 里：CSS 里的 url() 按「样式表所在位置」解析，
+       放进 pet.css 的自定义属性会变成 css/assets/... 而 404；内联 style 按文档解析才对。
+       位置 / 投影仍走自定义属性（不含 url，样式表里可以安全继承）。 */
+    html += '<div class="pet-scene" style="background-image:url(\'' + sc.src + '\'),var(--scene-fallback);' +
+      '--scene-pos:' + sc.pos + ';--scene-shadow:' + sc.shadow + '">';
+    html += '<button type="button" class="pet-scene-btn" id="petSceneBtn" aria-label="更换乐园场景" title="更换乐园场景">' +
+      ico('image') + '<span>场景</span></button>';
     if (dizzy) {
       html += '<div class="pet-dizzy-tag" id="petDizzyTag" role="status">' +
         '<i class="pet-dizzy-ico" aria-hidden="true"></i>' +
@@ -1065,6 +1120,9 @@
 
     var noticeBtn = $('petNoticeBtn');
     if (noticeBtn) noticeBtn.addEventListener('click', openNotice);
+
+    var sceneBtn = $('petSceneBtn');
+    if (sceneBtn) sceneBtn.addEventListener('click', openScenePicker);
 
     var whoBtn = $('petWhoBtn');
     if (whoBtn) {
@@ -2699,6 +2757,43 @@
     });
   }
 
+  /* ---------- v186：场景选择面板 ---------- */
+  function openScenePicker() {
+    sound('tap');
+    var pref = scenePref();
+    var html = '<div class="pet-scene-grid" id="petSceneGrid">';
+    html += '<button type="button" class="pet-scene-opt is-auto' + (pref === SCENE_AUTO ? ' on' : '') + '" data-scene="' + SCENE_AUTO + '">' +
+      '<span class="pet-scene-auto">' + ico('refresh') + '</span><b>每天换一个</b></button>';
+    SCENES.forEach(function (s) {
+      html += '<button type="button" class="pet-scene-opt' + (pref === s.key ? ' on' : '') + '" data-scene="' + s.key + '">' +
+        '<img src="' + s.thumb + '" alt="" loading="lazy"><b>' + esc(s.name) + '</b></button>';
+    });
+    html += '</div>';
+    openModal({
+      kind: 'scene',
+      noImg: true,
+      wide: true,
+      tag: '乐园场景',
+      tagCls: ' notice-tag',
+      title: '给乐园换个场景',
+      sub: html,
+      actions: [{ label: '关闭', cls: 'btn-primary', fn: closeModal }]
+    });
+    var grid = $('petSceneGrid');
+    if (!grid) return;
+    grid.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-scene]') : null;
+      if (!b) return;
+      var key = b.getAttribute('data-scene');
+      sceneSave(key);
+      sound('tap');
+      closeModal();
+      render();
+      var s = sceneByKey(key);
+      say(s ? '场景已换成「' + s.name + '」' : '场景每天自动换一个');
+    });
+  }
+
   /* ---------- 弹窗 ---------- */
   function openModal(o) {
     if (!el.modal || !el.card) return;
@@ -2715,7 +2810,7 @@
         (o.eggFirst ? EGG_SRC : esc(o.img || '')) + '" alt="">';
     }
     html += '<div class="pet-modal-actions" id="petModalActions"></div>';
-    el.card.className = 'modal pet-modal' + (o.shiny ? ' shiny' : '');
+    el.card.className = 'modal pet-modal' + (o.shiny ? ' shiny' : '') + (o.wide ? ' wide' : '');
     el.card.innerHTML = html;
     var box = $('petModalActions');
     (o.actions || []).forEach(function (a) {

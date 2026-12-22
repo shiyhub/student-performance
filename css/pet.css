@@ -2012,3 +2012,76 @@
   #petView .pet-dizzy-ico,
   #petView .pet-dizzy-tag { animation: none; }
 }
+
+/* ============================================================================
+ * v186 乐园场景：可切换背景（上景下空）+ 场景选择面板
+ * ----------------------------------------------------------------------------
+ * 背景图由 JS 写进 .pet-scene 的内联 style（background-image），这里只管兜底：
+ *   --scene-fallback 图没加载出来时的同色系渐变（内联里也要引用，所以提成变量）
+ *   --scene-pos      background-position（竖屏裁两侧时往上偏，别把地面裁掉）
+ *   --scene-shadow   脚下投影的 rgb 三元组（雪地 / 沙滩不能沿用草地的绿影）
+ * 【坑】url() 一律按「样式表所在位置」解析：把场景图写成 pet.css 里的自定义属性
+ *       （--scene-img:url(...)）会解析成 css/assets/... 而 404，必须写内联 style。
+ * ========================================================================== */
+#petView .pet-scene {
+  --scene-fallback: linear-gradient(180deg, #d8eeff 0%, #eaf7ff 48%, #dff4d6 66%, #c4eab0 100%);
+  background:
+    url("../assets/pets/scene-bg.webp") var(--scene-pos, center 15%) / cover no-repeat,
+    var(--scene-fallback);
+}
+#petView .pet-fig::after {
+  background: radial-gradient(closest-side,
+    rgba(var(--scene-shadow, 50,82,30), .22),
+    rgba(var(--scene-shadow, 50,82,30), 0));
+}
+
+/* 场景按钮：右上角半透明胶囊，不抢宠物的视线 */
+#petView .pet-scene-btn {
+  position: absolute; z-index: 4;
+  top: calc(var(--u) * 10); right: calc(var(--u) * 10);
+  display: inline-flex; align-items: center; gap: calc(var(--u) * 5);
+  height: calc(var(--u) * 30);
+  padding: 0 calc(var(--u) * 11) 0 calc(var(--u) * 9);
+  border: 0; border-radius: 999px;
+  background: rgba(255, 255, 255, .84); color: #2f4b43;
+  font-family: inherit; font-size: calc(var(--u) * 12.5); font-weight: 800; line-height: 1;
+  box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 12) rgba(40, 60, 50, .16);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform .12s ease, background .15s ease;
+}
+#petView .pet-scene-btn:hover { background: #fff; }
+#petView .pet-scene-btn:active { transform: scale(.96); }
+#petView .pet-scene-btn .ico { width: calc(var(--u) * 15); height: calc(var(--u) * 15); }
+
+/* 场景选择面板 */
+#petModal .pet-modal.wide { max-width: calc(var(--u) * 560); }
+#petModal .pet-scene-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--u) * 10);
+  margin: calc(var(--u) * 6) 0 calc(var(--u) * 2);
+}
+#petModal .pet-scene-opt {
+  display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 5);
+  min-width: 0; padding: calc(var(--u) * 5);
+  border: calc(var(--u) * 2) solid transparent; border-radius: calc(var(--u) * 12);
+  background: #f7fbf9; color: var(--ink-2);
+  font-family: inherit; font-size: calc(var(--u) * 12); font-weight: 800; line-height: 1.3;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform .12s ease, border-color .15s ease, background .15s ease;
+}
+#petModal .pet-scene-opt:hover { border-color: #ffd9a8; background: #fffaf2; }
+#petModal .pet-scene-opt:active { transform: scale(.97); }
+#petModal .pet-scene-opt.on { border-color: var(--warn); background: #fff7e6; color: var(--ink); }
+#petModal .pet-scene-opt img,
+#petModal .pet-scene-opt .pet-scene-auto {
+  display: block; width: 100%; aspect-ratio: 16 / 9;
+  margin: 0; border-radius: calc(var(--u) * 8); object-fit: cover;
+}
+#petModal .pet-scene-opt .pet-scene-auto {
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #eaf7ff 0%, #dff4d6 100%); color: #4a7a63;
+}
+#petModal .pet-scene-opt .pet-scene-auto .ico { width: calc(var(--u) * 22); height: calc(var(--u) * 22); }
+@media (max-width: 560px) {
+  #petModal .pet-scene-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
