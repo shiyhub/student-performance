@@ -875,6 +875,11 @@ function initCardFolds() {
   });
 }
 
+// v187：init() 在本行同步执行，会一路走到 loadWall → loadDutyBroadcast（里面用 DUTY_BC_SPAN 拼 p_to）。
+// 这个常量必须定义在 init() 之前：放在文件后部时，首屏同步路径读到的只是 var 提升后的 undefined，
+// dutyAddDays(today, undefined) 会拼出 "NaN-NaN-NaN" 传给 get_duty_board 的 date 参数（Postgres 22007）。
+var DUTY_BC_SPAN = 30;   // 往后找「下一次」的天数（get_duty_board 单次最多 31 天）
+
 init();
 
 function init() {
@@ -4691,10 +4696,9 @@ async function submitDutyDone(slotId, me) {
 // 星光墙播报栏（v278 值日播报 → v185 公告与值日轮流滚动）
 // 顺序：宣传栏公告段 → 今天 → 下一次（有排班的日期），循环滚动；
 // 没有值日数据时仍播公告，没有公告时只播值日（保留 v278 行为）。
-// 注意：init() 在文件前部就执行 loadWall()，这里必须用 var（提升后为 undefined），
-// 用 let 会落在暂时性死区导致首帧报错。
+// 注意：init() 在文件前部就执行 loadWall()，这里的状态必须用 var（提升后为 undefined，
+// renderBroadcast 里已做 `dutyBcState || {}` 兜底）；DUTY_BC_SPAN 已提到 init() 之前定义（v187）。
 var dutyBroadcastDay = '';
-var DUTY_BC_SPAN = 30;   // 往后找「下一次」的天数（get_duty_board 单次最多 31 天）
 var dutyBcState = { today: [], next: [], nextDate: '' };
 
 function dutyBcShown(items) {

@@ -2085,3 +2085,34 @@
 @media (max-width: 560px) {
   #petModal .pet-scene-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* v187：成熟体换装（经典装 / 新装）—— 只在带新衣的物种且当前停在成熟体时由 pet.js 渲染 */
+#petView .pet-outfitrow {
+  display: flex; align-items: center; gap: calc(var(--u) * 7);
+  flex-wrap: wrap; margin-top: var(--ps-2);
+}
+#petView .pet-outfitcap { font-size: var(--pt-1); font-weight: 800; color: var(--pet-mint-ink); }
+#petView .pet-outfitchips {
+  display: inline-flex; gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .62);
+}
+#petView .pet-outfitbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: calc(var(--u) * 30);
+  padding: calc(var(--u) * 4) calc(var(--u) * 14);
+  border-radius: 999px;
+  font-family: inherit; font-size: var(--pt-2); font-weight: 800; line-height: 1.2;
+  color: #17282a;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background .12s ease, color .12s ease;
+}
+#petView .pet-outfitbtn.on { background: #15191a; color: #fff; }
+#petView .pet-outfitbtn:not(.on):hover { background: rgba(255, 255, 255, .92); }
+@media (max-width: 719px) {
+  #petView .pet-outfitbtn { min-height: calc(var(--u) * 44); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #petView .pet-outfitbtn { transition: none; }
+}

@@ -486,10 +486,16 @@
     for (k in map) if (map[k]) out[k] = map[k];
     return out;
   }
-  /* 老数据里没有 stages 映射时，先取内置四阶段兜底，再按阶段名回退到三张老字段 */
-  function stageSrc(sp, stage) {
+  /* 老数据里没有 stages 映射时，先取内置四阶段兜底，再按阶段名回退到三张老字段。
+     outfit：成熟体（stage === 'skin'）专用 —— 2 = 新装（skin2_img），缺省 / 1 = 经典装（skin_img）；
+     只有普通基础宠有 skin2_img，神话 / 天灾此字段为空串，自动走原逻辑 */
+  function stageSrc(sp, stage, outfit) {
     var s = String(stage || 'baby');
     var map = stagesOf(sp) || {};
+    if (s === 'skin' && Number(outfit) === 2) {
+      var s2 = sp.skin2_img || map.skin2 || '';
+      if (s2) return s2;
+    }
     var src = map[s] || '';
     if (src) return src;
     if (s === 'baby') src = sp.baby_img || sp.adult_img || '';
@@ -498,8 +504,9 @@
     return src;
   }
 
-  /* 某个物种在某个外观下用哪张图：优先 stages 映射，缺失时回退老字段 */
-  function imgOf(sp, form, sm) {
+  /* 某个物种在某个外观下用哪张图：优先 stages 映射，缺失时回退老字段；
+     outfit 只在成熟体（skin）档生效，见 stageSrc */
+  function imgOf(sp, form, sm, outfit) {
     if (!sp) return '';
     var f = formOf(form, sp.tier, sp);
     if (!f) {
@@ -511,8 +518,15 @@
       }
       f = best || { stage: 'baby' };
     }
-    var src = stageSrc(sp, f.stage);
+    var src = stageSrc(sp, f.stage, outfit);
     return sm ? smallSrc(src) : src;
+  }
+
+  /* 有没有「换装」：物种带新衣 + 当前外观就是成熟体（skin 档） */
+  function canOutfit(sp, p) {
+    if (!sp || !p || !sp.skin2_img) return null;
+    var f = formOf(p.form, p.tier || sp.tier, sp);
+    return f && f.stage === 'skin' ? f : null;
   }
 
   /* 乐园里只显示「已摆放」的宠物，且最多 PARK_MAX 只（第一行）；老数据没有 placed 字段时按已摆放处理 */
@@ -578,6 +592,8 @@
     var fk = faceKeyOf(src);
     /* 整图四帧精灵（龙 / 凤凰重制版）自带表情，不再贴 SVG 脸部 */
     if (window.PET_SMILE_FULL && window.PET_SMILE_FULL[fk]) return null;
+    /* 有微笑精灵图数据的立绘（含 22 只基础宠全部阶段）以精灵图为准，SVG 贴片只给没有精灵的老素材兜底 */
+    if (window.PET_SMILE && window.PET_SMILE[fk]) return null;
     return t[fk] || null;
   }
 
@@ -717,6 +733,7 @@
         .replace(/-ultimate\.webp$/i, '-mature.webp')
         .replace(/-mature\.webp$/i, '-grow.webp')
         .replace(/-grow\.webp$/i, '-baby.webp')
+        .replace(/-skin2\.webp$/i, '-skin.webp')
         .replace(/-skin\.webp$/i, '-adult.webp')
         .replace(/-s\.webp$/i, '.webp');
       if (alt === cur) { img.style.visibility = 'hidden'; return; }
@@ -986,6 +1003,18 @@
       }).join('') +
     '</div>';
 
+    /* 成熟体换装：只有带新衣的物种、且当前外观停在成熟体（skin 档）时出现；默认经典装 */
+    if (canOutfit(sp, p)) {
+      var oNow = Number(p.outfit) === 2 ? 2 : 1;
+      html += '<div class="pet-outfitrow">' +
+        '<span class="pet-outfitcap">成熟体换装</span>' +
+        '<div class="pet-outfitchips" role="group" aria-label="成熟体换装">' +
+          '<button type="button" class="pet-outfitbtn' + (oNow === 1 ? ' on' : '') + '" data-outfit="1">经典装</button>' +
+          '<button type="button" class="pet-outfitbtn' + (oNow === 2 ? ' on' : '') + '" data-outfit="2">新装</button>' +
+        '</div>' +
+      '</div>';
+    }
+
     /* 今日表现（真实数据） */
     html += '<div class="pet-side-cap pet-side-cap-today">今日表现</div>';
     html += '<div class="pet-todaybox">' + todayHTML(h.today) + '</div>';
@@ -1036,7 +1065,7 @@
     pets.forEach(function (o, idx) {
       var sp = speciesOf(o.pet_key) || {};
       var on = p && o.pet_key === p.pet_key;
-      var src = imgOf(sp, o.form);
+      var src = imgOf(sp, o.form, false, o.outfit);
       html += '<button type="button" class="pet-slot' + (on ? ' on' : '') + '" data-pet="' + esc(o.pet_key) + '"' +
         ' style="--figw:' + Math.round(base * scaleOf(o.level, o.tier)) + ';--i:' + idx + '">' +
         '<span class="pet-slot-lv">Lv.' + num(o.level) + '</span>' +
@@ -1154,6 +1183,9 @@
 
     Array.prototype.forEach.call(el.body.querySelectorAll('[data-form]'), function (b) {
       b.addEventListener('click', function () { setForm(Number(b.getAttribute('data-form'))); });
+    });
+    Array.prototype.forEach.call(el.body.querySelectorAll('[data-outfit]'), function (b) {
+      b.addEventListener('click', function () { setOutfit(Number(b.getAttribute('data-outfit'))); });
     });
 
     Array.prototype.forEach.call(el.body.querySelectorAll('[data-pet]'), function (b) {
@@ -1387,6 +1419,8 @@
     }
     sound('success');
     var unlock = num(r.unlocked_form);
+    var op = ownedOf(r.pet_key);
+    var oOutfit = op ? op.outfit : 1;
     if (unlock > 0) {
       /* 只提示该物种真实拥有的外观：没有第四形态的神话（后端统一按 mythic 档给到 4）退回最高可用档 */
       var avail = formTable(sp.tier, sp), mapped = 0;
@@ -1403,7 +1437,7 @@
         shiny: true,
         title: '升到 Lv.' + num(r.level) + ' 了',
         sub: r.max_level ? '「' + esc(sp.name) + '」已经长成最厉害的样子。' : '「' + esc(sp.name) + '」长大了一圈。',
-        img: imgOf(sp, unlock),
+        img: imgOf(sp, unlock, false, oOutfit),
         tag: '解锁新外观 · ' + esc(f.label),
         actions: [
           { label: '保持现在的样子', cls: 'btn-ghost', fn: function () { closeModal(); bubble('好的，就保持现在这个样子', false); } },
@@ -1416,7 +1450,7 @@
         shiny: true,
         title: '升到 Lv.' + num(r.level) + ' 了',
         sub: r.max_level ? '「' + esc(sp.name) + '」已经长成最厉害的样子。' : '「' + esc(sp.name) + '」长大了一圈。',
-        img: imgOf(sp, r.form),
+        img: imgOf(sp, r.form, false, oOutfit),
         tag: r.max_level ? '已成熟' : '继续加油',
         actions: [{ label: '太棒了', cls: 'btn-primary', fn: closeModal }]
       });
@@ -1450,6 +1484,39 @@
         st.busy = false;
         sound('oops');
         say('换外观失败，请检查网络后重试');
+        render();
+      });
+  }
+
+  /* ---------- 换装（成熟体：经典装 / 新装）---------- */
+  function setOutfit(outfit) {
+    var p = activePet();
+    if (!p || st.busy) return;
+    var cur = Number(p.outfit) === 2 ? 2 : 1;
+    var next = Number(outfit) === 2 ? 2 : 1;
+    if (cur === next) return;
+    var who = D.getWho();
+    st.busy = true;
+    D.rpc('pet_set_outfit', { p_class: who.cls, p_student: who.name, p_pet_key: p.pet_key, p_outfit: next })
+      .then(function (r) {
+        st.busy = false;
+        if (!r || r.ok === false) {
+          sound('oops');
+          if (r && r.reason === 'no_outfit') say('这只伙伴还没有新装');
+          else if (r && r.reason === 'bad_outfit') say('没有这套服装，请刷新后重试');
+          else say('换装失败，请稍后再试');
+          return load();
+        }
+        sound('pick');
+        return load().then(function () {
+          animFig(null, 'wiggle');
+          bubble(next === 2 ? '换上新装啦，看看合不合身' : '换回经典装啦', false);
+        });
+      })
+      .catch(function () {
+        st.busy = false;
+        sound('oops');
+        say('换装失败，请检查网络后重试');
         render();
       });
   }
@@ -1941,12 +2008,12 @@
       '<div class="pet-bag-grid">' +
       pets.map(function (o) {
         var sp = { baby_img: o.baby_img, adult_img: o.adult_img, skin_img: o.skin_img,
-                   stages: o.stages, tier: o.tier };
+                   skin2_img: o.skin2_img, stages: o.stages, tier: o.tier };
         var put = o.placed !== false;
         var lock = !put && full;
         return '<div class="pet-bag-pet' + (put ? ' on' : '') + '">' +
           '<span class="pet-bag-lv">Lv.' + num(o.level) + '</span>' +
-          '<span class="pet-bag-fig"><img src="' + esc(imgOf(sp, o.form)) + '" alt="" loading="lazy"></span>' +
+          '<span class="pet-bag-fig"><img src="' + esc(imgOf(sp, o.form, false, o.outfit)) + '" alt="" loading="lazy"></span>' +
           '<span class="pet-bag-name">' + esc(o.name || o.pet_key) +
             (o.is_hidden ? '<em class="' + (String(o.tier) === 'disaster' ? 'pet-tag-disaster">天灾' : 'pet-tag-mythic">神话') + '</em>' : '') + '</span>' +
           '<button type="button" class="pet-bag-btn' + (put ? ' off' : '') + (lock ? ' full' : '') + '" data-place="' + esc(o.pet_key) + '" data-put="' + (put ? '0' : '1') + '"' +
@@ -2607,11 +2674,11 @@
         (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '') +
         '<div class="pet-rst-list">' + pets.map(function (p) {
           var sp = { baby_img: p.baby_img, adult_img: p.adult_img, skin_img: p.skin_img,
-                     stages: p.stages, tier: p.tier };
+                     skin2_img: p.skin2_img, stages: p.stages, tier: p.tier };
           var tier = String(p.tier || 'normal');
           var tierCn = tier === 'disaster' ? '天灾' : (tier === 'mythic' ? '神话' : '普通');
           return '<button type="button" class="pet-rst-item" data-rst="' + esc(p.pet_key) + '">' +
-            '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form)) + '" alt="" loading="lazy"></span>' +
+            '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form, false, p.outfit)) + '" alt="" loading="lazy"></span>' +
             '<span class="pet-rst-txt"><b>' + esc(p.name || p.pet_key) + '</b>' +
               '<em class="t-' + tier + '">' + tierCn + ' · Lv.' + num(p.level) + '</em></span>' +
             '<span class="pet-rst-gain"><b>+' + resetPrice(p.tier) + '</b> 能量<em>+' + resetFood(p.tier) + ' 粮食</em></span>' +
