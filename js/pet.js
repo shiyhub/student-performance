@@ -84,6 +84,14 @@
      这里只做兜底与图鉴页文案用，避免把数字写死在句子里 */
   function genePrice() { return num(st && st.geneCost) || 40; }
 
+  /* 星宠能量：服务端 pet_get_home 未下发 energy 时，退回商店目录里的余额（188 号 SQL 上线后以 home 为准） */
+  function homeEnergy(h) {
+    h = h || st.home;
+    if (h && h.energy != null) return num(h.energy);
+    if (st.catalog && st.catalog.energy != null) return num(st.catalog.energy);
+    return 0;
+  }
+
   function itemIcon(key) {
     var k = ITEM_ICON[key] || key;
     return '<img class="pet-item-ico" src="assets/items/' + k + '-512.webp" alt="" loading="lazy">';
@@ -180,8 +188,15 @@
     pendingEgg: null,  // 正在确认回收的蛋 id
     catalog: null,     // pet_shop_catalog：能量价目录
     catSeq: 0,
+    catalogErr: false, // 目录加载失败（与「未加载」区分，避免渲染层反复重发）
+    catalogLoading: false,
+    catalogPromise: null,
     codex: null,       // pet_get_codex：图鉴
     codexSeq: 0,
+    codexErr: false,   // 图鉴加载失败
+    codexLoading: false,
+    codexPromise: null,
+    staleHome: false,  // 最近一次刷新失败，界面沿用上次数据
     beg: null,         // { key, stage }  stage 1 = 讨要中 / 2 = 撒娇
     begTimer: 0,
     lastLine: { beg: -1, flat: -1 },
@@ -667,6 +682,7 @@
         if (seq !== st.seq) return null;          // 换人了，丢弃旧响应
         st.home = d && d.ok !== false ? d : null;
         st.homeWho = st.home ? whoKey : '';
+        st.staleHome = false;
         /* 外观切换 / 喂食等操作会整包重拉首页；服务端 active_pet 可能是旧值
            （摸满 5 次后再点选别的伙伴不会走 pet_touch），这里按当前画面把选中对象钉住 */
         if (st.home && keepKey) {
@@ -680,6 +696,13 @@
       })
       .catch(function () {
         if (seq !== st.seq) return null;
+        /* 刷新失败保留上次数据，避免弱网时整页被清空；从未加载成功才显示空态 */
+        if (st.home && st.homeWho === whoKey) {
+          st.staleHome = true;
+          if (D.toast) D.toast('刷新失败，先显示上次的数据');
+          render();
+          return st.home;
+        }
         st.home = null;
         st.homeWho = '';
         render();
@@ -864,6 +887,7 @@
   /* ---------- 渲染：乐园 ---------- */
   function renderPark(h) {
     var p = activePet();
+    if (el.starLabel) el.starLabel.textContent = '我的星光值：' + num(h.star);
     var html = shellHTML() + topBarHTML(h) +
       (st.tab === 'shop'
         ? shopPageHTML()
@@ -914,7 +938,7 @@
           '<button type="button" id="petNoticeBtn" class="pet-notice-btn" aria-haspopup="dialog" title="查看本期公告">公告</button>' +
         '</nav>' +
         '<div class="pet-chips">' +
-          '<span class="pet-chip x-energy">星宠能量 <b id="petEnergyNum">' + num(h.energy) + '</b></span>' +
+          '<span class="pet-chip x-energy">星宠能量 <b id="petEnergyNum">' + homeEnergy(h) + '</b></span>' +
           '<button type="button" class="pet-chip-btn" id="petExchangeBtn">兑换</button>' +
           '<span class="pet-chip x-food">粮食 <b>' + num(food.balance) + '</b></span>' +
         '</div>' +
@@ -1248,7 +1272,9 @@
       /* 摸满 5 次 / 上一次抚摸还在路上时不会走 pet_touch，这里单独把「正在看着」落库，
          否则接着换外观重拉首页，选中对象会跳回旧的那只 */
       var w0 = D.getWho();
-      D.rpc('pet_set_active', { p_class: w0.cls, p_student: w0.name, p_pet_key: key }).catch(function () {});
+      D.rpc('pet_set_active', { p_class: w0.cls, p_student: w0.name, p_pet_key: key }).catch(function () {
+        if (D.toast) D.toast('切换伙伴失败，请检查网络');
+      });
     }
     /* 上一次抚摸还没回来：这次只给表情和动作，不再发请求（连点保护，不是把点击吞掉） */
     if (st.busy) return;
@@ -1521,50 +1547,39 @@
       });
   }
 
-  /* ---------- 买粮食 ---------- */
-  function buyFood(qty) {
-    if (st.busy) return Promise.resolve();
-    var who = D.getWho();
-    var n = Math.max(1, Math.floor(num(qty) || 1));
-    st.busy = true;
-    return D.rpc('pet_buy_food', { p_class: who.cls, p_student: who.name, p_qty: n })
-      .then(function (r) {
-        st.busy = false;
-        if (!r || r.ok === false) {
-          sound('oops');
-          if (r && r.reason === 'not_enough') say('还差 ' + Math.max(0, num(r.price) - num(r.balance)) + ' 星光值');
-          else say('换粮食失败，请稍后再试');
-          return load();
-        }
-        sound('success');
-        if (D.onBalance && r.balance != null) D.onBalance(num(r.balance));
-        say('换到 ' + n + ' 份粮食');
-        return load().then(function () { if (D.onShopChanged) D.onShopChanged(); });
-      })
-      .catch(function () {
-        st.busy = false;
-        sound('oops');
-        say('换粮食失败，请检查网络后重试');
-        render();
-      });
-  }
-
   /* ---------- 商店：宠物分类（平台商店 / 乐园「商店」页共用） ---------- */
   /* ---------- 星宠商店（星宠能量结算） ---------- */
 
   /* 目录来自 pet_shop_catalog：{ energy, gene, cloner, gene_cost, items[] } */
   function loadCatalog(force) {
     if (st.catalog && !force) return Promise.resolve(st.catalog);
+    if (!force && st.catalogLoading && st.catalogPromise) return st.catalogPromise;
     var who = D.getWho();
-    if (!who.cls || !who.name || !D.online()) { st.catalog = null; return Promise.resolve(null); }
+    if (!who.cls || !who.name || !D.online()) {
+      st.catalog = null; st.catalogErr = false; st.catalogLoading = false; st.catalogPromise = null;
+      return Promise.resolve(null);
+    }
     var seq = ++st.catSeq;
-    return D.rpc('pet_shop_catalog', { p_class: who.cls, p_student: who.name })
+    st.catalogLoading = true;
+    st.catalogErr = false;
+    st.catalogPromise = D.rpc('pet_shop_catalog', { p_class: who.cls, p_student: who.name })
       .then(function (d) {
         if (seq !== st.catSeq) return null;
+        st.catalogLoading = false;
+        st.catalogPromise = null;
         st.catalog = d && d.ok !== false ? d : null;
+        if (!st.catalog) st.catalogErr = true;
         return st.catalog;
       })
-      .catch(function () { st.catalog = null; return null; });
+      .catch(function () {
+        if (seq !== st.catSeq) return null;
+        st.catalogLoading = false;
+        st.catalogPromise = null;
+        st.catalog = null;
+        st.catalogErr = true;
+        return null;
+      });
+    return st.catalogPromise;
   }
 
   function renderShop(box, opts) {
@@ -1574,9 +1589,24 @@
 
     if (!st.catalog) {
       box.setAttribute(mark, '1');
+      if (st.catalogErr && !st.catalogLoading) {
+        box.innerHTML = '<div class="empty">星宠商品加载失败，请检查网络后重试 ' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="petShopRetry">重新加载</button></div>';
+        var rb = document.getElementById('petShopRetry');
+        if (rb) rb.addEventListener('click', function () {
+          if (st.catalogLoading) return;
+          loadCatalog(true).then(function (c) {
+            if (opts.petPage) { if (st.tab === 'shop') render(); return; }
+            var again = document.getElementById('shopGroups');
+            if (again && !again.hidden) renderShop(again, opts);
+          });
+        });
+        return;
+      }
       box.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在加载星宠商品…</div>';
+      /* 只发一次请求（复用进行中的 Promise）；失败后由上面的错误态接管，不再自动重发 */
       var seq = ++st.shopSeq;
-      loadCatalog().then(function () {
+      loadCatalog().then(function (c) {
         if (seq !== st.shopSeq) return;
         if (opts.petPage) {
           if (st.tab === 'shop') render();
@@ -1873,14 +1903,10 @@
     /* 蛋数多时默认落在「蛋」页签 */
     if (bagEggCount() > 0) st.bagTab = 'eggs';
     renderBag();
-    /* 目录（能量价）与背包一起刷新；图鉴页签再单独读一次 */
-    loadCatalog(true)
-      .then(function () { return loadBag(); })
-      .then(function () {
-        if (!st.bagOpen) return null;
-        if (st.bagTab === 'codex') return loadCodex(true);
-        return null;
-      })
+    /* 目录（能量价）与背包并行刷新；图鉴页签再单独读一次，避免串行等待 */
+    var jobs = [loadCatalog(true), loadBag()];
+    if (st.bagTab === 'codex') jobs.push(loadCodex(true));
+    Promise.all(jobs)
       .then(function () { if (st.bagOpen) renderBag(); })
       .catch(function () {});
   }
@@ -1992,6 +2018,11 @@
     });
     var geneBuy = $('petCodexGene');
     if (geneBuy) geneBuy.addEventListener('click', function () { redeemGene(geneBuy); });
+    var codexRetry = $('petCodexRetry');
+    if (codexRetry) codexRetry.addEventListener('click', function () {
+      if (st.codexLoading) return;
+      loadCodex(true).then(function () { if (st.bagOpen && st.bagTab === 'codex') renderBagBody(); });
+    });
     startTick();
   }
 
@@ -2303,7 +2334,7 @@
   function openExchange() {
     var h = st.home;
     if (!h) return;
-    var star = num(h.star), energy = num(h.energy);
+    var star = num(h.star), energy = homeEnergy(h);
     var def = Math.max(1, Math.min(star, 30));
     openModal({
       kind: 'exchange',
@@ -2384,35 +2415,59 @@
 
   function loadCodex(force) {
     if (st.codex && !force) return Promise.resolve(st.codex);
+    if (!force && st.codexLoading && st.codexPromise) return st.codexPromise;
     var who = D.getWho();
-    if (!who.cls || !who.name || !D.online()) { st.codex = null; return Promise.resolve(null); }
+    if (!who.cls || !who.name || !D.online()) {
+      st.codex = null; st.codexErr = false; st.codexLoading = false; st.codexPromise = null;
+      return Promise.resolve(null);
+    }
     var seq = ++st.codexSeq;
-    return D.rpc('pet_get_codex', { p_class: who.cls, p_student: who.name })
+    st.codexLoading = true;
+    st.codexErr = false;
+    st.codexPromise = D.rpc('pet_get_codex', { p_class: who.cls, p_student: who.name })
       .then(function (d) {
         if (seq !== st.codexSeq) return null;
+        st.codexLoading = false;
+        st.codexPromise = null;
         st.codex = d && d.ok !== false ? d : null;
+        if (!st.codex) st.codexErr = true;
         return st.codex;
       })
-      .catch(function () { st.codex = null; return null; });
+      .catch(function () {
+        if (seq !== st.codexSeq) return null;
+        st.codexLoading = false;
+        st.codexPromise = null;
+        st.codex = null;
+        st.codexErr = true;
+        return null;
+      });
+    return st.codexPromise;
   }
 
   function codexHTML() {
     var cx = st.codex;
     if (!cx) {
-      loadCodex().then(function () { if (st.bagOpen && st.bagTab === 'codex') renderBagBody(); });
+      if (st.codexErr && !st.codexLoading) {
+        return '<div class="pet-bag-empty">图鉴加载失败，请检查网络后重试 ' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="petCodexRetry">重新加载</button></div>';
+      }
+      if (!st.codexLoading) {
+        loadCodex().then(function () { if (st.bagOpen && st.bagTab === 'codex') renderBagBody(); });
+      }
       return '<div class="loading-row"><span class="spinner"></span>正在读图鉴…</div>';
     }
     var list = cx.species || [];
     var gene = num(cx.gene);
     var energy = num(cx.energy);
+    var gc = genePrice();
     var html = '';
 
     html += '<div class="pet-codex-top">' +
       '<span class="pet-codex-count">已激活 <b>' + num(cx.owned) + '</b><i>/' + num(cx.total) + '</i></span>' +
       '<span class="pet-codex-gene">星宠基因码 <b>' + gene + '</b> 枚</span>' +
       '<button type="button" class="pet-codex-genebtn" id="petCodexGene"' +
-        (energy < 30 ? ' disabled title="还差 ' + (30 - energy) + ' 星宠能量"' : '') +
-        '>兑 1 枚 · 30</button>' +
+        (energy < gc ? ' disabled title="还差 ' + (gc - energy) + ' 星宠能量"' : '') +
+        '>兑 1 枚 · ' + gc + '</button>' +
     '</div>';
 
     html += '<div class="pet-codex-miles"><span class="pet-codex-miles-cap">收集奖励</span>' + (cx.claims || []).map(function (m) {
@@ -2829,6 +2884,7 @@
             say(r.free > 0 ? '只剩 ' + r.free + ' 个席位' : '两个席位都在冷却');
           }
           else if (r && r.reason === 'too_many') say('一次最多 2 个');
+          else if (r && r.reason === 'daily_limit') say('今天已经回收过 ' + num(r.used) + ' 只伙伴了，每天最多回收 ' + num(r.limit) + ' 只');
           else if (r && r.reason === 'no_reset') say('背包里没有基因重置编码器');
           else if (r && r.reason === 'nothing') say('先选一样东西');
           else say('回收失败，请稍后再试');
@@ -3031,7 +3087,14 @@
     st.smileKey = '';
     st.bag = null;
     st.catalog = null;
+    st.catalogErr = false;
+    st.catalogLoading = false;
+    st.catalogPromise = null;
     st.codex = null;
+    st.codexErr = false;
+    st.codexLoading = false;
+    st.codexPromise = null;
+    st.staleHome = false;
     clearTimeout(st.smileTimer);
     if (el.banner) el.banner.hidden = !!D.online();
     if (el.body) el.body.innerHTML = shellHTML() +
@@ -3043,6 +3106,15 @@
   /* 领养过就顺带读背包（蛋数角标）；空乐园的提示按钮看背包里有没有蛋，读回来要重画一次 */
   function afterHome(h) {
     if (!h || !h.adopted) return null;
+    /* 服务端 pet_get_home 暂未下发 energy 时，用商店目录的余额补显示（不阻塞主流程） */
+    if (h.energy == null) {
+      loadCatalog(true).then(function (c) {
+        if (!c || !st.open || !st.home) return;
+        if (st.home.energy == null) st.home.energy = num(c.energy);
+        var badge = $('petEnergyNum');
+        if (badge) badge.textContent = num(c.energy);
+      });
+    }
     return loadBag().then(function () {
       if (st.open && st.home && !(st.home.pets || []).length) render();
       return null;
@@ -3057,7 +3129,13 @@
     st.smileKey = '';
     st.bag = null;
     st.catalog = null;
+    st.catalogErr = false;
+    st.catalogLoading = false;
+    st.catalogPromise = null;
     st.codex = null;
+    st.codexErr = false;
+    st.codexLoading = false;
+    st.codexPromise = null;
     clearTimeout(st.bubbleTimer);
     clearTimeout(st.smileTimer);
     stopTick();

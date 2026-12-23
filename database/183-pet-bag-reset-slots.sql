@@ -16,6 +16,8 @@
 --   3. 只读，不改表结构、不改数据。
 --
 -- 幂等：create or replace，可重复执行。
+-- 注意：本文件已与 187 合并（函数体同步为 187 版，含 reveal / recycle_gain 字段），
+--       重复执行 183 不会再覆盖 187 的字段。
 -- 顺序：先执行本脚本，再发布配套前端（其实老前端 + 本脚本也已恢复正常）。
 -- ============================================================================
 
@@ -93,12 +95,31 @@ begin
            'remain_sec', case when e.hatch_at is null then 0
                               else greatest(0, ceil(extract(epoch from (e.hatch_at - now())))::int) end,
            'speedup_sec', e.speedup_sec,
-           'created_at', e.created_at
+           'created_at', e.created_at,
+           -- 168 基因解码仪：解析结果（reveal_key 存物种 key；隐藏款只给问号）
+           'revealed',    (e.reveal_key is not null and btrim(e.reveal_key) <> ''),
+           'rare',        (e.reveal_key is not null
+                           and rs.pet_key is not null
+                           and (coalesce(rs.is_hidden, false) or coalesce(rs.tier, 'normal') <> 'normal')),
+           'reveal_name', case when e.reveal_key is not null
+                                and rs.pet_key is not null
+                                and not coalesce(rs.is_hidden, false)
+                                and coalesce(rs.tier, 'normal') = 'normal'
+                               then coalesce(rs.name, '') else '' end,
+           'reveal_img',  case when e.reveal_key is not null
+                                and rs.pet_key is not null
+                                and not coalesce(rs.is_hidden, false)
+                                and coalesce(rs.tier, 'normal') = 'normal'
+                               then coalesce(rs.baby_img, '') else '' end,
+           -- 176 回收：退回孵化费一半
+           'recycle_gain', greatest(0, floor(coalesce(e.cost, 0) / 2.0)::int)
          ) order by e.created_at), '[]'::jsonb)
     into v_eggs
     from public.pet_egg_item e
     left join public.pet_species s
            on not e.is_blind and s.pet_key = replace(e.egg_key, 'egg:', '')
+    left join public.pet_species rs
+           on e.reveal_key is not null and rs.pet_key = e.reveal_key
    where e.class = v_class and e.student_name = v_name and e.status = 'waiting';
 
   select coalesce(jsonb_agg(jsonb_build_object(
