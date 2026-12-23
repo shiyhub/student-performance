@@ -762,7 +762,7 @@ const state = {
   shopTab: 'avatar',      // 商店当前分类
   shopFolded: {},         // v191：商店内分组折叠状态（键为 分类:分组名，缺省=展开）
   firstDiscount: false,   // 首次购买半价是否仍可用
-  shopMeta: null,         // v240：班级等级折扣信息 { class_level, discount_rate, discount_base_level, discount_min_price }
+  shopMeta: null,         // v240：班级等级折扣信息 { class_level, discount_rate, discount_base_level, discount_min_price, discount_cap_level }
   classProgress: null,    // 班级星光值/等级/抽奖机会
   wheelPrizes: [],        // 转盘奖项
   spinning: false,        // 转盘动画中
@@ -3356,7 +3356,8 @@ async function loadShopCatalog() {
             class_level: Number(r.data.class_level) || 1,
             discount_rate: Number(r.data.discount_rate) || 1,
             discount_base_level: Number(r.data.discount_base_level) || 7,
-            discount_min_price: Number(r.data.discount_min_price) || 10
+            discount_min_price: Number(r.data.discount_min_price) || 10,
+            discount_cap_level: Number(r.data.discount_cap_level) || 15   // v195：15 级起折扣封顶
           }
         : null;
       if (r.data.balance != null) state.wallet.balance = Number(r.data.balance) || 0;
@@ -3466,7 +3467,9 @@ function renderShop() {
   if (state.shopMeta && state.shopMeta.class_level > state.shopMeta.discount_base_level
       && state.shopMeta.discount_rate > 0 && state.shopMeta.discount_rate < 1) {
     const zhe = Math.round(state.shopMeta.discount_rate * 1000) / 100;
-    html += `<div class="shop-promo class">班级 ${state.shopMeta.class_level} 级 · 高于 ${state.shopMeta.discount_min_price} 星光值的商品打 ${zhe} 折</div>`;
+    const capLv = Number(state.shopMeta.discount_cap_level) || 15;
+    const capTxt = state.shopMeta.class_level > capLv ? `（${capLv} 级起折扣封顶）` : '';
+    html += `<div class="shop-promo class">班级 ${state.shopMeta.class_level} 级 · 高于 ${state.shopMeta.discount_min_price} 星光值的商品打 ${zhe} 折${capTxt}</div>`;
   }
   // v173：主题分类置顶「不使用主题」，方便随时取下
   if (state.shopTab === 'theme') {
