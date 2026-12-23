@@ -4440,6 +4440,17 @@ async function loadCheckinAdmin() {
   if (cls) {
     const r2 = await supabase.rpc('get_checkin_day', { p_class: cls, p_date: date });
     ckState.day = (r2 && !r2.error && r2.data && r2.data.ok) ? r2.data : null;
+    // v280：打卡记录与人数剔除测试学生（SQL 182 未执行时前端同样兜底过滤）
+    if (ckState.day) {
+      try {
+        const tr = await supabase.from('student_info')
+          .select('student_name,is_test').eq('class', cls).eq('is_test', true);
+        if (tr && !tr.error && Array.isArray(tr.data) && tr.data.length) {
+          const testSet = new Set(tr.data.map(x => String(x.student_name || '').trim()));
+          ckState.day = filterCheckinDayNoTest(ckState.day, testSet);
+        }
+      } catch (e) {}
+    }
   } else {
     ckState.day = null;
   }
@@ -4467,6 +4478,19 @@ function renderCheckinItemRows() {
       <button class="btn btn-primary ck-save" type="button">保存</button>
       <button class="btn ck-del" type="button">删除</button>
     </div>`).join('');
+}
+
+/* v280：班级打卡记录剔除测试学生（名单 / 人数 / 合计一起重算） */
+function filterCheckinDayNoTest(d, testSet) {
+  if (!d || !Array.isArray(d.items) || !testSet || !testSet.size) return d;
+  let total = 0;
+  const items = d.items.map(g => {
+    const students = (g.students || []).filter(s => s && !testSet.has(String(s.name || '').trim()));
+    const names = (g.names || []).filter(n => !testSet.has(String(n || '').trim()));
+    total += students.length;
+    return Object.assign({}, g, { students: students, names: names, cnt: students.length });
+  }).filter(g => g.cnt > 0);
+  return Object.assign({}, d, { items: items, total: total });
 }
 
 function renderCheckinDayBox() {

@@ -702,6 +702,8 @@ const state = {
   classes: [],
   currentClass: '',
   includeTest: false,   // v195：?test=1 时把测试学生并入班级墙
+  testNames: null,      // v280：本班测试学生姓名集合（Set）；打卡 / 宠物 / 身份回填统一剔除
+  testNamesFor: '',     // v280：testNames 对应的班级
   roster: [],
   records: [],
   detailName: '',
@@ -1214,22 +1216,29 @@ function closeNamePicker() {
 async function loadPickerRoster(cls) {
   pickerClass = cls || pickerClass;
   let list = [];
+  // v280：姓名选择器 / 值班认领 / 换人 同样剔除测试学生（三级来源都过滤）
+  let testSet = null;
+  try { testSet = await loadRankTestNames(pickerClass); } catch (e) { testSet = null; }
+  const notTest = n => {
+    const x = String(n || '').trim();
+    return !!x && !(testSet && testSet.has(x)) && !(state.testNames && state.testNames.has && state.testNames.has(x));
+  };
   // ① 同班直接用墙上已有名单（零请求）
   if (pickerClass === state.currentClass && (state.roster || []).length) {
-    list = state.roster.map(s => s.student_name);
+    list = rosterNoTest().map(s => s.student_name);
   }
   // ② 本地墙缓存
   if (!list.length) {
     try {
       const w = await window.Offline.get('wall_' + pickerClass);
-      list = ((w && w.roster) || []).map(s => s.student_name);
+      list = ((w && w.roster) || []).filter(s => s && !s.is_test).map(s => s.student_name).filter(notTest);
     } catch (e) {}
   }
   // ③ 最后才走网络
   if (!list.length) {
     try {
       const r = await supabase.rpc('get_class_roster', { p_class: pickerClass });
-      if (!r.error && Array.isArray(r.data)) list = r.data.map(x => x.student_name);
+      if (!r.error && Array.isArray(r.data)) list = r.data.map(x => x.student_name).filter(notTest);
     } catch (e) {}
   }
   pickerRoster = (list || []).map(x => String(x || '').trim()).filter(Boolean);
@@ -1332,11 +1341,65 @@ function applyReadonlyMode() {
   }
 }
 
+/* ---------------- v280：测试学生不进学生端 ----------------
+   口径：班级打卡（点名座位 / 今日记录 / 今日人数）、宠物乐园（切换同学名单 / 进入身份）、
+   以及姓名选择器一律剔除 is_test 的测试学生；白板本地记忆若残留测试学生身份，名单一到就自动清掉。 */
+function syncTestNames(cls) {
+  if (!cls || state.testNamesFor === cls) return;
+  state.testNamesFor = cls;
+  // 延后一个微任务再取：init() 在脚本前部同步走到 loadWall，此时文件后部的 lbTestCache 还在暂时性死区
+  Promise.resolve().then(() => loadRankTestNames(cls)).then(set => {
+    if (state.testNamesFor !== cls) return;
+    state.testNames = set;
+    sanitizeIdentity();
+  }).catch(() => {});
+}
+function isTestStudentName(cls, name) {
+  const nm = String(name || '').trim();
+  if (!nm) return false;
+  const row = (state.roster || []).find(s => s && String(s.student_name || '').trim() === nm);
+  if (row && row.is_test) return true;
+  const set = state.testNames;
+  return !!(set && typeof set.has === 'function' && set.has(nm));
+}
+function rosterNoTest() {
+  return (state.roster || []).filter(s => s && s.student_name &&
+    !s.is_test && !(state.testNames && state.testNames.has && state.testNames.has(String(s.student_name).trim())));
+}
+function sanitizeIdentity() {
+  if (state.readonly) return;                     // 老师预览（只读）模式不动身份
+  const nm = (els.inpName && els.inpName.value || '').trim();
+  if (!nm || !isTestStudentName(state.currentClass, nm)) return;
+  els.inpName.value = '';
+  try {
+    const o = JSON.parse(localStorage.getItem('sp_identity') || '{}');
+    if (o && String(o.studentName || '').trim() === nm) {
+      delete o.studentName;
+      localStorage.setItem('sp_identity', JSON.stringify(o));
+    }
+  } catch (e) {}
+  renderIdentityName();
+  if (els.petView && !els.petView.hidden) {
+    try { if (window.PetPark && window.PetPark.close) window.PetPark.close(); } catch (e) {}
+    els.petView.hidden = true;
+    if (els.wallView) els.wallView.hidden = false;
+    toast('测试学生不在学生端显示，请选择自己的名字');
+  } else if (els.formView && !els.formView.hidden) {
+    els.formView.hidden = true;
+    if (els.wallView) els.wallView.hidden = false;
+    toast('测试学生不在学生端显示，请选择自己的名字');
+  }
+}
+
 async function loadWall() {
   els.wallEmpty.hidden = true;
   const cls = state.currentClass;
   if (!cls) { els.wallEmpty.hidden = false; return; }
   const sem = els.wallSemester ? els.wallSemester.value : '';
+  // v280：切班 / 重载时刷新本班测试学生名单（异步；到达后清洗身份回填）
+  state.testNames = null;
+  state.testNamesFor = '';
+  syncTestNames(cls);
 
   // v277：今日值日播报（独立于名单数据，早点拉，失败不影响墙）
   loadDutyBroadcast(cls);
@@ -2413,9 +2476,8 @@ function bindEvents() {
       // 宠物背包里的种子数量来自商店目录，打开背包前先刷新一次
       refreshShop: () => loadShopCatalog(),
       getBalance: () => Number(state.wallet.balance) || 0,
-      // v238：乐园左上角切换学生 —— 名单取墙上已加载的（剔测试学生），换人走 pickName
-      getRoster: () => (state.roster || [])
-        .filter(s => !s.is_test)
+      // v238/v280：乐园左上角切换学生 —— 名单取墙上已加载的（剔测试学生），换人走 pickName
+      getRoster: () => rosterNoTest()
         .map(s => String(s.student_name || '').trim())
         .filter(Boolean),
       switchStudent: name => {
@@ -3593,6 +3655,13 @@ async function openPet() {
   const cls = (els.inpClass.value || '').trim();
   const name = (els.inpName.value || '').trim();
   if (!cls || !name) return needIdentity(openPet);
+  // v280：宠物模块剔除测试学生 —— 不允许以测试学生身份进入乐园
+  if (isTestStudentName(cls, name)) {
+    els.inpName.value = '';
+    renderIdentityName();
+    toast('测试学生不在学生端显示，请选择自己的名字');
+    return needIdentity(openPet);
+  }
   sfx.tap();
   if (els.wallView) els.wallView.hidden = true;
   if (els.formView) els.formView.hidden = true;
@@ -4203,10 +4272,13 @@ const dutyState = { cls: '', date: '', days: [], loaded: false, tab: 'duty', bus
 // 当前身份名（事务认领/完成都用它）：优先表单填写人，其次本机记住的身份
 function dutyMyName() {
   let nm = (els.inpName && els.inpName.value || '').trim();
-  if (nm) return nm;
+  if (nm) return isTestStudentName(state.currentClass, nm) ? '' : nm;   // v280：测试学生身份不参与打卡 / 值日
   try {
     const o = JSON.parse(localStorage.getItem('sp_identity') || '{}');
-    if (o && o.studentName && (!o.class || o.class === state.currentClass)) return String(o.studentName).trim();
+    if (o && o.studentName && (!o.class || o.class === state.currentClass)) {
+      const saved = String(o.studentName).trim();
+      if (!isTestStudentName(state.currentClass, saved)) return saved;
+    }
   } catch (e) {}
   return '';
 }
@@ -4266,11 +4338,24 @@ async function loadCheckinItems() {
     return;
   }
 
+  // v280：打卡剔除测试学生 —— 测试名单先到位；今日记录只保留本班非测试学生
+  const clsNow = dutyState.cls || state.currentClass;
+  try {
+    const set = await loadRankTestNames(clsNow);
+    if (state.currentClass === clsNow) { state.testNames = set; state.testNamesFor = clsNow; }
+  } catch (e) {}
+  const allowed = new Set(rosterNoTest().map(s => String(s.student_name || '').trim()).filter(Boolean));
+  const keepName = n => {
+    const x = String(n || '').trim();
+    if (!x) return false;
+    if (state.testNames && state.testNames.has && state.testNames.has(x)) return false;
+    return !allowed.size || allowed.has(x);
+  };
   let dayMap = {};
   try {
     const d = await withTimeout(supabase.rpc('get_checkin_day', { p_class: dutyState.cls }), DATA_TIMEOUT);
     if (d && !d.error && d.data && d.data.ok) {
-      (d.data.items || []).forEach(g => { dayMap[g.id] = g.names || []; });
+      (d.data.items || []).forEach(g => { dayMap[g.id] = (g.names || []).filter(keepName); });
     }
   } catch (e) { /* 今日记录拿不到不影响打卡 */ }
 
@@ -4815,7 +4900,11 @@ function openCheckinSeat(itemId) {
   sfx.tap();
   checkinState.item = it;
   checkinState.picked = new Set();
-  checkinState.done = new Set(checkinState.dayMap[it.id] || []);
+  // v280：打卡剔除测试学生 —— 已完成名单只认本班非测试同学（旧数据里测试学生的记录一并忽略）
+  const okNames = new Set(rosterNoTest().map(s => String(s.student_name || '').trim()).filter(Boolean));
+  checkinState.done = new Set((checkinState.dayMap[it.id] || [])
+    .map(n => String(n || '').trim())
+    .filter(n => n && !isTestStudentName(state.currentClass, n) && (!okNames.size || okNames.has(n))));
   els.csTitle.textContent = it.name;
   els.csSub.textContent = `计入${CI_DIM_LABEL[it.dim] || '劳'}育 · 每人 +${Number(it.xp) || 0} 星光`;
   els.csHeadIcon.textContent = ciIcon(it);
@@ -4826,7 +4915,8 @@ function openCheckinSeat(itemId) {
 }
 
 function renderCsBoard() {
-  const names = (state.roster || []).map(r => r.student_name).filter(Boolean);
+  // v280：打卡点名只排本班非测试学生；测试学生的座位（seat_grid 里仍可能留着）不显示
+  const names = rosterNoTest().map(r => String(r.student_name || '').trim()).filter(Boolean);
   if (!names.length) {
     els.csBoard.innerHTML = '<div class="ci-empty" style="grid-column:1/-1">还没读到同学名单，先回班级墙刷新一下</div>';
     els.csPool.hidden = true;
@@ -4836,8 +4926,10 @@ function renderCsBoard() {
   }
 
   const seatMap = state.seatMap || {};
+  const inList = new Set(names);
   const slot2name = Object.create(null);
   Object.keys(seatMap).forEach(n => {
+    if (!inList.has(n)) return;
     const s = Number(seatMap[n]);
     if (Number.isFinite(s) && s >= 0) slot2name[s] = n;
   });
