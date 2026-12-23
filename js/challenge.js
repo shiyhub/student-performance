@@ -1036,14 +1036,14 @@
     if (el.resNote) {
       if (ok && Number(d.reward) === 0 && d.reward_claimed) {
         el.resNote.removeAttribute('data-cd');
-        el.resNote.textContent = '本档最好成绩 ' + (Number(d.score_best) || Number(d.score) || 0) +
-          ' 星已经领过（此前共 ' + (Number(d.paid) || 0) + '），这次只记成绩和排名；跑得更快还能补差额';
+        el.resNote.textContent = '本档已经计过星光值（此前共 ' + (Number(d.paid) || 0) +
+          ' 星），同一游戏同一档位只计分一次；这次只记成绩和排名';
       } else if (ok && Number(d.reward) < 0) {
         el.resNote.removeAttribute('data-cd');
         el.resNote.textContent = '这一档的星光值已按最好成绩重新核对，多发的 ' + Math.abs(d.reward) + ' 点已收回';
       } else if (ok && Number(d.reward) === 0 && remainSec() <= 0) {
         el.resNote.removeAttribute('data-cd');
-        el.resNote.textContent = '成绩已记入排名，跑得更快就能拿到更多星光值';
+        el.resNote.textContent = '成绩已记入排名；每个档位只计一次星光值';
       } else if (remainSec() > 0) {
         el.resNote.setAttribute('data-cd', '1');
         el.resNote.textContent = ok

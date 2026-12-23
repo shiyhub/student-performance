@@ -72,6 +72,7 @@ const els = {
   inpStudent: $('#inpStudent'),
   inpBirth: $('#inpBirth'),
   btnQuery: $('#btnQuery'),
+  btnClearCache: $('#btnClearCache'),
   btnBack: $('#btnBack'),
   mismatchBanner: $('#mismatchBanner'),
   queryCard: $('#queryCard'),
@@ -134,49 +135,124 @@ const state = {
 };
 
 /* ---------- v107：统一离线层辅助（家长端） ---------- */
-/* ---------- v37(RSK-12)：家长缓存长期有效（不再 24 小时过期） ---------- */
-// 缓存不再设置有效期：弱网/断网时家长仍可查看最近一次查询结果；
-// cachedAt 仅用于展示缓存时间，联网查询成功会自动更新缓存。
+/* ---------- v286(P4)：缓存键做哈希（不再把明文凭据写进 IndexedDB 键名），缓存 30 天过期 ---------- */
+const PARENT_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
+function pCacheKey(cls, student, birth) {
+  const s = String(cls || '') + '|' + String(student || '') + '|' + String(birth || '');
+  let h1 = 2166136261, h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 ^= ch; h1 = Math.imul(h1, 16777619);
+    h2 = Math.imul(h2 ^ ch, 2246822519);
+  }
+  return 'parent_v2_' + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
+}
 async function readParentCache(key) {
   try {
     const v = await window.Offline.get(key);
     if (!v) return null;
+    if (v.cachedAt && (Date.now() - Number(v.cachedAt)) > PARENT_CACHE_TTL) {
+      try { await window.Offline.del(key); } catch (e2) {}
+      return null;
+    }
     return v;
   } catch (e) { return null; }
 }
+/* v287(M5)：旧版缓存键 parent_<班>_<生>_<生日> 明文含凭据。
+ * 1) 读取时先查新哈希键，未命中则尝试旧键，迁移到新键后立刻删除旧键；
+ * 2) 初始化时扫描并迁移/删除所有遗留旧键，避免明文长期留在 IndexedDB。 */
+async function readParentCacheCred(cls, student, birth) {
+  const key = pCacheKey(cls, student, birth);
+  let v = await readParentCache(key);
+  if (v) return v;
+  try {
+    const oldKey = 'parent_' + cls + '_' + student + '_' + birth;
+    const old = await window.Offline.get(oldKey);
+    if (old) {
+      if (old.cachedAt && (Date.now() - Number(old.cachedAt)) > PARENT_CACHE_TTL) {
+        await window.Offline.del(oldKey);
+        return null;
+      }
+      v = old;
+      await window.Offline.set(key, Object.assign({}, old, { cachedAt: old.cachedAt || Date.now() }));
+      await window.Offline.del(oldKey);
+    }
+  } catch (e) {}
+  return v;
+}
+async function migrateLegacyParentCache() {
+  if (!window.Offline || typeof window.Offline.keys !== 'function') return;
+  try {
+    const keys = await window.Offline.keys();
+    for (const k of keys) {
+      if (typeof k !== 'string' || k.indexOf('parent_') !== 0 || k.indexOf('parent_v2_') === 0) continue;
+      const rest = k.slice(7);
+      const i1 = rest.indexOf('_'), i2 = rest.lastIndexOf('_');
+      try {
+        const val = await window.Offline.get(k);
+        if (val && i1 > 0 && i2 > i1) {
+          const nk = pCacheKey(rest.slice(0, i1), rest.slice(i1 + 1, i2), rest.slice(i2 + 1));
+          const cur = await window.Offline.get(nk);
+          if (!cur && (!val.cachedAt || (Date.now() - Number(val.cachedAt)) <= PARENT_CACHE_TTL)) {
+            await window.Offline.set(nk, Object.assign({}, val, { cachedAt: val.cachedAt || Date.now() }));
+          }
+        }
+      } catch (e) {}
+      try { await window.Offline.del(k); } catch (e) {}
+    }
+  } catch (e) {}
+}
 const isNetErr = e => !navigator.onLine || /fetch|network|Failed to fetch|NetworkError|Load failed|timeout|超时|请求超时|ECONN|ETIMEDOUT/i.test((e && e.message) || '');
+function classifyParentWrite(r) {
+  if (r && !r.error && r.data === true) return { ok: true, data: r.data };
+  const err = r && r.error;
+  const net = !!(err && isNetErr(err));
+  return {
+    ok: false, data: r && r.data, error: err || '服务端拒绝',
+    network: net, permanent: !net,
+    reason: !net ? 'rejected' : ''
+  };
+}
 async function syncRunner(op) {
   const p = op.params || {};
   try {
-    if (op.name === 'add_home_note') { const r = await supabase.rpc('add_home_note', p); return { ok: !r.error && r.data === true, data: r.data, error: r.error }; }
-    if (op.name === 'add_home_note_reply') { const r = await supabase.rpc('add_home_note_reply', p); return { ok: !r.error && r.data === true, data: r.data, error: r.error }; }
-  } catch (e) { throw e; }
+    if (op.name === 'add_home_note') return classifyParentWrite(await supabase.rpc('add_home_note', p));
+    if (op.name === 'add_home_note_reply') return classifyParentWrite(await supabase.rpc('add_home_note_reply', p));
+  } catch (e) {
+    const net = isNetErr(e);
+    return { ok: false, error: e, network: net, permanent: !net };
+  }
   // v178(F-02)：白名单未命中不再静默返回；显式报错，便于开发期发现漏登记
   console.error('[syncRunner] 未登记的操作：' + op.name);
-  throw new Error('unregistered_op: ' + op.name);
+  return { ok: false, permanent: true, error: '未登记的离线操作：' + op.name };
+}
+async function parentEnqueue(op) {
+  try {
+    const q = await window.Offline.enqueue(op);
+    if (!q) return { ok: false, queued: false, reason: 'queue_failed' };
+    return { ok: true, queued: true };
+  } catch (e) { return { ok: false, queued: false, reason: 'queue_failed' }; }
 }
 async function runWrite(op) {
-  if (!window.Offline) return { ok: false, queued: false };   // 离线层未加载：明确失败，不抛异常
-  if (!window.Offline.online) {
-    const q = await window.Offline.enqueue(op);
-    if (!q) return { ok: false, queued: false };   // 入队失败（存储异常）：明确失败，不丢不卡
-    return { ok: true, queued: true };
-  }
+  if (!window.Offline) return { ok: false, queued: false, reason: 'offline_missing' };   // 离线层未加载：明确失败
+  if (!window.Offline.online) return parentEnqueue(op);
   try {
     const r = await syncRunner(op);
     if (r.ok) return { ok: true, queued: false, res: r.data };
     // SDK 网络失败不抛异常，而是返回 {data:null,error}（如 'Failed to fetch'）→ 同样自动入队，不丢数据
-    if (isNetErr(r.error)) { await window.Offline.enqueue(op); return { ok: true, queued: true }; }
-    return { ok: false, queued: false };
+    if (r.network) return parentEnqueue(op);
+    return { ok: false, queued: false, reason: r.reason || 'rejected' };
   } catch (e) {
-    if (isNetErr(e)) { await window.Offline.enqueue(op); return { ok: true, queued: true }; }
-    return { ok: false, queued: false };
+    if (isNetErr(e)) return parentEnqueue(op);
+    return { ok: false, queued: false, reason: 'error' };
   }
 }
 async function flushOfflineQueue() {
   if (!window.Offline || !window.Offline.online) return;
   const n = await window.Offline.drain(syncRunner);
-  if (n > 0) toast('已同步 ' + n + ' 条离线操作');
+  const c = window.Offline.counts ? await window.Offline.counts() : { pending: 0, dead: 0 };
+  if (n > 0) toast('已同步 ' + n + ' 条离线操作' + (c.dead > 0 ? '；另有 ' + c.dead + ' 条需处理' : ''));
+  else if (c.dead > 0) toast('有 ' + c.dead + ' 条离线操作需处理，点右下角查看');
 }
 window.ParentSync = async () => { await flushOfflineQueue(); };
 if (window.Offline) {
@@ -211,7 +287,7 @@ function init() {
       state.scanCode = sCode;
       setTimeout(() => { els.btnQuery.click(); }, 300);
     } else {
-      els.headerHint.textContent = '请填写姓名与出生年月日';
+      els.headerHint.textContent = '请填写姓名与出生日期（或 6 位个人密码）';
     }
   }
 
@@ -247,6 +323,18 @@ function init() {
 
   // 在家表现
   els.btnHomeSubmit.addEventListener('click', onSubmitHome);
+  if (els.btnClearCache) {
+    els.btnClearCache.addEventListener('click', async () => {
+      if (!confirm('将清除本机缓存的查询结果与待同步留言，确定吗？')) return;
+      try {
+        if (window.Offline && window.Offline.clearAll) await window.Offline.clearAll();
+        else if (window.indexedDB) window.indexedDB.deleteDatabase('sp-offline');
+        toast('本机缓存已清除');
+      } catch (e) { toast('清除失败，请稍后重试'); }
+    });
+  }
+  setHomeDateLimits();
+  migrateLegacyParentCache();   // v287(M5)：清理旧版明文缓存键
 
   // 教师后台跳转过来时（#qr）自动弹出生成窗
   if (location.hash === '#qr') {
@@ -262,7 +350,7 @@ async function onQuery() {
   const student = norm(els.inpStudent.value);
   const birth = state.scanCode || norm(els.inpBirth.value);
   if (!cls || !student || !birth) {
-    toast(lockedClass ? '请填写姓名与出生年月日' : '请填写班级、姓名与出生年月日');
+    toast(lockedClass ? '请填写姓名与出生日期（或 6 位密码）' : '请填写班级、姓名与出生日期（或 6 位密码）');
     return;
   }
   if (state.scanCode) {
@@ -271,9 +359,9 @@ async function onQuery() {
       toast('链接无效，请联系老师');
       return;
     }
-  } else if (!/^\d{8}$/.test(birth)) {
+  } else if (!/^\d{8}$/.test(birth) && !/^\d{6}$/.test(birth)) {
     els.mismatchBanner.hidden = true;
-    toast('请输入 8 位出生年月日');
+    toast('请输入 8 位出生年月日或 6 位个人密码');
     return;
   }
 
@@ -316,7 +404,7 @@ async function onQuery() {
   try {
     // 离线：跳过在线校验，直接读上次验证通过的缓存（长期有效）
     if (!window.Offline || !window.Offline.online) {
-      const v = await readParentCache('parent_' + cls + '_' + student + '_' + birth);
+      const v = await readParentCacheCred(cls, student, birth);
       els.btnQuery.disabled = false;
       els.btnQuery.textContent = '查询记录';
       if (v) {
@@ -350,7 +438,7 @@ async function onQuery() {
     // v145(RSK-15)：身份校验通过 → 先渲染本机缓存（秒开），4 个 RPC 随后后台静默刷新覆盖
     // （数据库在海外，弱网 RTT 高；家长查询语义要求最新数据，故先展示缓存、联网后自动更新）
     let fastCache = null;
-    try { fastCache = await readParentCache('parent_' + cls + '_' + student + '_' + birth); } catch (e) { fastCache = null; }
+    try { fastCache = await readParentCacheCred(cls, student, birth); } catch (e) { fastCache = null; }
     if (fastCache) {
       state.ctx = { cls, student, birth };
       renderResults(student, fastCache.records || []);
@@ -391,7 +479,7 @@ async function onQuery() {
     const partialFailed = paperRes.error || taskRes.error || (noteRes && noteRes.error);
     state.ctx = { cls, student, birth };
     state.homeNotes = homeNotes;
-    await window.Offline.set('parent_' + cls + '_' + student + '_' + birth, { records, papers, examBatches, tasks, homeNotes, cachedAt: Date.now() });
+    await window.Offline.set(pCacheKey(cls, student, birth), { records, papers, examBatches, tasks, homeNotes, cachedAt: Date.now() });
     renderResults(student, records);
     renderPapers(papers);
     renderExamBatches(examBatches);
@@ -401,7 +489,7 @@ async function onQuery() {
   } catch (e) {
     // 在线查询失败（断网/服务异常）：自动重试已由 rpcRetry 处理；仍失败则回退本地缓存（长期有效）
     try {
-      const v = await readParentCache('parent_' + cls + '_' + student + '_' + birth);
+      const v = await readParentCacheCred(cls, student, birth);
       if (v) {
         state.ctx = { cls, student, birth };
         renderResults(student, v.records || []);
@@ -431,7 +519,12 @@ async function onQuery() {
 async function onSubmitHome() {
   const content = els.homeContent.value.trim();
   if (!content) { toast('先写一点孩子在家的表现吧'); return; }
-  const date = els.homeDate.value || todayStr();
+  const today = todayStr();
+  const date = els.homeDate.value || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today || date < ymdOffset(-7)) {
+    toast('日期只能选最近 7 天内（含今天）');
+    return;
+  }
   els.btnHomeSubmit.disabled = true;
   els.btnHomeSubmit.textContent = '提交中…';
   try {
@@ -443,7 +536,10 @@ async function onSubmitHome() {
       p_date: date
     } });
     if (!wr.ok) {
-      toast('身份校验未通过，请重新查询');
+      if (wr.reason === 'queue_failed') toast('本机存储失败，请清理空间或换设备后重试');
+      else if (wr.reason === 'offline_missing') toast('离线组件未加载，请刷新页面后重试');
+      else if (wr.reason === 'rejected') toast('提交失败：身份校验未通过或日期超出最近 7 天，请重新查询');
+      else toast('提交失败，请稍后再试');
       return;
     }
     els.homeContent.value = '';
@@ -511,7 +607,12 @@ function renderHomeThread(notes) {
           p_class: state.ctx.cls, p_student: state.ctx.student, p_birth: state.ctx.birth,
           p_note_id: noteId, p_content: content.slice(0, 500)
         } });
-        if (!wr.ok) { toast('回复失败，请重试'); return; }
+        if (!wr.ok) {
+          if (wr.reason === 'queue_failed') toast('本机存储失败，请清理空间后重试');
+          else if (wr.reason === 'rejected') toast('回复失败：身份校验未通过或留言不存在，请重新查询');
+          else toast('回复失败，请重试');
+          return;
+        }
         toast(wr.queued ? '已保存，联网后自动发送' : '已回复老师');
         if (input) input.value = '';
         await refreshHomeThread();
@@ -541,7 +642,7 @@ async function refreshHomeThread() {
     if (r.data && r.data.ok) notes = r.data.notes || [];
     state.homeNotes = notes;
     try {
-      const key = 'parent_' + state.ctx.cls + '_' + state.ctx.student + '_' + state.ctx.birth;
+      const key = pCacheKey(state.ctx.cls, state.ctx.student, state.ctx.birth);
       const old = await window.Offline.get(key);
       await window.Offline.set(key, Object.assign({}, old || {}, { homeNotes: notes, cachedAt: Date.now() }));
     } catch (e2) {}
@@ -555,6 +656,21 @@ function todayStr() {
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+// v286(P4)：留言日期只能选最近 7 天（含今天），与服务端 add_home_note 的限制一致
+function ymdOffset(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + (Number(days) || 0));
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function setHomeDateLimits() {
+  if (!els.homeDate) return;
+  const today = ymdOffset(0);
+  els.homeDate.min = ymdOffset(-7);
+  els.homeDate.max = today;
+  if (!els.homeDate.value || els.homeDate.value > today) els.homeDate.value = today;
+  if (els.homeDate.value < els.homeDate.min) els.homeDate.value = els.homeDate.min;
 }
 
 // 解析 YYYY-MM-DD 为本地日期
@@ -610,7 +726,8 @@ function renderResults(studentName, rows) {
   state.picked = null;
   state.viewMode = 'summary';
 
-  // 在家表现日期默认今天
+  // 在家表现日期默认今天（限制在最近 7 天内）
+  setHomeDateLimits();
   els.homeDate.value = todayStr();
   els.homeContent.value = '';
 

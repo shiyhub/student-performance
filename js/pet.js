@@ -2087,8 +2087,12 @@
           if (ready) {
             html += '<button type="button" class="pet-bag-btn ghost mini" data-hatch="' + esc(e.id) + '">直接打开</button>';
           } else {
+            /* v191：未解析的盲盒蛋也能用时空孵化箱与镊子加速（之前只渲染时空孵化箱，
+               背包里有镊子却永远点不到 → 学生反馈「镊子无法使用」） */
             html += '<button type="button" class="pet-bag-btn ghost mini" data-speed="timebox" data-egg="' + esc(e.id) + '"' +
-              (tbox > 0 ? '' : ' disabled') + '>加速 ×' + tbox + '</button>';
+              (tbox > 0 ? '' : ' disabled') + '>加速 ×' + tbox + '</button>' +
+              '<button type="button" class="pet-bag-btn ghost mini" data-speed="tweezers" data-egg="' + esc(e.id) + '"' +
+              (twz > 0 ? '' : ' disabled') + '>镊子 ×' + twz + '</button>';
           }
         } else if (ready) {
           html += '<button type="button" class="pet-bag-btn primary" data-hatch="' + esc(e.id) + '">' +
@@ -2170,16 +2174,32 @@
     var seats = document.querySelectorAll('[data-seat-left]');
     if (!pending.length && !seats.length) return;
     st.tickTimer = setInterval(function () {
-      /* 重置席位：各自倒计时，到点自己回到「可用」 */
+      /* 重置席位：各自倒计时，到点自己回到「可用」，同时把剩余秒数写回 st.bag.reset_slots */
+      var freed = false;
       Array.prototype.forEach.call(document.querySelectorAll('[data-seat-left]'), function (nd) {
         var left = Math.max(0, num(nd.getAttribute('data-seat-left')) - 1);
         nd.textContent = left > 0 ? fmtLeft(left) : '可用';
-        if (left > 0) nd.setAttribute('data-left', String(left));
+        var slotNo = num(nd.getAttribute('data-seat-slot'));
+        var list = (st.bag && st.bag.reset_slots) || [];
+        for (var si = 0; si < list.length; si++) {
+          if (num(list[si] && list[si].slot) === slotNo) {
+            list[si].busy = left > 0;
+            list[si].remain_sec = left;
+            break;
+          }
+        }
+        if (left > 0) nd.setAttribute('data-seat-left', String(left));
         else {
           nd.removeAttribute('data-seat-left');
           if (nd.parentNode) nd.parentNode.classList.remove('busy');
+          freed = true;
         }
       });
+      if (freed) {
+        var wrn = el.card && el.card.querySelector('.pet-rst-warn');
+        if (wrn && wrn.parentNode) wrn.parentNode.removeChild(wrn);
+        updateResetSum();
+      }
       if (!st.bagOpen || st.bagTab !== 'eggs') return;
       var becameReady = false;
       eggs.forEach(function (e) {
@@ -2606,21 +2626,46 @@
   }
 
   /* ---------- 基因重置编码器：席位 / 选择 / 回收 ---------- */
+  /* 归一化读取两个席位；后端没返回 reset_slots 时返回 null，避免把「读不到」当成「可用」 */
+  function seatSlots() {
+    var raw = st.bag && st.bag.reset_slots;
+    if (!raw || !raw.length) return null;
+    var list = [];
+    [1, 2].forEach(function (n) {
+      var hit = null;
+      raw.forEach(function (x) {
+        if (x && num(x.slot) === n) hit = x;
+      });
+      list.push({
+        slot: n,
+        busy: !!(hit && hit.busy),
+        remain_sec: (hit && hit.busy) ? Math.max(0, num(hit.remain_sec)) : 0
+      });
+    });
+    return list;
+  }
+
   function seatRowHTML(slots) {
-    var list = (slots && slots.length) ? slots
-      : [{ slot: 1, busy: false, remain_sec: 0 }, { slot: 2, busy: false, remain_sec: 0 }];
+    var list = slots || seatSlots();
+    if (!list) {
+      return '<div class="pet-seats">' +
+        '<span class="pet-seat"><i>席位 1</i><b>读取中</b></span>' +
+        '<span class="pet-seat"><i>席位 2</i><b>读取中</b></span>' +
+      '</div>';
+    }
     return '<div class="pet-seats">' + list.map(function (se) {
       return '<span class="pet-seat' + (se.busy ? ' busy' : '') + '">' +
         '<i>席位 ' + num(se.slot) + '</i>' +
         (se.busy
-          ? '<b data-seat-left="' + num(se.remain_sec) + '">' + fmtLeft(se.remain_sec) + '</b>'
+          ? '<b data-seat-left="' + num(se.remain_sec) + '" data-seat-slot="' + num(se.slot) + '">' + fmtLeft(se.remain_sec) + '</b>'
           : '<b>可用</b>') +
       '</span>';
     }).join('') + '</div>';
   }
 
   function freeSeats() {
-    var slots = (st.bag && st.bag.reset_slots) || [];
+    var slots = seatSlots();
+    if (!slots) return 0;
     return slots.filter(function (x) { return !x.busy; }).length;
   }
 
@@ -2655,12 +2700,41 @@
     if (go) go.disabled = !(st.resetSel && st.resetSel.length) || st.resetSel.length > freeSeats();
   }
 
+  /* 后端返回最新席位（如 cooling 失败）时，同步本地状态并就地重画席位与警告 */
+  function refreshResetSeats(slots) {
+    if (!slots || !slots.length) return;
+    if (st.bag) st.bag.reset_slots = slots;
+    var box = el.card && el.card.querySelector('.pet-seats');
+    if (box && box.parentNode) {
+      var tmp = document.createElement('div');
+      tmp.innerHTML = seatRowHTML(seatSlots());
+      if (tmp.firstChild) box.parentNode.replaceChild(tmp.firstChild, box);
+    }
+    var free = freeSeats();
+    var wrn = el.card && el.card.querySelector('.pet-rst-warn');
+    if (free === 0) {
+      if (!wrn) {
+        var hint = el.card && el.card.querySelector('.pet-rst-hint');
+        if (hint && hint.parentNode) {
+          var d = document.createElement('div');
+          d.className = 'pet-rst-warn';
+          d.textContent = '两个席位都在冷却，等一会儿再来。';
+          hint.parentNode.insertBefore(d, hint.nextSibling);
+        }
+      }
+    } else if (wrn && wrn.parentNode) {
+      wrn.parentNode.removeChild(wrn);
+    }
+    updateResetSum();
+    startTick();
+  }
+
   function openReset() {
     var b = st.bag;
     var pets = (b && b.pets) || [];
     if (!pets.length) { say('还没有可以回收的星宠'); return; }
-    var slots = (b && b.reset_slots) || [];
-    var free = slots.filter(function (x) { return !x.busy; }).length;
+    var slots = seatSlots();
+    var free = slots ? slots.filter(function (x) { return !x.busy; }).length : 0;
     st.resetSel = [];
     sound('tap');
     openModal({
@@ -2671,7 +2745,9 @@
       sub: '<div class="pet-rst">' +
         seatRowHTML(slots) +
         '<div class="pet-rst-hint">一次最多 2 只；普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。用掉的席位各自冷却 8 小时，没用到的席位不进冷却。</div>' +
-        (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '') +
+        (!slots
+          ? '<div class="pet-rst-warn">席位状态没读到，请刷新或稍后再试。</div>'
+          : (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '')) +
         '<div class="pet-rst-list">' + pets.map(function (p) {
           var sp = { baby_img: p.baby_img, adult_img: p.adult_img, skin_img: p.skin_img,
                      skin2_img: p.skin2_img, stages: p.stages, tier: p.tier };
@@ -2713,6 +2789,8 @@
   }
 
   function askRecycleEgg(id, gain) {
+    var slots = seatSlots();
+    if (!slots) { say('席位状态没读到，请稍后再试'); return; }
     if (freeSeats() === 0) { say('两个席位都在冷却'); return; }
     st.pendingEgg = id;
     sound('tap');
@@ -2721,7 +2799,7 @@
       noImg: true,
       tag: '基因重置编码器',
       title: '回收这颗蛋？',
-      sub: '<div class="pet-rst">' + seatRowHTML(st.bag && st.bag.reset_slots) +
+      sub: '<div class="pet-rst">' + seatRowHTML(slots) +
         '<div class="pet-rst-hint">蛋会消失，换回 <b>+' + num(gain) + '</b> 星宠能量；占一个席位，8 小时后才能再用。</div></div>',
       actions: [
         { label: '回收', cls: 'btn-primary pet-btn-danger', fn: function () { runRecycle([], [st.pendingEgg]); } },
@@ -2746,7 +2824,10 @@
         if (go) go.disabled = false;
         if (!r || r.ok === false) {
           sound('oops');
-          if (r && r.reason === 'cooling') say(r.free > 0 ? '只剩 ' + r.free + ' 个席位' : '两个席位都在冷却');
+          if (r && r.reason === 'cooling') {
+            if (r.slots && r.slots.length) refreshResetSeats(r.slots);
+            say(r.free > 0 ? '只剩 ' + r.free + ' 个席位' : '两个席位都在冷却');
+          }
           else if (r && r.reason === 'too_many') say('一次最多 2 个');
           else if (r && r.reason === 'no_reset') say('背包里没有基因重置编码器');
           else if (r && r.reason === 'nothing') say('先选一样东西');

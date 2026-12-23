@@ -1021,6 +1021,19 @@ addEventListener('DOMContentLoaded', function () {
       </div>
 
       <div class="card">
+        <div class="card-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-scroll"/></svg> 计分记录器（回溯依据 · 仅支持回退）</div>
+        <p class="text-muted" style="margin-bottom:10px;">
+          学生/参与者提交后即时计分，<b>不设教师审核或确认</b>；同一任务/档位只计分一次。记录器只负责留痕、供回溯核对：
+          如确属误计，可在此回退（扣回星光值并写负向流水），回退后同一任务/档位不会再次计分。需先执行 184 号 SQL。
+        </p>
+        <div class="filter-actions" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <button class="btn btn-primary" id="btnLedgerQuery" type="button">查询计分记录</button>
+          <span class="text-muted">按上方所选「班级 / 学生」筛选（学生留空＝全班）</span>
+        </div>
+        <div id="ledgerResult"></div>
+      </div>
+
+      <div class="card">
         <div class="card-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg> 星光值异常区（自动上报）</div>
         <p class="text-muted" style="margin-bottom:10px;">自动检测并上报：标签被删除、分值误配、扣成负数、重复或漏计。同一学生同一天同类异常只报一次。需先执行 90 号 SQL。</p>
         <button class="btn btn-warn" id="btnXpAnomalyZone" type="button">刷新异常清单</button>

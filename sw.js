@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v189';
+const CACHE = 'sp-cache-v191';
 const ASSETS = [
   './',
   './index.html',
@@ -743,6 +743,7 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
+  // v286：激活时清掉旧版本静态缓存；sp-api-v1 只缓存匿名公开读，保留以免升级后断网无数据
   e.waitUntil(caches.keys().then(keys =>
     Promise.all(keys.filter(k => k !== CACHE && k !== 'sp-api-v1').map(k => caches.delete(k))).then(() => self.clients.claim())));
 });
@@ -755,7 +756,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   // —— API 读请求（rest/v1 GET 查询）：网络优先 + 8s 超时，失败回退 30s 内缓存 ——
-  if (e.request.method === 'GET' && url.hostname.includes('supabase.co')
+  // v286(T5)：只缓存匿名（publishable/anon key）查询；带教师 JWT 的请求不进 SW 缓存，
+  // 避免公共缓存里残留/复用特定账号的查询结果。
+  const swAuth = e.request.headers.get('authorization') || '';
+  const swApiKey = e.request.headers.get('apikey') || '';
+  const swIsAnon = !swAuth || (!!swApiKey && swAuth === 'Bearer ' + swApiKey);
+  if (e.request.method === 'GET' && url.hostname.includes('supabase.co') && swIsAnon
       && url.pathname.includes('/rest/v1/') && url.searchParams.has('select')) {
     e.respondWith((async () => {
       const cache = await caches.open('sp-api-v1');

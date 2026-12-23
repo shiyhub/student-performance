@@ -168,6 +168,8 @@ const els = {
   btnSyncExamXpLog: $('#btnSyncExamXpLog'),
   syncExamXpLogHint: $('#syncExamXpLogHint'),
   btnAllXpLogs: $('#btnAllXpLogs'),
+  btnLedgerQuery: $('#btnLedgerQuery'),
+  ledgerResult: $('#ledgerResult'),
   btnXpAnomalyZone: $('#btnXpAnomalyZone'),
   xpAnomalyZoneBadge: $('#xpAnomalyZoneBadge'),
   xpAnomalyZoneList: $('#xpAnomalyZoneList'),
@@ -273,21 +275,21 @@ async function cacheRead(key, fetcher) {
     return { data: v && v.data, fromCache: true };
   }
 }
-async function syncRunner(op) {
+async function syncRunnerRaw(op) {
   const p = op.params || {};
   try {
     if (op.name === 'submit_task') { const r = await supabase.rpc('submit_task', p); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'task_insert') { const r = await supabase.from('daily_task').insert(p); return { ok: !r.error, error: r.error }; }
     if (op.name === 'task_update') { const r = await supabase.from('daily_task').update(p.data).eq('id', p.id); return { ok: !r.error, error: r.error }; }
-    if (op.name === 'task_delete') { const r = await supabase.rpc('delete_daily_task', { p_task_id: p.p_task_id }); return { ok: !r.error, error: r.error }; }
-    if (op.name === 'delete_manual_task') { const r = await supabase.rpc('delete_manual_task', { p_task_id: p.p_task_id }); return { ok: !r.error, error: r.error }; }
+    if (op.name === 'task_delete') { const r = await supabase.rpc('delete_daily_task', { p_task_id: p.p_task_id }); return { ok: !r.error, data: r.data, error: r.error }; }
+    if (op.name === 'delete_manual_task') { const r = await supabase.rpc('delete_manual_task', { p_task_id: p.p_task_id }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'create_manual_tasks') { const r = await supabase.rpc('create_manual_tasks', p); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'create_personal_tasks') { const r = await supabase.rpc('create_personal_tasks', p); return { ok: !r.error, data: r.data, error: r.error }; }
-    if (op.name === 'delete_personal_task') { const r = await supabase.rpc('delete_personal_task', { p_task_id: p.p_task_id }); return { ok: !r.error, error: r.error }; }
+    if (op.name === 'delete_personal_task') { const r = await supabase.rpc('delete_personal_task', { p_task_id: p.p_task_id }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'delete_personal_tasks') { const r = await supabase.rpc('delete_personal_tasks', { p_task_ids: p.p_task_ids }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'teacher_fill_personal_task') { const r = await supabase.rpc('teacher_fill_personal_task', { p_task_id: p.p_task_id }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'create_challenge_tasks') { const r = await supabase.rpc('create_challenge_tasks', p); return { ok: !r.error, data: r.data, error: r.error }; }
-    if (op.name === 'delete_challenge_task') { const r = await supabase.rpc('delete_challenge_task', { p_task_id: p.p_task_id }); return { ok: !r.error, error: r.error }; }
+    if (op.name === 'delete_challenge_task') { const r = await supabase.rpc('delete_challenge_task', { p_task_id: p.p_task_id }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'delete_challenge_tasks') { const r = await supabase.rpc('delete_challenge_tasks', { p_task_ids: p.p_task_ids }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'cancel_challenge_submission') { const r = await supabase.rpc('cancel_challenge_submission', { p_submission_id: p.p_submission_id }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'teacher_home_reply') { const r = await supabase.from('home_note_reply').insert(p); return { ok: !r.error, error: r.error }; }
@@ -410,27 +412,69 @@ async function syncRunner(op) {
   console.error('[syncRunner] 未登记的操作：' + op.name);
   throw new Error('unregistered_op: ' + op.name);
 }
-async function runWrite(op) {
-  if (!window.Offline || !window.Offline.online) {
-    await window.Offline.enqueue(op);
-    return { ok: true, queued: true };
+// 统一失败分类：网络/超时 → 可重试；业务拒绝/权限/参数 → 需处理（dead）
+async function syncRunner(op) {
+  let r;
+  try { r = await syncRunnerRaw(op); }
+  catch (e) {
+    const net = isNetErr(e);
+    return { ok: false, error: e, network: net, permanent: !net };
   }
+  if (r && r.ok) {
+    // v287(M1)：HTTP 成功但业务拒绝（{ok:false, reason}）不能当成同步成功，否则离线队列会被静默删除
+    const d = r.data;
+    if (d && typeof d === 'object' && !Array.isArray(d) && d.ok === false) {
+      const why = String(d.reason || d.message || 'rejected');
+      return Object.assign({}, r, {
+        ok: false, network: false, permanent: true, reason: why,
+        error: new Error(why)
+      });
+    }
+    return r;
+  }
+  const err = r && r.error;
+  const data = r && r.data;
+  const msg = String((err && (err.message || err.details || err.hint)) || (data && data.reason) || '');
+  const net = isNetErr(err) || /timeout|超时/i.test(msg);
+  return Object.assign({}, r, {
+    ok: false,
+    network: net,
+    permanent: !net,
+    error: err || (data && data.reason ? new Error(String(data.reason)) : new Error('rejected'))
+  });
+}
+async function enqueueOrFail(op) {
+  try {
+    const q = await window.Offline.enqueue(Object.assign({ owner: currentTeacherEmail || '' }, op));
+    if (!q) return { ok: false, queued: false, reason: 'queue_failed' };
+    return { ok: true, queued: true };
+  } catch (e) { return { ok: false, queued: false, reason: 'queue_failed' }; }
+}
+async function runWrite(op) {
+  if (!window.Offline || !window.Offline.online) return enqueueOrFail(op);
   try {
     const r = await syncRunner(op);
     if (r.ok) return { ok: true, queued: false, res: r.data };
     // SDK 网络失败不抛异常，而是返回 {data:null,error}（如 'Failed to fetch'）→ 同样自动入队，不丢数据
-    if (isNetErr(r.error)) { await window.Offline.enqueue(op); return { ok: true, queued: true }; }
+    if (r.network) {
+      const q = await enqueueOrFail(op);
+      if (!q.ok) return Object.assign({}, q, { data: r.data });
+      return q;
+    }
     // 业务失败也把服务端返回体带出去，调用方才能显示具体原因（如「已有同名考试」）
-    return { ok: false, queued: false, data: r.data };   // v116
+    return { ok: false, queued: false, res: r.data, data: r.data, reason: r.reason, error: r.error };   // v116
   } catch (e) {
-    if (isNetErr(e)) { await window.Offline.enqueue(op); return { ok: true, queued: true }; }
-    return { ok: false, queued: false };
+    if (isNetErr(e)) return enqueueOrFail(op);
+    return { ok: false, queued: false, reason: 'unregistered', error: e };
   }
 }
 async function flushOfflineQueue() {
   if (!window.Offline || !window.Offline.online) return;
   const n = await window.Offline.drain(syncRunner);
-  if (n > 0) { toast('已同步 ' + n + ' 条离线操作'); loadTaskReport(); }
+  const c = window.Offline.counts ? await window.Offline.counts() : { pending: 0, dead: 0 };
+  if (n > 0) toast('已同步 ' + n + ' 条离线操作' + (c.dead > 0 ? '；另有 ' + c.dead + ' 条需处理' : ''));
+  else if (c.dead > 0) toast('有 ' + c.dead + ' 条离线操作需处理，点右下角查看');
+  if (n > 0) loadTaskReport();
 }
 let teacherBanner = null;
 function ensureOfflineBanner() {
@@ -450,10 +494,42 @@ if (window.Offline) {
   });
 }
 window.TeacherSync = async () => { await flushOfflineQueue(); };
+let currentTeacherEmail = '';
 function saveLocalSession(user) {
   if (window.Offline && document.body) window.Offline.mountBadge();
   try { localStorage.setItem('sp_teacher_session', JSON.stringify({ email: user.email, ts: Date.now() })); } catch (e) {}
 }
+// 教师端本机会话缓存清理：退出/会话失效/切换账号时调用，避免下一账号看到上一账号的数据
+async function clearTeacherLocalCaches(opts) {
+  opts = opts || {};
+  try { localStorage.removeItem('t_recs_inv'); } catch (e) {}
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf('auto_bonus_settled_') === 0) localStorage.removeItem(k);
+    }
+  } catch (e) {}
+  try {
+    if (window.Offline && Offline.clearAll) {
+      await Offline.clearAll({ keepQueue: !!opts.keepQueue, keepOthers: !!opts.keepOthers });
+    }
+  } catch (e) {}
+}
+/* v287(H1/M4)：离线队列归属账号 —— 会话被动失效时保留队列，原账号重新登录后继续同步 */
+function readOfflineOwner() {
+  try { return localStorage.getItem('sp_offline_owner') || ''; } catch (e) { return ''; }
+}
+function setOfflineOwner(email) {
+  try { if (email) localStorage.setItem('sp_offline_owner', email); else localStorage.removeItem('sp_offline_owner'); } catch (e) {}
+}
+function offlineCountsSafe() {
+  try {
+    if (window.Offline && Offline.counts) return Offline.counts();
+  } catch (e) {}
+  return Promise.resolve({ pending: 0, dead: 0 });
+}
+let logoutConfirmed = false;
+let leavingApp = false;
 
 const loaded = { students: false, tags: false };
 // 供"帮学生记录"弹窗复用的缓存
@@ -515,6 +591,7 @@ function init() {
   if (els.btnXpAnomaly) els.btnXpAnomaly.addEventListener('click', scanXpAnomaly);
   if (els.btnSyncExamXpLog) els.btnSyncExamXpLog.addEventListener('click', syncExamXpLog);
   if (els.btnAllXpLogs) els.btnAllXpLogs.addEventListener('click', loadAllStudentLogs);
+  if (els.btnLedgerQuery) els.btnLedgerQuery.addEventListener('click', queryScoreLedger);
   if (els.btnXpAnomalyZone) els.btnXpAnomalyZone.addEventListener('click', loadXpAnomalyZone);
   if (els.btnPreviewStudent) els.btnPreviewStudent.addEventListener('click', openStudentPreview);
   // v195：虚拟测试学生
@@ -576,20 +653,37 @@ function init() {
     enterApp({ email: localSession.email });
     appEntered = true;
   }
-  supabase.auth.getSession().then(({ data }) => {
-    if (data.session) {
-      saveLocalSession(data.session.user);
-      if (!appEntered) enterApp(data.session.user);
-    } else if (!localSession && appEntered) {
-      leaveApp();
+  supabase.auth.getSession().then(({ data, error }) => {
+    // v287(H1)：令牌过期时 getSession 会尝试刷新；网络失败会返回 error 且 session=null。
+    // 必须把「网络失败」与「会话确已失效」分开，断网时保留本机会话/离线队列继续可用。
+    if (error) {
+      const emsg = String((error && (error.message || error.error_description)) || '');
+      const net = isNetErr(error) || /fetch|network|timeout|超时|Failed to fetch|Load failed/i.test(emsg);
+      if (net) return;   // 离线/弱网：保留主界面，数据走离线缓存
+      if (appEntered || (els.appView && !els.appView.hidden)) leaveApp({ reason: 'expired' });
+      return;
     }
-    // 有本地会话但远程session过期：不强制踢出，用户可继续用缓存数据
+    if (data && data.session) {
+      const curEmail = String((data.session.user && data.session.user.email) || '');
+      saveLocalSession(data.session.user);
+      if (!appEntered) {
+        enterApp(data.session.user);
+      } else if (localSession && localSession.email && curEmail &&
+                 String(localSession.email).toLowerCase() !== curEmail.toLowerCase()) {
+        // 本机缓存属于另一个教师账号：先清空再进入，避免越权看到他人缓存
+        clearTeacherLocalCaches();
+        enterApp(data.session.user);
+      }
+    } else {
+      // 远程明确无会话（已过期 / 已在别处登出）：退出；待同步队列按 M4 规则保留给原账号
+      if (appEntered || (els.appView && !els.appView.hidden)) leaveApp({ reason: 'expired' });
+    }
   }).catch(() => {
-    // getSession请求失败（网络波动）：保留在主界面，不踢出，数据走离线缓存
+    // getSession请求失败（网络波动）：保留在主界面，数据走离线缓存
   });
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_IN' && session) enterApp(session.user);
-    if (event === 'SIGNED_OUT') leaveApp();
+    if (event === 'SIGNED_OUT') leaveApp({ fromSignOut: true });
   });
 }
 
@@ -636,10 +730,56 @@ async function onLogin(e) {
 }
 
 async function onLogout() {
-  await supabase.auth.signOut();
+  const c = await offlineCountsSafe();
+  const total = (c.pending || 0) + (c.dead || 0);
+  if (total > 0) {
+    const ok = confirm('本机还有 ' + (c.pending || 0) + ' 条待同步、' + (c.dead || 0) +
+      ' 条需处理的离线操作。\n退出登录会清除这些未同步内容，确定继续吗？');
+    if (!ok) return;
+  }
+  logoutConfirmed = true;
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      logoutConfirmed = false;
+      toast('退出失败：' + ((error && error.message) || '网络异常，请稍后重试'));
+    }
+  } catch (e) {
+    logoutConfirmed = false;
+    toast('退出失败，请稍后重试');
+  }
 }
 
 function enterApp(user) {
+  const email = String((user && user.email) || '');
+  if (currentTeacherEmail && email &&
+      currentTeacherEmail.toLowerCase() !== email.toLowerCase()) {
+    clearTeacherLocalCaches();
+  }
+  if (email) currentTeacherEmail = email;
+  if (window.Offline && Offline.setOwner) Offline.setOwner(email);
+  // v287(M4)：会话失效时保留的上一账号队列，换账号登录时明确询问是否清除
+  const prevOwner = readOfflineOwner();
+  if (prevOwner && email && prevOwner.toLowerCase() !== email.toLowerCase()) {
+    // 用 countsAll：此时 Offline owner 已切到新账号，不能只数当前账号
+    const pCounts = (window.Offline && Offline.countsAll) ? Offline.countsAll() : offlineCountsSafe();
+    pCounts.then(c => {
+      const total = (c.pending || 0) + (c.dead || 0);
+      if (total > 0) {
+        if (confirm('本机保留着其他账号（' + prevOwner + '）的 ' + total + ' 条未同步操作，当前登录的是 ' + email + '。\n是否清除这些未同步操作？')) {
+          if (window.Offline && Offline.clearAll) Offline.clearAll();
+          setOfflineOwner('');
+        } else {
+          toast('已保留原账号的未同步操作；当前账号不会同步它们，请用原账号登录后处理');
+        }
+      } else {
+        setOfflineOwner('');
+      }
+    });
+  } else if (prevOwner && email && prevOwner.toLowerCase() === email.toLowerCase()) {
+    setOfflineOwner('');
+    setTimeout(() => { if (window.Offline && window.Offline.online) flushOfflineQueue(); }, 400);
+  }
   els.loginView.hidden = true;
   els.appView.hidden = false;
   Nav.enable();   // RSK-10：登录成功，弹窗返回栈启用
@@ -669,13 +809,41 @@ async function runPrecache(from) {
   }
   else toast('预缓存未执行');
 }
-function leaveApp() {
-  try { localStorage.removeItem('sp_teacher_session'); } catch (e) {}
-  els.appView.hidden = true;
-  els.loginView.hidden = false;
-  els.inpPassword.value = '';
-  loaded.students = false;
-  loaded.tags = false;
+async function leaveApp(opts) {
+  opts = opts || {};
+  if (leavingApp) return false;
+  leavingApp = true;
+  try {
+    const email = currentTeacherEmail || readOfflineOwner();
+    const c = await offlineCountsSafe();
+    const total = (c.pending || 0) + (c.dead || 0);
+    // v287(M4)：只有本页确认过的主动退出才清队列；会话被动失效/其他标签页登出时保留队列给原账号
+    const keepQueue = total > 0 && !logoutConfirmed && (opts.reason === 'expired' || opts.fromSignOut || opts.keepQueue);
+    currentTeacherEmail = '';
+    if (window.Offline && Offline.setOwner) Offline.setOwner('');
+    try { localStorage.removeItem('sp_teacher_session'); } catch (e) {}
+    if (keepQueue) {
+      await clearTeacherLocalCaches({ keepQueue: true });
+      if (email && !readOfflineOwner()) setOfflineOwner(email);
+    } else {
+      // 只清当前账号的队列；若本机还留有其他账号（此前会话失效保留）的操作，继续保留归属标记
+      await clearTeacherLocalCaches({ keepOthers: true });
+      const rem = (window.Offline && Offline.countsAll) ? await Offline.countsAll() : { pending: 0, dead: 0 };
+      if (((rem.pending || 0) + (rem.dead || 0)) === 0) setOfflineOwner('');
+    }
+    logoutConfirmed = false;
+    els.appView.hidden = true;
+    els.loginView.hidden = false;
+    els.inpPassword.value = '';
+    if (els.userEmail) els.userEmail.textContent = '';
+    loaded.students = false;
+    loaded.tags = false;
+    if (keepQueue) {
+      els.loginError.textContent = '会话已失效：本机还有 ' + total + ' 条未同步操作已保留，请用原账号登录后自动同步';
+      els.loginError.hidden = false;
+    }
+    return true;
+  } finally { leavingApp = false; }
 }
 
 function switchTab(name) {
@@ -804,6 +972,10 @@ async function loadRecords() {
     els.recordBox.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在加载记录…</div>';
   }
 
+  // v286(T4)：转义关键字中的 PostgREST or() 分隔符与 LIKE 通配符，
+  // 避免含逗号 / 括号 / 百分号时查询被截断或扩大匹配范围
+  const kwSafe = kw.replace(/[(),"]/g, ' ').replace(/[\\%_]/g, '\\$&');
+
   let q = supabase
     .from('daily_record')
     .select('id, class, student_name, record_date, self_evaluation, behavior, teacher_comment, create_at')
@@ -812,7 +984,7 @@ async function loadRecords() {
     .limit(500);
   if (cls) q = q.eq('class', cls);
   if (date) q = q.eq('record_date', date);
-  if (kw) q = q.ilike('student_name', '%' + kw + '%');
+  if (kw) q = q.ilike('student_name', '%' + kwSafe + '%');
 
   // 在家表现（家长提交，仅老师可见）；v50：带上回复线程（教师评论/家长多轮交流）
   let hq = supabase
@@ -824,7 +996,7 @@ async function loadRecords() {
   if (date) hq = hq.eq('record_date', date);
   if (kw) {
     // 关键字同时匹配内容 / 家长姓名；班级与学生在拿到数据后过滤（embed 字段不便直接过滤）
-    hq = hq.or(`content.ilike.%${kw}%,parent_name.ilike.%${kw}%`);
+    hq = hq.or(`content.ilike.%${kwSafe}%,parent_name.ilike.%${kwSafe}%`);
   }
 
   const [recRes, homeRes] = await Promise.all([q, hq]);
@@ -1479,8 +1651,9 @@ async function saveRecordModal() {
       const { error } = await supabase.from('daily_record').update(payload).eq('id', recState.id);
       if (error) throw error;
       toast('修改已保存');
-      invalidateRecCache();
     }
+    // v287(M2)：新增 / 合并 / 修改都要让记录列表缓存失效，避免保存后 60s 内仍显示旧列表
+    invalidateRecCache();
     closeRecordModal();
     loadRecords();   // 方案A：班级列表未变，不再全量重查
   } catch (e) {
@@ -3330,7 +3503,7 @@ async function injectXpLog() {
 }
 
 // v152.7：星光记录查询
-const XP_LOG_SRC = { daily: '日常表现', task: '每日任务', personal: '个人任务', challenge: '挑战任务', manual: '手动任务', exam: '考试成绩', adjust: '教师调整', checkin: '班级打卡', star_game: '星光挑战', auto: '自动奖励' };
+const XP_LOG_SRC = { daily: '日常表现', task: '每日任务', personal: '个人任务', challenge: '挑战任务', manual: '手动任务', exam: '考试成绩', adjust: '教师调整', checkin: '班级打卡', star_game: '星光挑战', auto: '自动奖励', english_match: '英语消消乐', english_dict: '英语默写', duty: '值日', challenge_task: '挑战任务' };
 const XP_LOG_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
 async function fillXpLogClasses() {
   if (!els.xpLogClass) return;
@@ -3399,6 +3572,120 @@ async function queryXpLog() {
         <tbody>${rowsHtml}</tbody>
       </table>
     </div>`;
+}
+
+/* ---------------- v286：计分记录器（回溯依据 + 教师回退；不做审核/确认） ---------------- */
+const SCORE_SRC_LABEL = {
+  star_game: '星光挑战', english_match: '英语消消乐', english_dict: '英语默写',
+  challenge_task: '挑战任务', duty: '值日'
+};
+function ledgerReasonText(reason) {
+  const m = {
+    unauthorized: '登录已失效，请重新登录教师账号',
+    not_found: '记录不存在或已删除',
+    already_revoked: '该记录已经回退过了',
+    no_student: '名单中找不到该学生'
+  };
+  return m[reason] || reason || '操作失败';
+}
+function fmtLedgerTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return esc(String(ts));
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+async function queryScoreLedger() {
+  const cls = els.xpLogClass ? els.xpLogClass.value : '';
+  const stu = els.xpLogStudent ? els.xpLogStudent.value : '';
+  const box = els.ledgerResult;
+  if (!box) return;
+  if (!cls) { toast('请先在上方选择班级'); return; }
+  box.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在加载计分记录…</div>';
+  try {
+    const { data, error } = await supabase.rpc('get_score_ledger', { p_class: cls, p_limit: 200, p_student: stu || '' });
+    if (error) {
+      box.innerHTML = `<div class="banner banner-error">加载失败：${esc(error.message)}（请确认已执行 184 号 SQL，并使用教师账号登录）</div>`;
+      return;
+    }
+    if (!data || data.ok !== true) {
+      box.innerHTML = `<div class="banner banner-error">加载失败：${esc(ledgerReasonText(data && data.reason))}</div>`;
+      return;
+    }
+    renderScoreLedger(data.rows || []);
+  } catch (e) {
+    box.innerHTML = `<div class="banner banner-error">加载失败：${esc((e && e.message) || '网络异常')}</div>`;
+  }
+}
+function renderScoreLedger(rows) {
+  const box = els.ledgerResult;
+  if (!box) return;
+  if (!rows.length) {
+    box.innerHTML = '<div class="banner">暂无计分记录（学生首次计分后会自动登记）</div>';
+    return;
+  }
+  const awarded = rows.filter(r => r.status === 'awarded').length;
+  const revoked = rows.filter(r => r.status === 'revoked').length;
+  const rowsHtml = rows.map(r => {
+    const revokedRow = r.status === 'revoked';
+    const statusHtml = revokedRow
+      ? '<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:#f3f4f6;color:#6b7280;font-size:12px;">已回退</span>' +
+        (r.revoked_at ? `<div class="text-muted" style="font-size:12px;">${fmtLedgerTime(r.revoked_at)}${r.revoked_by ? ' · ' + esc(r.revoked_by) : ''}${r.revoke_reason ? ' · ' + esc(r.revoke_reason) : ''}</div>` : '')
+      : '<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:#e8f5ee;color:#2f6f4f;font-size:12px;">已计分</span>';
+    const op = revokedRow ? '<span class="text-muted">—</span>'
+      : `<button class="btn btn-ghost btn-sm" type="button" data-ledger-revoke="${esc(r.id)}" data-name="${esc(r.student_name)}" data-label="${esc(r.label || '')}" data-amount="${Number(r.amount) || 0}">回退</button>`;
+    const lvl = (r.level_key && (r.source_type === 'star_game' || r.source_type === 'english_match')
+      && !String(r.label || '').includes(String(r.level_key)))
+      ? '<span class="text-muted">（' + esc(r.level_key) + '）</span>' : '';
+    return `<tr>
+      <td style="white-space:nowrap;font-size:13px;">${fmtLedgerTime(r.created_at)}</td>
+      <td><b>${esc(r.student_name)}</b></td>
+      <td>${esc(SCORE_SRC_LABEL[r.source_type] || r.source_type || '')}</td>
+      <td>${esc(r.label || '')}${lvl}</td>
+      <td style="text-align:right;font-weight:600;">${Number(r.amount) || 0}</td>
+      <td style="text-align:center;">${statusHtml}</td>
+      <td style="text-align:center;">${op}</td>
+    </tr>`;
+  }).join('');
+  box.innerHTML = `
+    <div style="margin-bottom:8px;font-size:14px;">
+      共 <b>${rows.length}</b> 条（已计分 ${awarded} · 已回退 ${revoked}）
+      <span class="text-muted">计分记录器只留痕，不承担审核或确认职责</span>
+    </div>
+    <div style="max-height:420px;overflow:auto;border:1px solid var(--line,#e5e7eb);border-radius:8px;">
+      <table style="width:100%;border-collapse:collapse;font-size:14px;">
+        <thead><tr style="background:#f4f4f5;">
+          <th style="padding:8px 10px;text-align:left;">计分时间</th>
+          <th style="padding:8px 10px;text-align:left;">学生</th>
+          <th style="padding:8px 10px;text-align:left;">来源</th>
+          <th style="padding:8px 10px;text-align:left;">项目 / 档位</th>
+          <th style="padding:8px 10px;text-align:right;">星光值</th>
+          <th style="padding:8px 10px;text-align:center;">状态</th>
+          <th style="padding:8px 10px;text-align:center;">操作</th>
+        </tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>`;
+  box.querySelectorAll('[data-ledger-revoke]').forEach(btn => {
+    btn.addEventListener('click', () => revokeLedgerScore(
+      btn.dataset.ledgerRevoke, btn.dataset.name, btn.dataset.label, Number(btn.dataset.amount) || 0));
+  });
+}
+async function revokeLedgerScore(id, name, label, amount) {
+  const why = prompt(
+    `确认回退 ${name} 的「${label}」+${amount} 星光值？\n` +
+    '回退后将扣回星光值并写负向流水，同一任务/档位不会再次计分。\n' +
+    '可填写回退原因（留空＝教师回退）：', '教师回退');
+  if (why === null) return;
+  try {
+    const { data, error } = await supabase.rpc('revoke_score', { p_ledger_id: id, p_reason: String(why || '').slice(0, 200) });
+    if (error) { toast('回退失败：' + error.message); return; }
+    if (!data || data.ok !== true) { toast('回退失败：' + ledgerReasonText(data && data.reason)); return; }
+    toast(`已回退 +${amount}：扣回 ${data.refunded} 星光，当前 ${data.xp} 星光`);
+    invalidateRecCache();
+    queryScoreLedger();
+    if (els.xpLogStudent && els.xpLogStudent.value === name) queryXpLog();
+  } catch (e) { toast('回退失败：' + ((e && e.message) || '网络异常')); }
 }
 
 /* ---------------- v195：虚拟测试学生 ---------------- */
@@ -5071,7 +5358,9 @@ async function cancelDutyDone(id, fallbackName) {
     toast(why);
     return;
   }
-  toast(`已撤销 ${data.student}，扣回 ${data.xp} 星光`);
+  toast(Number(data.xp) > 0
+    ? `已撤销 ${data.student}，扣回 ${data.xp} 星光`
+    : `已撤销 ${data.student}`);
   closeDutyPick();
   loadDutyAdmin({ keepDates: true });
 }

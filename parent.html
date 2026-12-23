@@ -26,7 +26,7 @@ addEventListener('DOMContentLoaded', function () {
   <header class="p-header">
     <div class="p-emoji"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-home"/></svg></div>
     <h1>孩子在校表现查询</h1>
-    <p id="headerHint">输入姓名与出生年月日（8 位）查看</p>
+    <p id="headerHint">输入姓名与出生日期（8 位）或 6 位个人密码查看</p>
   </header>
 
   <div id="configBanner" class="banner banner-error" hidden>
@@ -50,18 +50,19 @@ addEventListener('DOMContentLoaded', function () {
       <input class="input" id="inpStudent" type="text" placeholder="学生姓名" maxlength="20" autocomplete="off">
     </div>
     <div class="field">
-      <label for="inpBirth">出生年月日</label>
-      <input class="input" id="inpBirth" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="8位数，如 20150901" maxlength="8" autocomplete="off">
+      <label for="inpBirth">出生年月日 / 个人密码</label>
+      <input class="input" id="inpBirth" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="8位生日 或 6位个人密码" maxlength="8" autocomplete="off">
     </div>
     <button class="btn btn-primary" id="btnQuery">查询记录</button>
     <div class="qr-entry">
       <button id="btnQrEntry" type="button"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg> 生成查询二维码 / 复制链接</button>
     </div>
+    <button class="btn btn-ghost" id="btnClearCache" type="button" style="margin-top:8px;">清除本机缓存</button>
   </section>
 
   <!-- 查询失败 -->
   <div id="mismatchBanner" class="banner banner-warn" hidden>
-    信息不匹配，请核对姓名与出生年月日
+    信息不匹配，请核对姓名与出生日期（或 6 位个人密码）
   </div>
 
   <!-- 查询结果 -->
@@ -120,7 +121,7 @@ addEventListener('DOMContentLoaded', function () {
     <!-- 家长填写在家表现（仅老师可见） -->
     <div class="home-card">
       <div class="home-head"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-home"/></svg> 给老师留言 · 孩子在家表现</div>
-      <p class="home-note-tip">仅班主任可见</p>
+      <p class="home-note-tip">仅班主任可见 · 日期限最近 7 天</p>
       <div class="home-row">
         <label for="homeDate">日期</label>
         <input type="date" id="homeDate" class="input">
@@ -152,7 +153,7 @@ addEventListener('DOMContentLoaded', function () {
     <div id="qrLoading" class="loading-row" hidden><span class="spinner"></span>正在生成二维码…</div>
     <div id="qrImage" class="qr-box" hidden></div>
     <div class="qr-link" id="qrLink"></div>
-    <p class="qr-tip">发到家长群或打印张贴。<br>家长扫码后填「姓名 + 出生年月日（8位）」查看。</p>
+    <p class="qr-tip">发到家长群或打印张贴。<br>家长扫码后填「姓名 + 出生年月日（8位）」查看；也可手动输入姓名 + 生日或 6 位个人密码。</p>
     <div class="modal-actions">
       <button class="btn btn-ghost" id="btnDownloadQr"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg> 下载二维码</button>
       <button class="btn btn-ghost" id="btnCopyLink">复制链接</button>

@@ -1559,7 +1559,8 @@ html[data-weather] .wall-view{background:transparent}
 .chg-chip input { display:none; }
 .chg-chip.sel { background:#fdf3d7; border-color:#c9a96e; color:#a07d3e; font-weight:600; box-shadow:0 0 0 1px #c9a96e inset; }
 .chg-chip.on { background:#ece4d4; border-color:#d8c4a2; color:#b0a28a; text-decoration:line-through; opacity:.6; cursor:not-allowed; }
-.chg-chip:not(.on):hover { border-color:#c9a96e; color:#a07d3e; }
+.chg-chip.void { background:#f6e7e5; border-color:#e0b4b0; color:#b84c3a; text-decoration:line-through; opacity:.78; cursor:not-allowed; }
+.chg-chip:not(.on):not(.void):hover { border-color:#c9a96e; color:#a07d3e; }
 
 
 /* ===== 榜单弹窗（左雏菊星光值榜 / 右雏菊挑战榜） ===== */

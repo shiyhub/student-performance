@@ -471,6 +471,8 @@ function taskFailText(res) {
   if (why === 'class_mismatch') return '任务不属于本班，请刷新后重试';
   if (why === 'no_student') return '这个名字不在名单里';
   if (why === 'bad_grade') return '评级无效，请重新选择';
+  if (why === 'queue_failed') return '本机存储失败，请清理空间后重试';
+  if (why === 'unregistered') return '该操作暂不支持离线，请联网后重试';
   return '保存失败，请重试';
 }
 
@@ -479,36 +481,66 @@ const WRITE_OK_CHECK = {
   set_student_avatar: d => !!(d && d.ok !== false),
   // v204：教师已评级 / 任务未到日期 / 档位重复 等业务拒绝，不能当成保存成功
   submit_task: d => !!(d && d.ok !== false),
-  confirm_challenge_levels: d => !!(d && d.ok !== false)
+  confirm_challenge_levels: d => !!(d && d.ok !== false),
+  // v287(M1)：这几个接口同样可能返回 {ok:false, reason}，离线重放不能当成功删除
+  submit_today: d => !!(d && d.ok !== false),
+  set_student_frame: d => !!(d && d.ok !== false),
+  set_student_card_theme: d => !!(d && d.ok !== false)
 };
 async function syncRunner(op) {
   const name = op && op.name;
   const handler = WRITE_HANDLERS[name];
   if (!handler) {
     console.error('[syncRunner] 未登记的操作：' + name + '（请补到 WRITE_HANDLERS）');
-    const err = new Error('unregistered_op: ' + name);
-    err.unregistered = true;
-    throw err;
+    return { ok: false, permanent: true, unregistered: true, error: '未登记的离线操作：' + name };
   }
-  const r = await handler(op.params || {});
-  const check = WRITE_OK_CHECK[name];
-  return { ok: !r.error && (!check || check(r.data)), data: r.data, error: r.error };
+  try {
+    const r = await handler(op.params || {});
+    const check = WRITE_OK_CHECK[name];
+    const ok = !r.error && (!check || check(r.data));
+    if (ok) return { ok: true, data: r.data };
+    // 挑战任务：离线重放时可能已被别的设备/老师处理过 → 视为已达成，不进「需处理」
+    if (name === 'confirm_challenge_levels' && r.data && r.data.ok === false &&
+        /没有可新增|已全部达成|已全部/.test(String(r.data.reason || ''))) {
+      return { ok: true, data: r.data, idempotent: true };
+    }
+    const net = !!(r.error && isNetErr(r.error));
+    return {
+      ok: false, data: r.data, error: r.error || new Error('rejected'),
+      reason: (r.data && r.data.reason) || '',
+      network: net, permanent: !net
+    };
+  } catch (e) {
+    const net = isNetErr(e);
+    return { ok: false, error: e, network: net, permanent: !net };
+  }
 }
 // 写操作统一入口：在线直连（网络失败自动入队），离线直接入队；返回 { ok, queued, res }
 async function runWrite(op) {
-  if (!window.Offline || !window.Offline.online) {
-    await window.Offline.enqueue(op);
+  let q;
+  if (!window.Offline) return { ok: false, queued: false, reason: 'queue_failed', res: { ok: false, reason: 'queue_failed' } };
+  if (!window.Offline.online) {
+    q = await window.Offline.enqueue(op);
+    if (!q) return { ok: false, queued: false, reason: 'queue_failed', res: { ok: false, reason: 'queue_failed' } };
     return { ok: true, queued: true };
   }
   try {
     const r = await syncRunner(op);
     if (r.ok) return { ok: true, queued: false, res: r.data };
     // SDK 网络失败不抛异常，而是返回 {data:null,error}（如 'Failed to fetch'）→ 同样自动入队，不丢数据
-    if (isNetErr(r.error)) { await window.Offline.enqueue(op); return { ok: true, queued: true }; }
+    if (r.network) {
+      q = await window.Offline.enqueue(op);
+      if (!q) return { ok: false, queued: false, reason: 'queue_failed', res: r.data };
+      return { ok: true, queued: true };
+    }
     // v204：业务拒绝也把返回体带出去，调用方才能提示具体原因（如教师已评级）
-    return { ok: false, queued: false, res: r.data };
+    return { ok: false, queued: false, res: r.data, reason: r.reason };
   } catch (e) {
-    if (isNetErr(e)) { await window.Offline.enqueue(op); return { ok: true, queued: true }; }
+    if (isNetErr(e)) {
+      q = await window.Offline.enqueue(op);
+      if (!q) return { ok: false, queued: false, reason: 'queue_failed', res: { ok: false, reason: 'queue_failed' } };
+      return { ok: true, queued: true };
+    }
     if (e && e.unregistered) return { ok: false, queued: false, reason: 'unregistered', error: e.message };
     return { ok: false, queued: false };
   }
@@ -517,9 +549,12 @@ async function runWrite(op) {
 async function flushOfflineQueue() {
   if (!window.Offline || !window.Offline.online) return;
   const n = await window.Offline.drain(syncRunner);
+  const c = window.Offline.counts ? await window.Offline.counts() : { pending: 0, dead: 0 };
   if (n > 0) {
-    toast('已同步 ' + n + ' 条离线操作');
+    toast('已同步 ' + n + ' 条离线操作' + (c.dead > 0 ? '；另有 ' + c.dead + ' 条需处理' : ''));
     loadWall(); loadTags(); loadProfile(); loadStudentTask();
+  } else if (c.dead > 0) {
+    toast('有 ' + c.dead + ' 条离线操作需处理，点右下角查看');
   }
 }
 // 离线横幅
@@ -2976,7 +3011,10 @@ async function onChooseFrame(key, btn) {
   const name = els.inpName.value.trim();
   if (!cls || !name) return needIdentity(() => onChooseFrame(key, btn));   // v179
   const wr = await runWrite({ name: 'set_student_frame', params: { p_class: cls, p_student: name, p_frame: key } });
-  if (!wr.ok) { toast('保存失败，请重试'); return; }
+  if (!wr.ok) {
+    toast((wr.res && wr.res.reason === 'not_owned') ? '未拥有，请先兑换' : '保存失败，请重试');
+    return;
+  }
   if (wr.queued) {
     state.myFrame = key;
     const row = currentRosterRow();
@@ -4076,40 +4114,66 @@ async function loadChallengeTasks() {
   const name = els.inpName.value.trim();
   if (!cls || !name) { card.hidden = true; return; }
   let rows = [];
+  // v287(L2)：优先走 RPC 取回 void_levels（已回退/取消作废的档位），旧库无此函数时退回直查
   try {
-    const r = await supabase.from('challenge_task')
-      .select('id,status,title,dim,levels,done_levels,task_date')
-      .eq('class', cls).eq('student_name', name)
-      .neq('status', 'cancelled')
-      .order('task_date', { ascending: false });
-    if (!r.error) rows = r.data || [];
+    const rr = await supabase.rpc('get_student_challenge_tasks', { p_class: cls, p_student: name });
+    if (!rr.error && rr.data && Array.isArray(rr.data.rows)) rows = rr.data.rows;
   } catch (e) {}
+  if (!rows.length) {
+    try {
+      const r = await supabase.from('challenge_task')
+        .select('id,status,title,dim,levels,done_levels,task_date')
+        .eq('class', cls).eq('student_name', name)
+        .neq('status', 'cancelled')
+        .order('task_date', { ascending: false });
+      if (!r.error) rows = r.data || [];
+    } catch (e) {}
+  }
   if (!rows.length) { card.hidden = true; return; }
   card.hidden = false;
   const dimName = { de: '' + I.heart() + '德', zhi: '' + I['book-open']() + '智', ti: '' + I.dumbbell() + '体', mei: '' + I.palette() + '美', lao: '' + I.broom() + '劳' };
   const defaultLevels = CHALLENGE_LEVELS.map(lv => [lv, lv / 5]);
   box.innerHTML = rows.map(t => {
     const scheme = Array.isArray(t.levels) && t.levels.length ? t.levels : defaultLevels;
-    const doneArr = Array.isArray(t.done_levels) ? t.done_levels : [];
-    const doneSet = new Set(doneArr.map(Number));
-    const allDone = t.status === 'done' || (scheme.length > 0 && doneArr.length >= scheme.length);
+    const doneArr = Array.isArray(t.done_levels) ? t.done_levels.map(Number) : [];
+    const voidArr = Array.isArray(t.void_levels) ? t.void_levels.map(Number) : [];
+    const doneSet = new Set(doneArr);
+    const voidSet = new Set(voidArr);
+    // 已作废档位不再算达成，也不允许再勾选（同一档位回退/取消后不可再计分）
+    const effectiveDone = doneArr.filter(x => !voidSet.has(x));
+    const schemeNums = new Set(scheme.map(lv => Number(lv && lv[0])));
+    const voidCount = Array.from(voidSet).filter(x => schemeNums.has(x)).length;
+    const allDone = t.status === 'done' || (scheme.length > 0 && effectiveDone.length >= scheme.length);
+    const hasSelectable = scheme.some(lv => {
+      const n = Number(lv && lv[0]);
+      return !doneSet.has(n) && !voidSet.has(n);
+    });
     const chips = scheme.map((lv) => {
       const lvNum = Number(lv && lv[0]);
-      const xp = Number(lv && lv[1]) || 0;
-      const on = doneSet.has(lvNum);
+      const isVoid = voidSet.has(lvNum);
+      const on = !isVoid && doneSet.has(lvNum);
+      if (isVoid) {
+        return `<span class="chg-chip void" title="该档位已回退/取消，不再计分">${lvNum} 已作废</span>`;
+      }
       return `<label class="chg-chip ${on ? 'on' : ''}">
         <input type="checkbox" value="${lvNum}" ${on ? 'disabled checked' : ''} data-lv="${t.id}">
         ${lvNum}
       </label>`;
     }).join('');
+    const stateText = allDone
+      ? ('' + I.trophy() + ' 全部达成 ' + effectiveDone.length + '/' + scheme.length + (voidCount ? ' · 已作废 ' + voidCount + ' 档' : ''))
+      : ('已达成 ' + effectiveDone.length + '/' + scheme.length + ' 档' + (voidCount ? ' · 已作废 ' + voidCount + ' 档' : ''));
+    const subText = hasSelectable
+      ? (dimName[t.dim] || '') + ' · 勾选本次新达成的档位，可多选一次提交'
+      : (dimName[t.dim] || '') + ' · 已无可提交档位（回退/取消的档位不再计分）';
     return `<div class="today-task-row ${allDone ? 'done' : ''}">
       <div class="today-task-info">
         <span class="today-task-label">${I.trophy()} ${esc(t.title)}</span>
-        <span class="today-task-state ${allDone ? 'ok' : ''}">${allDone ? '' + I.trophy() + ' 全部达成 ' + doneArr.length + '/' + scheme.length : '已达成 ' + doneArr.length + '/' + scheme.length + ' 档'}</span>
+        <span class="today-task-state ${allDone ? 'ok' : ''}">${stateText}</span>
       </div>
-      <div class="today-task-sub">${dimName[t.dim] || ''} · 勾选本次新达成的档位，可多选一次提交</div>
+      <div class="today-task-sub">${subText}</div>
       <div class="chg-chip-box">${chips}</div>
-      ${allDone ? '' : `<div style="margin-top:6px;"><button type="button" class="btn btn-warn btn-sm" data-confirm-challenge="${t.id}">${I['check-circle']()} 提交达成</button></div>`}
+      ${(!allDone && hasSelectable) ? `<div style="margin-top:6px;"><button type="button" class="btn btn-warn btn-sm" data-confirm-challenge="${t.id}">${I['check-circle']()} 提交达成</button></div>` : ''}
     </div>`;
   }).join('');
   // v152.2：勾选档位高亮（未达成档位勾选时点亮，提交后由 .on 置灰覆盖）
@@ -4125,13 +4189,29 @@ async function loadChallengeTasks() {
     btn.disabled = true;
     try {
       const wr = await runWrite({ name: 'confirm_challenge_levels', params: { p_task_id: id, p_levels: lvList } });
-      if (!wr.ok) { toast('提交失败，请重试'); btn.disabled = false; return; }
+      if (!wr.ok) {
+        const rr = wr.res || {};
+        const why = rr.reason || wr.reason || '';
+        if (why === 'queue_failed') toast('本机存储失败，请清理空间后重试');
+        else if (/没有可新增|已全部达成/.test(String(why))) toast('这些档位已经提交过了，同一档位不重复加分');
+        else if (why) toast('提交失败：' + why);
+        else toast('提交失败，请重试');
+        btn.disabled = false;
+        return;
+      }
       if (wr.queued) { toast('已离线保存，联网后自动同步'); loadChallengeTasks(); btn.disabled = false; return; }
       const d = wr.res || {};
-      if (d.ok === false) { toast('提交失败：' + (d.reason || '')); btn.disabled = false; return; }
+      if (d.ok === false) {
+        toast(/没有可新增|已全部达成/.test(String(d.reason || ''))
+          ? '这些档位已经提交过了，同一档位不重复加分'
+          : '提交失败：' + (d.reason || ''));
+        btn.disabled = false;
+        return;
+      }
       sfx.success();
       const newN = (Array.isArray(d.new_levels) ? d.new_levels.length : (lvList.length || 0));
-      toast(`已达成 ${newN} 档，星光值+${d.xp_delta}`);
+      const gain = Number(d.xp_delta || 0);
+      toast(gain > 0 ? `已达成 ${newN} 档，星光值+${gain}` : `已达成 ${newN} 档`);
       loadChallengeTasks();
       updateSubmitStatus();
       if (window.loadWallData) loadWallData();
@@ -5151,8 +5231,10 @@ async function onSubmit() {
     resetSelections();
     renderMoodPreview();
     // 方案A：本地增量更新，不再全量重拉（提交秒级完成）
-    // v128(RSK-08)：以服务端 record_date 为"今日"基准，墙的今日判定与服务端一致
-    if (subRes.record_date) state.serverToday = String(subRes.record_date).slice(0, 10);
+    // v128(RSK-08)：以服务端返回日期为"今日"基准，墙的今日判定与服务端一致
+    // v287(M3)：submit_today 实际返回字段是 date（155 号），同时兼容 record_date
+    const srvDate = subRes.record_date || subRes.date;
+    if (srvDate) state.serverToday = String(srvDate).slice(0, 10);
     mergeLocalRecord(cls, name, items, MOOD_BY_LEVEL(state.moodLevel).key, state.serverToday);
     // 置灰：本次提交的不可重复项直接加入 doneItems（本地），标签区就地重渲染
     items.forEach(it => {
