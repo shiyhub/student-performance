@@ -2902,6 +2902,8 @@
           else if (r && r.reason === 'daily_limit') say('今天已经回收过 ' + num(r.used) + ' 只伙伴了，每天最多回收 ' + num(r.limit) + ' 只');
           else if (r && r.reason === 'no_reset') say('背包里没有基因重置编码器');
           else if (r && r.reason === 'nothing') say('先选一样东西');
+          else if (r && r.reason === 'bad_egg') say('这颗蛋不能回收（克隆蛋不退能量）');
+          else if (r && r.reason === 'bad_pet') say('这只伙伴不在乐园里，刷新后再试');
           else say('回收失败，请稍后再试');
           return null;
         }
