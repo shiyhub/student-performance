@@ -1000,6 +1000,9 @@ $$;
 
 -- 备注：
 -- · 202 不修改 pet_species 数据；普通池过滤 tier='normal'，使净化版天灾
---   （tier='disaster' 且非隐藏）不会被当作普通宠抽到，也进不了隐藏池。
+--   （tier='disaster'）不会被当作普通宠抽到。隐藏档池沿用「is_hidden」过滤。
+-- · 净化版天灾（hundun/qiongqi2/taowu/taotie/xiangliu/fei）按天灾口径处理：
+--   由 203-pet-purified-disaster.sql 把隐藏档池/decode/hatch 改为按档位 tier 判定，
+--   并兜底其 is_hidden=true、enabled=true（请随后执行 203）。
 -- · 货架/购买函数（pet_buy_energy_item / pet_shop_catalog）保持原样；
 --   买蛋经由 trg_pet_egg_preset 自动接入新引擎，无需改动库外函数。
