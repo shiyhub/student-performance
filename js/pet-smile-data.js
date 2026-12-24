@@ -6,7 +6,7 @@
   /* 灾厄版凶兽后三阶段不做微笑：被摸到时改为咆哮（整只前冲，不贴表情帧） */
   g.PET_ROAR = ["dis-hundun-grow","dis-qiongqi2-grow","dis-taowu-grow","dis-taotie-grow","dis-xiangliu-grow","dis-fei-grow","dis-hundun-mature","dis-qiongqi2-mature","dis-taowu-mature","dis-taotie-mature","dis-xiangliu-mature","dis-fei-mature","dis-hundun-ultimate","dis-qiongqi2-ultimate","dis-taowu-ultimate","dis-taotie-ultimate","dis-xiangliu-ultimate","dis-fei-ultimate"];
 
-  /* 龙 / 凤凰 / 麒麟 / 穷奇 / 狻猊重制版：整图 4 帧横排精灵（2048×512，每帧 512），覆盖整个宠物画布；
+  /* 龙 / 凤凰 / 麒麟 / 穷奇 / 狻猊 / 白泽：整图 4 帧横排精灵（2048×512，每帧 512），覆盖整个宠物画布；白泽四阶段各有专属四帧动作；
      files 在 assets/pets/smile/mythic/ 下，多个时每次触发轮换（龙·完全体：振翅 / 咆哮）
      ms = 每步帧时长；一轮 7 步（去程 1→2→3→4 + 回程 3→2→1）播完即撤层，不循环 */
   /* dy = 叠加层相对主图向下的像素补偿（512 画布口径）：精灵帧脚底比主图高 1~17px，补平免得点一下「往上跳」 */
@@ -25,6 +25,10 @@
     "qiongqi-ultimate": { files: ["qiongqi-ultimate-roar"], ms: 150, dy: 0 },
     "suanni-adult":     { files: ["suanni-adult-smile"], ms: 150, dy: 1 },
     "suanni-skin":      { files: ["suanni-skin-prowl"], ms: 150, dy: 1 },
-    "suanni-ultimate":  { files: ["suanni-ultimate-roar"], ms: 150, dy: 1 }
+    "suanni-ultimate":  { files: ["suanni-ultimate-roar"], ms: 150, dy: 1 },
+    "baize-baby":       { files: ["baize-baby-hop"], ms: 150, dy: 0 },
+    "baize-adult":      { files: ["baize-adult-prance"], ms: 150, dy: 0 },
+    "baize-skin":       { files: ["baize-skin-flap"], ms: 150, dy: 0 },
+    "baize-ultimate":   { files: ["baize-ultimate-howl"], ms: 150, dy: 0 }
   };
 })(window);

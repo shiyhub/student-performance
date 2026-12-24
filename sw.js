@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v193';
+const CACHE = 'sp-cache-v194';
 const ASSETS = [
   './',
   './index.html',
@@ -419,6 +419,14 @@ const ASSETS = [
   './assets/plants/oxalis-s.webp',
   './assets/plants/foxtail.webp',
   './assets/plants/foxtail-s.webp',
+  './assets/pets/baize-adult-s.webp',
+  './assets/pets/baize-adult.webp',
+  './assets/pets/baize-baby-s.webp',
+  './assets/pets/baize-baby.webp',
+  './assets/pets/baize-skin-s.webp',
+  './assets/pets/baize-skin.webp',
+  './assets/pets/baize-ultimate-s.webp',
+  './assets/pets/baize-ultimate.webp',
   './assets/pets/cat-black-adult-s.webp',
   './assets/pets/cat-black-adult.webp',
   './assets/pets/cat-black-baby-s.webp',
@@ -843,6 +851,14 @@ const ASSETS = [
   './assets/pets/smile/xiangliu-grow.webp',
   './assets/pets/smile/xiangliu-mature.webp',
   './assets/pets/smile/xiangliu-ultimate.webp',
+  './assets/pets/smile/mythic/baize-adult-prance-s.webp',
+  './assets/pets/smile/mythic/baize-adult-prance.webp',
+  './assets/pets/smile/mythic/baize-baby-hop-s.webp',
+  './assets/pets/smile/mythic/baize-baby-hop.webp',
+  './assets/pets/smile/mythic/baize-skin-flap-s.webp',
+  './assets/pets/smile/mythic/baize-skin-flap.webp',
+  './assets/pets/smile/mythic/baize-ultimate-howl-s.webp',
+  './assets/pets/smile/mythic/baize-ultimate-howl.webp',
   './assets/pets/smile/mythic/dragon-adult-smile-s.webp',
   './assets/pets/smile/mythic/dragon-adult-smile.webp',
   './assets/pets/smile/mythic/dragon-skin-smile-s.webp',
