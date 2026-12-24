@@ -2814,7 +2814,7 @@
       title: '基因重置',
       sub: '<div class="pet-rst">' +
         seatRowHTML(slots) +
-        '<div class="pet-rst-hint">一次最多 2 只；普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。用掉的席位各自冷却 8 小时，没用到的席位不进冷却。</div>' +
+        '<div class="pet-rst-hint">两个席位各自计时：一次最多 2 个，每用 1 个占 1 个席位，该席位 8 小时后自动解锁。普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。</div>' +
         (!slots
           ? '<div class="pet-rst-warn">席位状态没读到，请刷新或稍后再试。</div>'
           : (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '')) +
@@ -2870,7 +2870,7 @@
       tag: '基因重置编码器',
       title: '回收这颗蛋？',
       sub: '<div class="pet-rst">' + seatRowHTML(slots) +
-        '<div class="pet-rst-hint">蛋会消失，换回 <b>+' + num(gain) + '</b> 星宠能量；占一个席位，8 小时后才能再用。</div></div>',
+        '<div class="pet-rst-hint">蛋会消失，换回 <b>+' + num(gain) + '</b> 星宠能量；占一个席位，8 小时后该席位自动解锁。</div></div>',
       actions: [
         { label: '回收', cls: 'btn-primary pet-btn-danger', fn: function () { runRecycle([], [st.pendingEgg]); } },
         { label: '再想想', cls: 'btn-ghost', fn: closeModal }
@@ -2899,7 +2899,6 @@
             say(r.free > 0 ? '只剩 ' + r.free + ' 个席位' : '两个席位都在冷却');
           }
           else if (r && r.reason === 'too_many') say('一次最多 2 个');
-          else if (r && r.reason === 'daily_limit') say('今天已经回收过 ' + num(r.used) + ' 只伙伴了，每天最多回收 ' + num(r.limit) + ' 只');
           else if (r && r.reason === 'no_reset') say('背包里没有基因重置编码器');
           else if (r && r.reason === 'nothing') say('先选一样东西');
           else if (r && r.reason === 'bad_egg') say('这颗蛋不能回收（克隆蛋不退能量）');

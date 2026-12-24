@@ -1,11 +1,14 @@
 -- ============================================================================
--- 205 · 修复「宠物不可回收」（基因重置回收两处服务端 bug）
+-- 205 · 修复「宠物不可回收」+ 重置规则回归两席位计时器
 -- ----------------------------------------------------------------------------
--- 现象 A：白天（北京时间 00:00~08:00）回收宠物被拒：reason='daily_limit'，
---        提示「今天已经回收过 2 只伙伴了」——其实那 2 只是昨天下午回收的。
---        根因：193 的每日上限用 date_trunc('day', now())（UTC 零点切日），
---        而 using at >= UTC 零点；北京时间 00:00~08:00 时 UTC 仍是前一天，
---        前一天 08:00 之后的记录全部算进「今天」。改为 Asia/Shanghai 自然日。
+-- 规则（2026-12-25 确认）：基因重置编码器内置两个席位计时器，各自独立计时；
+--        每次回收（宠物或蛋）占 1 个席位，该席位 8 小时后自动解锁，可再次使用；
+--        不设「每天最多 2 只」之类的每日次数上限。一次最多 2 个（两个席位）。
+-- 现象 A：回收被拒 reason='daily_limit'，提示「今天已经回收过 2 只…」不可回收。
+--        根因：193 额外加了每日 2 只宠物上限，且用 UTC date_trunc('day', now())
+--        切日，北京时间 00:00~08:00 还会把昨天的回收算进今天。
+--        修复：删除每日上限，只保留两个席位各自的 8 小时计时器（pet_reset_slot
+--        每席一行：ready_at > now() 为冷却中，到点即该席位解锁）。
 -- 现象 B：从商店买的蛋（盲盒 / 指定）回收价 0：前端不显示「回收」按钮，
 --        绕过前端直接调 pet_recycle 返回 bad_egg。
 --        根因：线上 pet_buy_energy_item 插 pet_egg_item 时把 cost 硬编码成 0
@@ -16,7 +19,8 @@
 --      取当时实付 unit_price；
 --   2) 找不到订单的盲盒蛋（订单表异常/缺失）退回按当前折后价 shop_price_of 回填；
 --   3) 克隆蛋（cost=0 且无订单）保持 0 —— 设计上克隆蛋不退款。
--- 前端：runRecycle 补 bad_egg / bad_pet 文案。
+-- 前端：runRecycle 去掉 daily_limit 文案、补 bad_egg / bad_pet 文案；
+--       席位数提示改为「两个席位各自 8 小时计时，到点自动解锁」。
 -- 幂等：create or replace + 条件 update，可重复执行。
 -- 依赖：176/193（pet_recycle）、202（pet_egg_item.preset_* 不动）、shop_item/shop_order。
 -- ============================================================================
@@ -32,7 +36,7 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 1) pet_recycle：每日宠物回收上限改为按北京时间自然日
+-- 1) pet_recycle：去掉每日上限，规则回归「两个席位各 8 小时计时器，按席位解锁」
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.pet_recycle(p_class text, p_student text, p_pets text[] DEFAULT '{}'::text[], p_eggs uuid[] DEFAULT '{}'::uuid[])
  RETURNS jsonb
@@ -41,11 +45,6 @@ CREATE OR REPLACE FUNCTION public.pet_recycle(p_class text, p_student text, p_pe
  SET search_path TO 'public'
 AS $function$
 declare
-  c_daily_pets constant int := 2;   -- 每天最多回收 2 只宠物（防止买蛋→孵化→回收套利）
-  v_today_pets int := 0;
-  -- 205：每日上限按北京时间（UTC+8）自然日切；原来 date_trunc('day', now()) 按 UTC，
-  -- 本地 00:00~08:00 期间会把前一天的回收算进「今天」→ 误报 daily_limit（学生体感：宠物不可回收）
-  v_day_start timestamptz := (date_trunc('day', now() at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai');
   v_class text := btrim(coalesce(p_class, ''));
   v_name  text := btrim(coalesce(p_student, ''));
   v_pets  text[] := '{}';
@@ -104,15 +103,8 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'too_many', 'max', 2);
   end if;
 
-  -- 每日宠物回收上限：两席位 8 小时冷却仍可一天回收多轮，这里再按自然日封顶
-  select count(*) into v_today_pets
-    from public.pet_reset_slot
-   where class = v_class and student_name = v_name
-     and ref_kind = 'pet' and at >= v_day_start;
-  if v_today_pets + coalesce(cardinality(v_pets), 0) > c_daily_pets then
-    return jsonb_build_object('ok', false, 'reason', 'daily_limit',
-                              'limit', c_daily_pets, 'used', v_today_pets);
-  end if;
+  -- 205：不设每日次数上限。规则 = 两个内置席位计时器，各自 8 小时；
+  -- 每次回收占 1 席，席位到点（ready_at <= now()）自动解锁；空闲席位不足即 cooling。
 
   -- 可回收的宠物必须真的拥有
   select count(*) into v_take
@@ -459,8 +451,11 @@ declare
   v_buy text;
 begin
   v_src := pg_get_functiondef('public.pet_recycle(text,text,text[],uuid[])'::regprocedure);
-  if position('Asia/Shanghai' in v_src) = 0 then
-    raise exception '205 自检失败：pet_recycle 未按 Asia/Shanghai 切日';
+  if position('daily_limit' in v_src) > 0 or position('c_daily_pets' in v_src) > 0 then
+    raise exception '205 自检失败：pet_recycle 仍有每日次数上限';
+  end if;
+  if position('pet_reset_slot' in v_src) = 0 or position('interval ''8 hours''' in v_src) = 0 then
+    raise exception '205 自检失败：pet_recycle 缺少两席位 8 小时计时逻辑';
   end if;
   v_buy := pg_get_functiondef('public.pet_buy_energy_item(text,text,text,integer)'::regprocedure);
   if position('v_cost)' in v_buy) = 0 or position('returning id into v_eid' in v_buy) = 0 then
