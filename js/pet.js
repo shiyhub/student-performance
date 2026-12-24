@@ -182,6 +182,7 @@
     modalKind: '',     // 当前弹窗类型（空 = 无弹窗）
     bagOpen: false,    // 背包弹窗
     bagTab: 'pets',    // pets 伙伴 / eggs 蛋 / items 道具 / codex 图鉴
+    bagTabShown: '',   // 上一次 renderBag 画出的页签；换页签才把滚动条归零
     tickTimer: 0,      // 孵化倒计时
     shopSeq: 0,
     resetSel: [],      // 重置弹窗里已选中的 pet_key（最多 2）
@@ -1906,6 +1907,7 @@
     }
     /* 蛋数多时默认落在「蛋」页签 */
     if (bagEggCount() > 0) st.bagTab = 'eggs';
+    st.bagTabShown = '';   /* 重新打开背包：滚动条回到顶部 */
     renderBag();
     /* 目录（能量价）与背包并行刷新；图鉴页签再单独读一次，避免串行等待 */
     var jobs = [loadCatalog(true), loadBag()];
@@ -1922,6 +1924,10 @@
 
   function renderBag() {
     if (!el.bagCard) return;
+    /* 同一页签重绘（解析基因 / 刷新背包 / 道具数量变化）保留滚动位置；
+       换页签或重新打开背包才回到顶部。取旧 #petBagBody 的 scrollTop，重绘后恢复。 */
+    var prevBody = $('petBagBody');
+    var keepTop = (prevBody && st.bagTabShown === st.bagTab) ? prevBody.scrollTop : 0;
     var b = st.bag;
     var pets = (b && b.pets) || [];
     var eggs = bagEggs();
@@ -1958,12 +1964,15 @@
         if (st.bagTab === 'codex' && !st.codex) loadCodex().then(function () { renderBagBody(); });
       });
     }
-    renderBagBody();
+    st.bagTabShown = st.bagTab;
+    renderBagBody(keepTop);
   }
 
-  function renderBagBody() {
+  function renderBagBody(keepTop) {
     var box = $('petBagBody');
     if (!box) return;
+    /* 未显式传入时沿用当前滚动位置（loadBag / 图鉴加载 / 倒计时到点等原地重绘） */
+    var top = (typeof keepTop === 'number') ? keepTop : box.scrollTop;
     var b = st.bag;
     if (!b) {
       box.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在打开背包…</div>';
@@ -1975,6 +1984,8 @@
     else if (st.bagTab === 'codex') html = codexHTML();
     else html = bagItemsHTML(b);
     box.innerHTML = html;
+    /* 恢复滚动位置：innerHTML 整块替换会把滚动条打回 0，连续解析多颗蛋时要一直重滑 */
+    if (top > 0) box.scrollTop = top;
 
     /* 伙伴：摆放 / 收回 */
     Array.prototype.forEach.call(box.querySelectorAll('[data-place]'), function (btn) {
