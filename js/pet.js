@@ -75,7 +75,8 @@
   };
 
   /* 回收价目只用于界面预估，实际到账以 pet_recycle 的返回为准
-     回收 = 折价返还：普通 15 能量 + 15 粮食，神话与天灾 25 能量 + 25 粮食（低于盲盒蛋价，回收不再能刷能量） */
+     206 口径：盲盒蛋孵出的宠物（source=egg_blind）一律 10 能量 + 10 粮食；
+     其他来源普通 15 + 15，神话与天灾 25 + 25。优先读服务端下发的 recycle_energy / recycle_food */
   var RESET_PRICE = { normal: 15, mythic: 25, disaster: 25 };
   var RESET_FOOD  = { normal: 15, mythic: 25, disaster: 25 };
   var RESET_COOL = 28800;
@@ -102,6 +103,15 @@
   }
   function resetFood(tier) {
     return RESET_FOOD[String(tier)] || RESET_FOOD.normal;
+  }
+  /* 单只宠物的回收收益：服务端 pet_get_bag 给了 recycle_energy / recycle_food 就用它（盲盒来源 10+10），读不到再按 tier 兜底 */
+  function resetEnergyOf(p) {
+    if (p && p.recycle_energy != null) return num(p.recycle_energy);
+    return resetPrice(p && p.tier);
+  }
+  function resetFoodOf(p) {
+    if (p && p.recycle_food != null) return num(p.recycle_food);
+    return resetFood(p && p.tier);
   }
   /* 乐园只有第一行三个栏位。服务端 165 号补丁是硬上限，这里是兜底与显示 */
   var PARK_MAX = 3;
@@ -2744,7 +2754,7 @@
     var sum = 0;
     (st.resetSel || []).forEach(function (k2) {
       var p = pets.filter(function (x) { return x.pet_key === k2; })[0];
-      if (p) sum += resetPrice(p.tier);
+      if (p) sum += resetEnergyOf(p);
     });
     return sum;
   }
@@ -2754,7 +2764,7 @@
     var sum = 0;
     (st.resetSel || []).forEach(function (k2) {
       var p = pets.filter(function (x) { return x.pet_key === k2; })[0];
-      if (p) sum += resetFood(p.tier);
+      if (p) sum += resetFoodOf(p);
     });
     return sum;
   }
@@ -2814,7 +2824,7 @@
       title: '基因重置',
       sub: '<div class="pet-rst">' +
         seatRowHTML(slots) +
-        '<div class="pet-rst-hint">两个席位各自计时：一次最多 2 个，每用 1 个占 1 个席位，该席位 8 小时后自动解锁。普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。</div>' +
+        '<div class="pet-rst-hint">两个席位各自计时：一次最多 2 个，每用 1 个占 1 个席位，该席位 8 小时后自动解锁。盲盒孵出的每只 10 能量 + 10 粮食；其他普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。</div>' +
         (!slots
           ? '<div class="pet-rst-warn">席位状态没读到，请刷新或稍后再试。</div>'
           : (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '')) +
@@ -2827,7 +2837,7 @@
             '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form, false, p.outfit)) + '" alt="" loading="lazy"></span>' +
             '<span class="pet-rst-txt"><b>' + esc(p.name || p.pet_key) + '</b>' +
               '<em class="t-' + tier + '">' + tierCn + ' · Lv.' + num(p.level) + '</em></span>' +
-            '<span class="pet-rst-gain"><b>+' + resetPrice(p.tier) + '</b> 能量<em>+' + resetFood(p.tier) + ' 粮食</em></span>' +
+            '<span class="pet-rst-gain"><b>+' + resetEnergyOf(p) + '</b> 能量<em>+' + resetFoodOf(p) + ' 粮食</em></span>' +
           '</button>';
         }).join('') + '</div>' +
         '<div class="pet-rst-sum" id="petRstSum">还没选</div>' +
