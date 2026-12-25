@@ -75,7 +75,7 @@
   };
 
   /* 回收价目只用于界面预估，实际到账以 pet_recycle 的返回为准
-     206 口径：盲盒蛋孵出的宠物（source=egg_blind）一律 10 能量 + 10 粮食；
+     207 口径：盲盒蛋孵出的宠物（source=egg_blind）普通 10 能量 + 10 粮食，神话与天灾 20 + 20；
      其他来源普通 15 + 15，神话与天灾 25 + 25。优先读服务端下发的 recycle_energy / recycle_food */
   var RESET_PRICE = { normal: 15, mythic: 25, disaster: 25 };
   var RESET_FOOD  = { normal: 15, mythic: 25, disaster: 25 };
@@ -2824,7 +2824,7 @@
       title: '基因重置',
       sub: '<div class="pet-rst">' +
         seatRowHTML(slots) +
-        '<div class="pet-rst-hint">两个席位各自计时：一次最多 2 个，每用 1 个占 1 个席位，该席位 8 小时后自动解锁。盲盒孵出的每只 10 能量 + 10 粮食；其他普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。</div>' +
+        '<div class="pet-rst-hint">两个席位各自计时：一次最多 2 个，每用 1 个占 1 个席位，该席位 8 小时后自动解锁。盲盒孵出的普通每只 10 能量 + 10 粮食，神话与天灾每只 20 能量 + 20 粮食；其他普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。</div>' +
         (!slots
           ? '<div class="pet-rst-warn">席位状态没读到，请刷新或稍后再试。</div>'
           : (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '')) +
