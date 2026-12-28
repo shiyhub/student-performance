@@ -2478,6 +2478,7 @@ function bindEvents() {
         const row = currentRosterRow();
         if (row && xp != null) row.xp = Number(xp) || 0;
         renderIdentityLevel();
+        paintWalletBalanceColor();
       },
       onReward: d => {
         if (d && d.balance != null) state.wallet.balance = Number(d.balance) || 0;
@@ -2485,6 +2486,7 @@ function bindEvents() {
         if (row && d && d.xp != null) row.xp = d.xp;
         renderIdentityLevel();
         if (els.chWalletLabel) els.chWalletLabel.textContent = `我的星光值：${state.wallet.balance}`;
+        paintWalletBalanceColor();
       }
     });
   }
@@ -2512,6 +2514,7 @@ function bindEvents() {
         renderIdentityLevel();
         if (els.shopWalletLabel) els.shopWalletLabel.textContent = `我的星光值：${state.wallet.balance}`;
         if (els.shopWalletValue) els.shopWalletValue.textContent = state.wallet.balance;
+        paintWalletBalanceColor();
       },
       getShopItems: () => state.shopItems || [],
       getShopMeta: () => state.shopMeta || null,
@@ -3440,6 +3443,17 @@ function shopGroupHTML(key, title, gridHTML) {
     `<div class="shop-grid">${gridHTML}</div></section>`;
 }
 
+/* v210：可消费星光余额为负（回退欠账）时标红，并提示认真表现可抵扣 */
+function paintWalletBalanceColor() {
+  var v = Number(state.wallet && state.wallet.balance) || 0;
+  [els.shopWalletLabel, els.shopWalletValue, els.chWalletLabel].forEach(function (el) {
+    if (!el) return;
+    el.style.color = v < 0 ? '#a93b36' : '';
+    if (v < 0) el.title = '星光值欠账中：认真表现获得星光值可抵扣';
+    else el.removeAttribute('title');
+  });
+}
+
 function renderShop() {
   if (!els.shopGroups) return;
   if (els.shopLoading) els.shopLoading.hidden = true;
@@ -3448,6 +3462,7 @@ function renderShop() {
   if (els.shopWalletValue) els.shopWalletValue.textContent = state.wallet.balance;
   if (els.shopWalletSub) els.shopWalletSub.textContent =
     `累计获得 ${state.wallet.total_earned} · 已消费 ${state.wallet.total_spent}`;
+  paintWalletBalanceColor();
   $$('.shop-tab', els.shopTabs || document).forEach(b =>
     b.classList.toggle('active', b.dataset.shopTab === state.shopTab));
 
@@ -3684,6 +3699,7 @@ async function openChallenge() {
   if (els.challengeBanner) els.challengeBanner.hidden = !!ready;
   window.scrollTo(0, 0);
   if (els.chWalletLabel) els.chWalletLabel.textContent = `我的星光值：${state.wallet.balance || 0}`;
+  paintWalletBalanceColor();
   if (window.StarChallenge) await StarChallenge.open();
   if (typeof Nav !== 'undefined' && Nav.push) Nav.push('challenge');
 }
