@@ -942,6 +942,7 @@
 
   function topBarHTML(h) {
     var food = (h.food || {});
+    var en = homeEnergy(h), fb = num(food.balance);
     return '' +
       '<div class="pet-topbar">' +
         '<div class="pet-brand"><span class="pet-brand-dot"></span>' +
@@ -953,9 +954,11 @@
           '<button type="button" id="petNoticeBtn" class="pet-notice-btn" aria-haspopup="dialog" title="查看本期公告">公告</button>' +
         '</nav>' +
         '<div class="pet-chips">' +
-          '<span class="pet-chip x-energy">星宠能量 <b id="petEnergyNum">' + homeEnergy(h) + '</b></span>' +
+          '<span class="pet-chip x-energy">星宠能量 <b id="petEnergyNum"' +
+            (en < 0 ? ' class="pet-neg" title="星宠能量欠账中：认真表现获得星光值可抵扣"' : '') + '>' + en + '</b></span>' +
           '<button type="button" class="pet-chip-btn" id="petExchangeBtn">兑换</button>' +
-          '<span class="pet-chip x-food">粮食 <b>' + num(food.balance) + '</b></span>' +
+          '<span class="pet-chip x-food">粮食 <b' +
+            (fb < 0 ? ' class="pet-neg" title="粮食欠账中：认真表现获得星光值可抵扣"' : '') + '>' + fb + '</b></span>' +
         '</div>' +
       '</div>';
   }
@@ -1024,8 +1027,9 @@
     '</div>';
 
     /* 三个真实数据（不做假数值） */
+    var sideFood = num((h.food || {}).balance);
     html += '<div class="pet-stats">' +
-      '<div class="pet-stat"><b>' + num((h.food || {}).balance) + '</b><span>粮食</span></div>' +
+      '<div class="pet-stat"><b' + (sideFood < 0 ? ' class="pet-neg" title="粮食欠账中：认真表现获得星光值可抵扣"' : '') + '>' + sideFood + '</b><span>' + (sideFood < 0 ? '粮食·欠账' : '粮食') + '</span></div>' +
       '<div class="pet-stat"><b id="petTouchLeft">' + touchLeft + '<i>/5</i></b><span>今日抚摸</span></div>' +
       '<div class="pet-stat"><b>' + ownedN + '<i>/' + allN + '</i></b><span>伙伴</span></div>' +
     '</div>';
@@ -1124,16 +1128,18 @@
       var canFeed = !max && foodBal >= cost && needFood(p) > 0 && !st.busy && !dizzy;
       html += '<div class="pet-feedbar' + (max ? ' is-max' : '') + '">' +
         '<button type="button" class="pet-feedbtn" id="petFeedBtn"' + (canFeed ? '' : ' disabled') + '>' +
-          (dizzy ? '晕乎乎的' : (max ? '已满级' : (foodBal < cost ? '粮食不够' : '喂食'))) +
+          (dizzy ? '晕乎乎的' : (max ? '已满级' : (foodBal < 0 ? '粮食欠账' : (foodBal < cost ? '粮食不够' : '喂食')))) +
           (dizzy ? '<i>等它缓一缓</i>' : (max ? '' : '<i>一次 ' + cost + ' 粮食</i>')) +
         '</button>' +
         '<div class="pet-feedtip">' +
           (dizzy
             ? '它被点晕啦，等 <b data-dizzy-left>' + dizzyLeft() + '</b> 秒再陪它玩'
             : (max ? '想换换口味？<button type="button" class="pet-linkbtn" data-goto="shop">去商店看看新伙伴</button>'
-              : (foodBal < cost
-                  ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
-                  : '点一下宠物可以摸摸它，它会对你笑'))) +
+              : (foodBal < 0
+                  ? '粮食欠账 <b>' + (-foodBal) + '</b> 份，认真表现获得星光值可抵扣'
+                  : (foodBal < cost
+                      ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
+                      : '点一下宠物可以摸摸它，它会对你笑')))) +
         '</div>' +
       '</div>';
     }

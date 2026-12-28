@@ -2116,3 +2116,6 @@
 @media (prefers-reduced-motion: reduce) {
   #petView .pet-outfitbtn { transition: none; }
 }
+
+/* v209：回退连带星宠能量/粮食欠账 —— 负值标红提醒（认真表现可抵扣） */
+#petView .pet-neg { color: #c0392b !important; }
