@@ -2027,7 +2027,12 @@ function renderIdentityLevel() {
   const cum = row ? (Number(row.xp) || 0) : 0;            // 累计获得星光值
   const bal = Number(state.wallet && state.wallet.balance) || 0;  // 可消费余额
   if (els.identityStar) els.identityStar.textContent = bal;
-  if (els.identityXpText) els.identityXpText.textContent = `累计 ${cum}`;
+  if (els.identityXpText) {
+    els.identityXpText.textContent = `累计 ${cum}`;
+    // v208：负分（乱点扣分）用警示色显示，提醒学生要靠表现加回
+    els.identityXpText.style.color = cum < 0 ? '#a93b36' : '';
+    els.identityXpText.title = cum < 0 ? '当前累计星光值为负，认真表现即可加回' : '';
+  }
   const wrap = document.querySelector('.identity-avatar');
   if (wrap) wrap.classList.remove('frame-l3', 'frame-l4', 'frame-l5');
   applyFrameTo(els.identityAvatarEmoji, row && row.frame);

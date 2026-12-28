@@ -1093,6 +1093,9 @@ function renderRecordList(data, notes) {
   $$('[data-del-rec]', els.recordBox).forEach(btn => {
     btn.addEventListener('click', () => deleteRecord(btn.dataset.delRec));
   });
+  $$('[data-pen-rec]', els.recordBox).forEach(btn => {
+    btn.addEventListener('click', () => deleteRecordPenalty(btn.dataset.penRec, btn.dataset.recClass, btn.dataset.recStudent));
+  });
   $$('[data-del-note]', els.recordBox).forEach(btn => {
     btn.addEventListener('click', () => deleteHomeNote(btn.dataset.delNote));
   });
@@ -1167,7 +1170,39 @@ function renderHomeNotes(notes) {
    学生端不再校验身份（40 人共用白板，效率优先），误填/错人/重复提交由这里兜底：
    撤销 = 快照入库 + 删除（经验/五维/星光由触发器照原逻辑回退）
    恢复 = 按快照插回（触发器重新加分），窗口期内的误操作可原样还原          */
-async function undoRecord(id, reason) {
+/* ---------------- v208：负分机制（乱点扣分） ----------------
+   回退时教师选择「乱点回退/乱点扣分」，手动填额外扣分值（默认 5，1~200 整数），
+   先执行原有回退 RPC，再调 teacher_penalty_apply 额外扣分（可扣成负分，不封底）。
+   普通「撤销/回退」仍只回退原本加的星光，不扣分（避免误伤误填）。 */
+function spotPenaltyReasonText(reason) {
+  const m = {
+    teacher_only: '请先登录教师账号',
+    no_student: '名单中找不到该学生',
+    bad_points: '扣分值需为 1~200 的整数'
+  };
+  return m[reason] || reason || '操作失败';
+}
+async function askSpotPenalty(label) {
+  if (!window.Offline || !window.Offline.online) { toast('乱点扣分需要联网'); return null; }
+  const s = prompt(`【乱点扣分】${label ? label + '\n' : ''}除回退原加分外，额外扣多少星光值？\n（默认 5，可填 1~200 的整数；可扣成负分，学生需努力表现才能加回）`, '5');
+  if (s === null) return null;
+  const n = Number(String(s).trim());
+  if (!Number.isInteger(n) || n < 1 || n > 200) { toast('扣分值需为 1~200 的整数'); return null; }
+  return n;
+}
+async function applySpotPenalty(cls, name, points, reason) {
+  if (!cls || !name || !(points > 0)) { toast('扣分参数不完整'); return null; }
+  try {
+    const { data, error } = await supabase.rpc('teacher_penalty_apply', {
+      p_class: cls, p_student: name, p_points: points, p_reason: reason || ''
+    });
+    if (error) { toast('回退已完成，但额外扣分失败：' + error.message + '（请确认已执行 208 号 SQL，可在学生管理里补扣）'); return null; }
+    if (!data || data.ok !== true) { toast('回退已完成，但额外扣分失败：' + spotPenaltyReasonText(data && data.reason)); return null; }
+    return data;
+  } catch (e) { toast('回退已完成，但额外扣分失败：' + ((e && e.message) || '网络异常')); return null; }
+}
+
+async function undoRecord(id, reason, silent) {
   if (!window.Offline || !window.Offline.online) { toast('撤销需要联网'); return false; }
   const r = await supabase.rpc('teacher_undo_record', { p_record_id: id, p_reason: reason || null });
   if (r.error) { toast('撤销失败：' + r.error.message); return false; }
@@ -1176,8 +1211,8 @@ async function undoRecord(id, reason) {
     toast(d.reason === 'not_found' ? '这条记录已不存在，刷新看看' : '撤销失败，请重试');
     return false;
   }
-  toast(`已撤销${d.student_name ? ' ' + d.student_name : ''}${d.xp_refunded ? '，回退 ' + d.xp_refunded + ' 星光值' : ''}`);
-  return true;
+  if (!silent) toast(`已撤销${d.student_name ? ' ' + d.student_name : ''}${d.xp_refunded ? '，回退 ' + d.xp_refunded + ' 星光值' : ''}`);
+  return d;
 }
 
 async function deleteRecord(id) {
@@ -1186,6 +1221,20 @@ async function deleteRecord(id) {
   invalidateRecCache();
   await loadRecords();
   loadUndoPanel(true);
+}
+
+// v208：乱点回退 = 撤销记录 + 额外扣分（默认 5，可改）
+async function deleteRecordPenalty(id, cls, name) {
+  const pts = await askSpotPenalty('乱点回退：撤销这条表现记录');
+  if (pts === null) return;
+  if (!confirm(`确认对 ${name || '该同学'} 执行乱点回退？\n将撤销这条记录并回退原加分，另外再扣 ${pts} 星光值（可扣成负分，需之后努力表现加回）。`)) return;
+  const d = await undoRecord(id, '乱点扣分', true);
+  if (!d) return;
+  const dd = await applySpotPenalty(d.class || cls, d.student_name || name, pts, '乱点回退（日常表现）');
+  invalidateRecCache();
+  await loadRecords();
+  loadUndoPanel(true);
+  if (dd) toast(`已乱点回退 ${d.student_name || name}：回退 ${d.xp_refunded || 0} + 扣分 ${pts}，当前 ${dd.xp} 星光`);
 }
 
 async function undoRecords(ids) {
@@ -1734,6 +1783,7 @@ function renderRecordCard(r) {
               <span class="rec-tools">
                 <button class="btn btn-ghost btn-sm" data-edit-rec="${r.id}">${I.edit('ico-sm')} 修改</button>
                 <button class="btn btn-ghost btn-sm danger-text" data-del-rec="${r.id}">${I.undo('ico-sm')} 撤销</button>
+                <button class="btn btn-ghost btn-sm danger-text" data-pen-rec="${r.id}" data-rec-class="${esc(r.class || '')}" data-rec-student="${esc(r.student_name || '')}" title="撤销并额外扣分（乱点惩罚）">${I.undo('ico-sm')} 乱点回退</button>
               </span>
             </div>
             <div class="rec-body">
@@ -1826,6 +1876,9 @@ async function loadStudents() {
                      <button type="button" class="btn btn-ghost btn-sm xp-edit" data-xp-id="${s.id}"
                              data-xp-class="${esc(s.class)}" data-xp-name="${esc(s.student_name)}"
                              data-xp-cur="${xp}" title="手动调整该学生星光值">${I.edit('ico-sm')} 调星光值</button>
+                     <button type="button" class="btn btn-ghost btn-sm xp-edit" data-pen-stu="${s.id}"
+                             data-pen-class="${esc(s.class)}" data-pen-name="${esc(s.student_name)}"
+                             title="乱点扣分：额外扣星光值（可扣成负分）" style="color:#a93b36;">扣分</button>
                      <button type="button" class="btn btn-ghost btn-sm stu-qr-btn"
                              data-stu-cls="${esc(s.class)}" data-stu-name="${esc(s.student_name)}"
                              title="设置密码并生成学生个人二维码">${I.key('ico-sm')} 个人码</button>
@@ -1868,10 +1921,10 @@ async function loadStudents() {
   $$('[data-xp-id]', els.studentBox).forEach(btn => {
     btn.addEventListener('click', async () => {
       const cur = Number(btn.dataset.xpCur) || 0;
-      const input = prompt(`给「${btn.dataset.xpName}」设置星光值：\n（当前 ${cur} 点）`, String(cur));
+      const input = prompt(`给「${btn.dataset.xpName}」设置星光值：\n（当前 ${cur} 点；可输入负数，负分需努力表现加回）`, String(cur));
       if (input == null) return;
       const newXp = parseInt(input, 10);
-      if (isNaN(newXp) || newXp < 0) { toast('请输入 0 以上的数字'); return; }
+      if (isNaN(newXp) || newXp > 99999 || newXp < -99999) { toast('请输入 -99999~99999 的整数（可为负数）'); return; }
       // v204：必须带原因，服务端会把差额写进星光流水并留审计记录
       const why = prompt('调整原因（会记入星光流水与审计，可留空）：', '教师手动调整');
       if (why === null) return;
@@ -1890,6 +1943,18 @@ async function loadStudents() {
       toast(`已设为 ${data.xp} 星光值${d ? `（${d > 0 ? '+' : ''}${d} 已记入流水）` : ''}`);
       invalidateRecCache();
       loadStudents();
+    });
+  });
+  // v208：通用乱点扣分（任意来源/兜底补扣；可扣成负分）
+  $$('[data-pen-stu]', els.studentBox).forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const name = btn.dataset.penName, cls = btn.dataset.penClass;
+      const pts = await askSpotPenalty(`给「${name}」扣分`);
+      if (pts === null) return;
+      const why = prompt('扣分原因（会记入星光流水与审计，可留空）：', '乱点扣分');
+      if (why === null) return;
+      const dd = await applySpotPenalty(cls, name, pts, why || '乱点扣分');
+      if (dd) { toast(`已扣 ${pts} 星光：${name} 当前 ${dd.xp} 星光`); invalidateRecCache(); loadStudents(); }
     });
   });
   // 移除某位家长
@@ -2829,6 +2894,7 @@ async function loadPersonalTasks() {
         ${t.status === 'pending' ? `
           <button class="btn btn-warn btn-sm" data-fill-ptask="${t.id}" style="margin-right:6px;">代填</button>` : ''}
           <button class="btn btn-ghost btn-sm" data-del-ptask="${t.id}" style="${t.status === 'done' ? 'color:#c0392b;border-color:#e0b4b0;' : ''}">${t.status === 'done' ? '删除（回退星光值）' : '取消'}</button>
+          ${t.status === 'done' ? `<button class="btn btn-ghost btn-sm danger-text" data-pen-ptask="${t.id}" data-student="${esc(t.student_name || '')}" style="margin-left:4px;" title="删除并额外扣分（乱点惩罚）">乱点回退</button>` : ''}
       </div>
     </div>`).join('');
   box.querySelectorAll('[data-fill-ptask]').forEach(btn => btn.addEventListener('click', async () => {
@@ -2849,6 +2915,21 @@ async function loadPersonalTasks() {
     if (d2.ok === false) { toast('删除失败：' + (d2.reason || '')); return; }
     const refund2 = Number(d2.refund_xp) || 0;
     toast(wr.queued ? '已离线保存，联网后同步' : (refund2 ? '已删除，回退星光值 ' + refund2 + 'xp' : '已删除'));
+    loadPersonalTasks();
+  }));
+  box.querySelectorAll('[data-pen-ptask]').forEach(btn => btn.addEventListener('click', async () => {
+    const name = btn.dataset.student || '';
+    const cls = els.personalTaskClass ? els.personalTaskClass.value : '';
+    const pts = await askSpotPenalty('乱点回退：个人任务完成');
+    if (pts === null) return;
+    if (!confirm(`确认对 ${name || '该同学'} 的个人任务执行乱点回退？\n将删除该任务并回退已加星光，另外再扣 ${pts} 星光值（可扣成负分）。`)) return;
+    const wr = await runWrite({ name: 'delete_personal_task', params: { p_task_id: btn.dataset.penPtask } });
+    if (!wr.ok) { toast('删除失败，请重试'); return; }
+    const d2 = wr.res || {};
+    if (d2.ok === false) { toast('删除失败：' + (d2.reason || '')); return; }
+    const refund2 = Number(d2.refund_xp) || 0;
+    const dd = await applySpotPenalty(d2.class || cls, d2.student_name || name, pts, '乱点回退（个人任务）');
+    toast(dd ? `已乱点回退 ${name}：回退 ${refund2} + 扣分 ${pts}，当前 ${dd.xp} 星光` : '已删除（额外扣分未成功，可在学生管理补扣）');
     loadPersonalTasks();
   }));
   box.querySelectorAll('input[data-sel-ptask]').forEach(cb => cb.addEventListener('change', refreshPtaskSel));
@@ -3038,6 +3119,7 @@ async function loadChallengeTasks() {
             <span>档位 ${(Array.isArray(sub.levels) ? sub.levels : []).map(Number).join(',') || '—'}</span>
             <span style="color:#a07d3e;">+${Number(sub.xp) || 0}xp</span>
             <button class="btn btn-warn btn-sm" data-cancel-sub="${sub.id}" style="margin-left:auto;padding:2px 8px;">取消本次（回退）</button>
+            <button class="btn btn-ghost btn-sm danger-text" data-pen-sub="${sub.id}" data-sub-class="${esc(t.class || '')}" data-sub-name="${esc(t.student_name || '')}" data-sub-xp="${Number(sub.xp) || 0}" style="padding:2px 8px;" title="取消填报并额外扣分（乱点惩罚）">乱点回退</button>
           </div>`).join('')}
       </div>` : ''}
     </div>`;
@@ -3054,6 +3136,21 @@ async function loadChallengeTasks() {
     if (d4.ok === false) { toast('取消失败：' + (d4.reason || '')); return; }
     const refund4 = Number(d4.refund_xp) || 0;
     toast(refund4 ? '已取消本次填报，回退 ' + refund4 + 'xp' : '已取消本次填报');
+    loadChallengeTasks();
+  }));
+  box.querySelectorAll('[data-pen-sub]').forEach(btn => btn.addEventListener('click', async () => {
+    const name = btn.dataset.subName || '';
+    const cls = btn.dataset.subClass || (document.getElementById('challengeClass') ? document.getElementById('challengeClass').value : '');
+    const pts = await askSpotPenalty('乱点回退：取消挑战填报');
+    if (pts === null) return;
+    if (!confirm(`确认对 ${name || '该同学'} 的本次挑战填报执行乱点回退？\n将取消填报并回退已加星光，另外再扣 ${pts} 星光值（可扣成负分）。`)) return;
+    const wr = await runWrite({ name: 'cancel_challenge_submission', params: { p_submission_id: btn.dataset.penSub } });
+    if (!wr.ok) { toast('取消失败，请重试'); return; }
+    const d4 = wr.res || {};
+    if (d4.ok === false) { toast('取消失败：' + (d4.reason || '')); return; }
+    const refund4 = Number(d4.refund_xp) || 0;
+    const dd = await applySpotPenalty(cls, name, pts, '乱点回退（挑战任务）');
+    toast(dd ? `已乱点回退 ${name}：回退 ${refund4} + 扣分 ${pts}，当前 ${dd.xp} 星光` : '已取消本次填报（额外扣分未成功，可在学生管理补扣）');
     loadChallengeTasks();
   }));
   box.querySelectorAll('[data-del-challenge]').forEach(btn => btn.addEventListener('click', async () => {
@@ -3633,7 +3730,8 @@ function renderScoreLedger(rows) {
         (r.revoked_at ? `<div class="text-muted" style="font-size:12px;">${fmtLedgerTime(r.revoked_at)}${r.revoked_by ? ' · ' + esc(r.revoked_by) : ''}${r.revoke_reason ? ' · ' + esc(r.revoke_reason) : ''}</div>` : '')
       : '<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:#e8f5ee;color:#2f6f4f;font-size:12px;">已计分</span>';
     const op = revokedRow ? '<span class="text-muted">—</span>'
-      : `<button class="btn btn-ghost btn-sm" type="button" data-ledger-revoke="${esc(r.id)}" data-name="${esc(r.student_name)}" data-label="${esc(r.label || '')}" data-amount="${Number(r.amount) || 0}">回退</button>`;
+      : `<button class="btn btn-ghost btn-sm" type="button" data-ledger-revoke="${esc(r.id)}" data-name="${esc(r.student_name)}" data-label="${esc(r.label || '')}" data-amount="${Number(r.amount) || 0}">回退</button>
+         <button class="btn btn-ghost btn-sm danger-text" type="button" data-ledger-penalty="${esc(r.id)}" data-class="${esc(r.class || '')}" data-name="${esc(r.student_name)}" data-label="${esc(r.label || '')}" data-amount="${Number(r.amount) || 0}" title="回退并额外扣分（乱点惩罚）">乱点回退</button>`;
     const lvl = (r.level_key && (r.source_type === 'star_game' || r.source_type === 'english_match')
       && !String(r.label || '').includes(String(r.level_key)))
       ? '<span class="text-muted">（' + esc(r.level_key) + '）</span>' : '';
@@ -3670,6 +3768,26 @@ function renderScoreLedger(rows) {
     btn.addEventListener('click', () => revokeLedgerScore(
       btn.dataset.ledgerRevoke, btn.dataset.name, btn.dataset.label, Number(btn.dataset.amount) || 0));
   });
+  box.querySelectorAll('[data-ledger-penalty]').forEach(btn => {
+    btn.addEventListener('click', () => penaltyLedgerScore(
+      btn.dataset.ledgerPenalty, btn.dataset.class, btn.dataset.name, btn.dataset.label, Number(btn.dataset.amount) || 0));
+  });
+}
+// v208：乱点回退 = 记录器回退 + 额外扣分（默认 5，可改）
+async function penaltyLedgerScore(id, cls, name, label, amount) {
+  const pts = await askSpotPenalty('乱点回退：' + (label || '计分记录'));
+  if (pts === null) return;
+  if (!confirm(`确认对 ${name} 的「${label || '计分记录'}」执行乱点回退？\n将回退 +${amount} 星光，并额外扣 ${pts} 星光（可扣成负分，需之后努力表现加回）。`)) return;
+  try {
+    const { data, error } = await supabase.rpc('revoke_score', { p_ledger_id: id, p_reason: '乱点扣分' });
+    if (error) { toast('回退失败：' + error.message); return; }
+    if (!data || data.ok !== true) { toast('回退失败：' + ledgerReasonText(data && data.reason)); return; }
+    const dd = await applySpotPenalty(cls, name, pts, '乱点回退（' + (label || '计分记录') + '）');
+    invalidateRecCache();
+    queryScoreLedger();
+    if (els.xpLogStudent && els.xpLogStudent.value === name) queryXpLog();
+    if (dd) toast(`已乱点回退 ${name}：回退 ${data.refunded} + 扣分 ${pts}，当前 ${dd.xp} 星光`);
+  } catch (e) { toast('回退失败：' + ((e && e.message) || '网络异常')); }
 }
 async function revokeLedgerScore(id, name, label, amount) {
   const why = prompt(
@@ -4703,7 +4821,7 @@ function bindCheckinAdmin() {
   document.getElementById('checkinDayBox').addEventListener('click', e => {
     const chip = e.target.closest('.ck-chip');
     if (!chip) return;
-    cancelCheckinLog(chip.dataset.id, chip.dataset.name, chip.dataset.item);
+    cancelCheckinLog(chip.dataset.id, chip.dataset.name, chip.dataset.item, chip.dataset.pen === '1');
   });
 }
 
@@ -4799,7 +4917,7 @@ function renderCheckinDayBox() {
         <span class="text-muted">+${Number(g.xp) || 0} 星光 · ${Number(g.cnt) || 0} 人</span>
       </div>
       <div class="ck-day-names">
-        ${(g.students || []).map(s => `<button class="ck-chip" type="button" data-id="${esc(s.id)}" data-name="${esc(s.name)}" data-item="${esc(g.name)}" title="点击撤销这条">${esc(s.name)}</button>`).join('')}
+        ${(g.students || []).map(s => `<span class="ck-chip-pair" style="display:inline-flex;gap:2px;align-items:center;margin:2px 4px 2px 0;"><button class="ck-chip" type="button" data-id="${esc(s.id)}" data-name="${esc(s.name)}" data-item="${esc(g.name)}" title="点击撤销这条">${esc(s.name)}</button><button class="ck-chip" type="button" data-id="${esc(s.id)}" data-name="${esc(s.name)}" data-item="${esc(g.name)}" data-pen="1" title="乱点回退：撤销并额外扣分" style="background:#fdecea;color:#a93b36;border-color:#e0b4b0;padding:0 6px;">乱点扣分</button></span>`).join('')}
       </div>
     </div>`).join('');
 }
@@ -4945,6 +5063,8 @@ function bindDutyAdmin() {
     if (stu) { toggleDutyPick(stu.dataset.pickStu); return; }
     const undo = e.target.closest('[data-pick-undo]');
     if (undo) { cancelDutyDone(undo.dataset.pickUndo, undo.dataset.name); return; }
+    const pen = e.target.closest('[data-pick-pen]');
+    if (pen) { cancelDutyDone(pen.dataset.pickPen, pen.dataset.name, true); return; }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && dutyCkState.pick) closeDutyPick();
@@ -5236,7 +5356,8 @@ function renderDutyPick() {
   if (foot) {
     const doneHTML = (pk.done || []).map(n => {
       const rid = pk.doneIds ? pk.doneIds[n] : '';
-      return `<button type="button" class="duty-undo-chip" data-pick-undo="${esc(rid || '')}" data-name="${esc(n)}" title="撤销完成并扣回星光">${esc(n)} 已完成 · 撤销</button>`;
+      return `<button type="button" class="duty-undo-chip" data-pick-undo="${esc(rid || '')}" data-name="${esc(n)}" title="撤销完成并扣回星光">${esc(n)} 已完成 · 撤销</button>` +
+        `<button type="button" class="duty-undo-chip" data-pick-pen="${esc(rid || '')}" data-name="${esc(n)}" title="乱点回退：撤销完成并额外扣分" style="margin-left:4px;background:#fdecea;color:#a93b36;border-color:#e0b4b0;">${esc(n)} · 乱点扣分</button>`;
     }).join('');
     foot.innerHTML = doneHTML
       ? `<div class="duty-pick-done"><span class="text-muted">已完成（点撤销会扣回星光）：</span>${doneHTML}</div>`
@@ -5345,9 +5466,16 @@ async function onAddDutyProject(e) {
   loadDutyAdmin({ keepDates: true });
 }
 
-async function cancelDutyDone(id, fallbackName) {
+async function cancelDutyDone(id, fallbackName, withPenalty) {
   if (!id) { toast(`没读到${fallbackName ? '「' + fallbackName + '」' : ''}这条完成记录，关闭后重新打开格子再试`); return; }
-  if (!confirm('撤销这条完成记录？\n这名同学加上的星光会一并扣回。')) return;
+  let pts = null;
+  if (withPenalty) {
+    pts = await askSpotPenalty('乱点回退：值日完成');
+    if (pts === null) return;
+    if (!confirm(`确认对 ${fallbackName || '该同学'} 的值日完成执行乱点回退？\n将撤销完成并扣回原加分，另外再扣 ${pts} 星光值（可扣成负分）。`)) return;
+  } else {
+    if (!confirm('撤销这条完成记录？\n这名同学加上的星光会一并扣回。')) return;
+  }
   const { data, error } = await supabase.rpc('cancel_duty_done', { p_id: id });
   if (error) { toast('撤销失败：' + error.message); return; }
   if (!data || !data.ok) {
@@ -5358,9 +5486,15 @@ async function cancelDutyDone(id, fallbackName) {
     toast(why);
     return;
   }
-  toast(Number(data.xp) > 0
-    ? `已撤销 ${data.student}，扣回 ${data.xp} 星光`
-    : `已撤销 ${data.student}`);
+  if (withPenalty) {
+    const dd = await applySpotPenalty(dutyCls(), data.student || fallbackName, pts, '乱点回退（值日完成）');
+    if (dd) toast(`已乱点回退 ${data.student || fallbackName}：扣回 ${data.xp || 0} + 扣分 ${pts}，当前 ${dd.xp} 星光`);
+    else toast('已撤销完成（额外扣分未成功，可在学生管理补扣）');
+  } else {
+    toast(Number(data.xp) > 0
+      ? `已撤销 ${data.student}，扣回 ${data.xp} 星光`
+      : `已撤销 ${data.student}`);
+  }
   closeDutyPick();
   loadDutyAdmin({ keepDates: true });
 }
@@ -5439,13 +5573,28 @@ async function onAddCheckinItem(e) {
   loadCheckinAdmin();
 }
 
-async function cancelCheckinLog(id, name, item) {
+async function cancelCheckinLog(id, name, item, withPenalty) {
   if (!id) return;
-  if (!confirm(`撤销「${item}」里 ${name} 的这条记录？\n这一条加上的星光值会一并扣回。`)) return;
+  let pts = null;
+  if (withPenalty) {
+    pts = await askSpotPenalty('乱点回退：班级打卡');
+    if (pts === null) return;
+    if (!confirm(`确认对 ${name} 的「${item}」打卡执行乱点回退？\n将撤销记录并扣回原加分，另外再扣 ${pts} 星光值（可扣成负分）。`)) return;
+  } else {
+    if (!confirm(`撤销「${item}」里 ${name} 的这条记录？\n这一条加上的星光值会一并扣回。`)) return;
+  }
   const { data, error } = await supabase.rpc('cancel_checkin', { p_id: id });
   if (error) { toast('撤销失败：' + error.message); return; }
   if (!data || !data.ok) { toast('撤销失败'); return; }
-  toast(`已撤销 ${name}，扣回 ${data.xp} 星光`);
+  if (withPenalty) {
+    const clsEl = document.getElementById('checkinClass');
+    const cls = document.getElementById('checkinClass') ? clsEl.value : '';
+    const dd = await applySpotPenalty(cls, name, pts, '乱点回退（班级打卡）');
+    if (dd) toast(`已乱点回退 ${name}：扣回 ${data.xp || 0} + 扣分 ${pts}，当前 ${dd.xp} 星光`);
+    else toast('已撤销打卡（额外扣分未成功，可在学生管理补扣）');
+  } else {
+    toast(`已撤销 ${name}，扣回 ${data.xp} 星光`);
+  }
   loadCheckinAdmin();
 }
 
