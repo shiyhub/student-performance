@@ -778,6 +778,121 @@ const state = {
 };
 
 /* =====================================================================
+ * v288：账号墙 —— 单一账号状态 + 切换序号（epoch）
+ *   墙 = 账号墙：每张学生卡 = 一个独立账号（班级 + 姓名，主键优先用名单行 id）。
+ *   姓名 / 头像 / 头像框 / 累计 / 余额 只从 ACCOUNT 这一份状态渲染；
+ *   所有异步加载与保存在发起时领一张 ticket，回包若 epoch 已变就直接丢弃，
+ *   杜绝"切到 B 后 A 的迟到响应把头像、头像框、余额盖回来"。
+ * ===================================================================== */
+const ACCOUNT = {
+  key: '',        // 'id:<名单行id>' 优先，回落 'nm:<班级>|<姓名>'
+  id: null,
+  cls: '',
+  name: '',
+  epoch: 0,       // 每次切换 / 清空 +1：异步回包只认自己那一轮
+  editSeq: 0      // 本账号改过头像/头像框/主题后 +1：迟到的 profile 不覆盖刚选的新装扮
+};
+function accountTicket() {
+  return { ep: ACCOUNT.epoch, cls: ACCOUNT.cls, name: ACCOUNT.name, edit: ACCOUNT.editSeq };
+}
+function accountStill(t) {
+  return !!t && t.ep === ACCOUNT.epoch && t.cls === ACCOUNT.cls && t.name === ACCOUNT.name;
+}
+function accountName() {
+  return ACCOUNT.name || (els.inpName && els.inpName.value || '').trim();
+}
+function accountClass() {
+  return ACCOUNT.cls || (els.inpClass && els.inpClass.value || '').trim();
+}
+function writeIdentityStorage(cls, name) {
+  try { localStorage.setItem('sp_identity', JSON.stringify({ class: cls || '', studentName: name || '' })); } catch (e) {}
+}
+// 账号主键：名单行带 id 时用它（跨班级/改名都稳定），否则用 班级+姓名
+function _syncAccountKey() {
+  if (!ACCOUNT.name) { ACCOUNT.key = ''; ACCOUNT.id = null; return; }
+  const row = (state.roster || []).find(s => s && s.student_name === ACCOUNT.name && (!ACCOUNT.cls || s.class === ACCOUNT.cls))
+           || (state.roster || []).find(s => s && s.student_name === ACCOUNT.name);
+  ACCOUNT.id = row && row.id != null ? row.id : null;
+  ACCOUNT.key = (row && row.id != null && row.id !== '') ? ('id:' + row.id) : ('nm:' + ACCOUNT.cls + '|' + ACCOUNT.name);
+}
+// 切换账号瞬间：关掉会“把选择写到当前账号”的账号专属弹层，防止旧弹窗把上一位的选择戴到新账号
+function dismissAccountOverlays() {
+  try { if (els.avatarModal) els.avatarModal.classList.remove('show'); } catch (e) {}
+  try {
+    if (els.frameView && !els.frameView.hidden) {
+      els.frameView.hidden = true;
+      if (els.formView) els.formView.hidden = false;
+    }
+  } catch (e) {}
+}
+// 账号身份一次性重绘：姓名 + 头像 + 头像框 + 累计/余额 同一帧画完（只读 ACCOUNT / 种子名单）
+function renderAccountIdentity() {
+  renderIdentityName();
+  renderMoodPreview();   // 内部走 currentAvatar() + renderIdentityLevel()（头像框）
+}
+// 仅清身份（测试学生被清洗时用）：不写 sp_identity，由调用方处理
+function clearAccountIdentity() {
+  ACCOUNT.epoch++;
+  ACCOUNT.cls = (els.inpClass && els.inpClass.value || ACCOUNT.cls || '').trim();
+  ACCOUNT.name = '';
+  ACCOUNT.key = '';
+  ACCOUNT.id = null;
+  ACCOUNT.editSeq = 0;
+  if (els.inpName) els.inpName.value = '';
+  state.myAvatar = null;
+  state.myFrame = null;
+  state.profile = null;
+  state.myCardTheme = null;
+  renderAccountIdentity();
+}
+// 启动时把本机记住的身份灌进 ACCOUNT（不触发任何网络加载）
+function syncAccountFromDom() {
+  const cls = (els.inpClass && els.inpClass.value || '').trim();
+  const name = (els.inpName && els.inpName.value || '').trim();
+  ACCOUNT.cls = cls;
+  ACCOUNT.name = name;
+  ACCOUNT.editSeq = 0;
+  _syncAccountKey();
+  renderIdentityName();
+}
+/* 全站唯一切换入口：卡片点击 / 座位表换人 / 姓名选择器 / 挑战换人 / 宠物切换 / 打卡都走这里 */
+function switchAccount(cls, name, opts) {
+  cls = String(cls || '').trim();
+  name = String(name || '').trim();
+  if (!cls || !name) return false;
+  const o = opts || {};
+  const same = ACCOUNT.cls === cls && ACCOUNT.name === name && !!ACCOUNT.key;
+  if (!same || o.force) {
+    ACCOUNT.epoch++;
+    ACCOUNT.cls = cls;
+    ACCOUNT.name = name;
+    ACCOUNT.editSeq = 0;
+    // 清掉上一位的临时编辑层与详情快照：余额/装扮/档案绝不允许跨账号残留
+    state.myAvatar = null;
+    state.myFrame = null;
+    state.profile = null;
+    state.myCardTheme = null;
+    state.wallet = { balance: 0, total_earned: 0, total_spent: 0 };
+    state.owned = { avatar: new Set(), frame: new Set(['none']), theme: new Set() };
+    state.shopItems = [];
+    state.doneItems = {};
+    state.detailName = '';
+    dismissAccountOverlays();
+  }
+  // 受控镜像：隐藏域 / 当前班级只在账号模块里跟着一起改
+  state.currentClass = cls;
+  if (els.inpClass) els.inpClass.value = cls;
+  if (els.inpName) els.inpName.value = name;
+  if (els.wallClass && Array.from(els.wallClass.options || []).some(x => x.value === cls)) els.wallClass.value = cls;
+  writeIdentityStorage(cls, name);
+  _syncAccountKey();
+  // 同步首帧：用名单种子把姓名/头像/头像框/累计一次画对，不等网络
+  renderAccountIdentity();
+  if (!same || o.force || o.refresh) refreshForIdentity();
+  return true;
+}
+
+/* =====================================================================
  * v116：任务区折叠 + 区内滚动
  *   ① 每块任务卡标题右侧加折叠按钮，折叠状态记在 localStorage；
  *   ② 内容区默认显示约 5 行（矮屏 4 行），超出在卡内滚动；
@@ -1308,23 +1423,15 @@ function renderPickerGrid() {
   $$('[data-np]', grid).forEach(b => b.addEventListener('click', () => pickName(b.dataset.np)));
 }
 
-// 选中填写人：写表单隐藏域 + 记住本机 + 刷新该生数据
+// 选中填写人：统一走账号模块（写受控镜像 + 同帧重绘 + 并发刷新该账号资料）
 function pickName(name) {
   const nm = String(name || '').trim();
   if (!nm) return;
   const cls = pickerClass || state.currentClass;
   const clsChanged = !!cls && cls !== state.currentClass;
-  if (cls) {
-    state.currentClass = cls;
-    els.inpClass.value = cls;
-    if (els.wallClass) els.wallClass.value = cls;
-  }
-  els.inpName.value = nm;
-  try { localStorage.setItem('sp_identity', JSON.stringify({ class: els.inpClass.value, studentName: nm })); } catch (e) {}
   const cb = state._pickerCb;
   closeNamePicker();
-  renderIdentityName();
-  refreshForIdentity();
+  switchAccount(cls, nm);
   if (typeof cb === 'function') { try { cb(nm); } catch (e) {} }
   if (clsChanged) loadWall();   // 换了班级：墙上的名单也要跟着换
   sfx.tap();
@@ -1332,8 +1439,8 @@ function pickName(name) {
 
 // 表单身份条：当前填写人一目了然，点一下即可换人
 function renderIdentityName() {
-  const nm = (els.inpName && els.inpName.value || '').trim();
-  const cls = (els.inpClass && els.inpClass.value || '').trim();
+  const nm = ACCOUNT.name || (els.inpName && els.inpName.value || '').trim();
+  const cls = ACCOUNT.cls || (els.inpClass && els.inpClass.value || '').trim();
   const nEl = document.getElementById('idWhoName');
   const cEl = document.getElementById('idWhoClass');
   const btn = document.getElementById('btnPickMe');
@@ -1342,13 +1449,20 @@ function renderIdentityName() {
   if (btn) btn.classList.toggle('is-empty', !nm);
 }
 
-// 换了填写人后，把依赖身份的卡片按新身份刷新一遍
+// 换了填写人后，把依赖身份的卡片按新身份刷新一遍（仅在 switchAccount 内调用）
 function refreshForIdentity() {
-  if (!els.inpName || !els.inpName.value.trim()) return;
+  if (!ACCOUNT.name) return;
   if (els.formView && !els.formView.hidden) {
     loadProfile(); loadWallet(); loadShopCatalog();
     loadStudentTask(); loadPastTasks(); updateSubmitStatus();
     loadTodayTasks(); loadPersonalTasks(); loadChallengeTasks();
+    // v288：该账号的“今日已提交项”也必须跟着换，否则标签置灰状态会沿用上一位
+    if (state.tags && state.tags.length) {
+      loadDoneItems().then(() => {
+        if (!ACCOUNT.name) return;
+        renderTagGrid(); updateMood();
+      });
+    }
   }
   if (els.shopView && !els.shopView.hidden) {
     Promise.resolve(loadWallet())
@@ -1409,7 +1523,7 @@ function sanitizeIdentity() {
   if (state.readonly) return;                     // 老师预览（只读）模式不动身份
   const nm = (els.inpName && els.inpName.value || '').trim();
   if (!nm || !isTestStudentName(state.currentClass, nm)) return;
-  els.inpName.value = '';
+  clearAccountIdentity();
   try {
     const o = JSON.parse(localStorage.getItem('sp_identity') || '{}');
     if (o && String(o.studentName || '').trim() === nm) {
@@ -1417,7 +1531,6 @@ function sanitizeIdentity() {
       localStorage.setItem('sp_identity', JSON.stringify(o));
     }
   } catch (e) {}
-  renderIdentityName();
   if (els.petView && !els.petView.hidden) {
     try { if (window.PetPark && window.PetPark.close) window.PetPark.close(); } catch (e) {}
     els.petView.hidden = true;
@@ -1603,6 +1716,7 @@ function classLevelOf(xp) {
 }
 
 function renderWall() {
+  _syncAccountKey();   // v288：名单刷新后同步当前账号的主键（id 可能刚从网络拿到）
   const recs = state.records;
   // v128(RSK-08)：今日判定以服务端日期为准（提交后校正），设备日期错误不导致错日
   const today = state.serverToday || todayStr();
@@ -1705,7 +1819,9 @@ function renderWall() {
     // v173：个人卡片主题（未购买则不渲染角饰层）
     const ct = (s.card_theme && CARD_THEMES.some(t => t.key === s.card_theme)) ? s.card_theme : '';
     const ctAttr = ct ? ` data-ct="${ct}"` : '';
-    html += `<button class="mate${rank ? ` rank-${rank}` : ''}"${ctAttr} data-detail="${esc(s.student_name)}">
+    // v288：卡片绑定账号主键（优先名单行 id；没 id 时回落 班级+姓名），点击即进入该账号
+    const accKey = (s.id != null && s.id !== '') ? ('id:' + s.id) : ('nm:' + (state.currentClass || '') + '|' + s.student_name);
+    html += `<button class="mate${rank ? ` rank-${rank}` : ''}"${ctAttr} data-account="${esc(accKey)}" data-detail="${esc(s.student_name)}">
         ${ct ? cardThemeHTML(ct) : ''}
         ${rank ? `<span class="rank-corner"><i>${rank}</i></span><span class="rank-corner rank-corner-br"></span>` : ''}
         <span class="mate-avatar${ringCls}${frameCls}${AVATAR_PARTICLES[av.key] ? ' ap-breathe' : ''} ${av.kind === 'img' ? 'is-img' : ''}" style="background:${av.bg};${AVATAR_PARTICLES[av.key] ? `--glow:${AVATAR_PARTICLES[av.key].glow};` : ''}">${avatarInner(av)}${avatarParticlesHTML(s.avatar)}${frameParticlesHTML(s.frame)}</span>
@@ -1959,22 +2075,29 @@ function paintAvatar(el, av) {
   attachAvatarFx(el, av.key);
 }
 
-// 当前表单里"这个学生"的头像：优先本次选择，其次名单里已保存的，最后按姓名分配
+// 当前账号的头像：优先本次选择，其次名单里已保存的，最后按姓名分配
 function currentAvatar() {
-  const name = (els.inpName && els.inpName.value || '').trim();
-  if (state.myAvatar) return avatarForName(name || '我', state.myAvatar);
+  const name = accountName() || '我';
+  if (state.myAvatar) return avatarForName(name, state.myAvatar);
   const row = currentRosterRow();
-  return avatarForName(name || '我', row && row.avatar);
+  return avatarForName(name, row && row.avatar);
+}
+// 当前账号的头像框：本次选择优先，其次名单种子；切换时 myFrame 已清空，绝不读上一位的
+function accountFrame() {
+  if (state.myFrame) return state.myFrame;
+  const row = currentRosterRow();
+  return (row && row.frame) || 'none';
 }
 
 // 当前学生的累计星光值（名单行）
 // v152：老缓存/旧 RPC 名单可能没有 class 字段——先按"班级+姓名"匹配，匹配不到再退化为"仅姓名"匹配
 function currentRosterRow() {
-  const name = (els.inpName && els.inpName.value || '').trim();
+  const name = accountName();
   if (!name) return null;
+  const cls = accountClass();
   let row = state.roster.find(s =>
-    s.student_name === name && (!state.currentClass || s.class === state.currentClass));
-  if (!row && state.currentClass) {
+    s.student_name === name && (!cls || s.class === cls));
+  if (!row && cls) {
     row = state.roster.find(s => s.student_name === name);
   }
   return row || null;
@@ -2037,7 +2160,7 @@ function renderIdentityLevel() {
   }
   const wrap = document.querySelector('.identity-avatar');
   if (wrap) wrap.classList.remove('frame-l3', 'frame-l4', 'frame-l5');
-  applyFrameTo(els.identityAvatarEmoji, row && row.frame);
+  applyFrameTo(els.identityAvatarEmoji, accountFrame());
 }
 
 async function loadTags() {
@@ -2139,10 +2262,11 @@ function applyLocalSubmitFeedback(cls, name, items) {
 
 // 加载已提交过的二级项，历史唯一的标签置灰不可重复得分
 async function loadDoneItems() {
-  state.doneItems = {};
-  const cls = (els.inpClass.value || '').trim();
-  const name = (els.inpName.value || '').trim();
-  if (!cls || !name) return;
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
+  const fresh = {};
+  if (!cls || !name) { state.doneItems = fresh; return; }
   let rows = null;
   if (!window.Offline || !window.Offline.online) {
     // v124(Bug-10/11)：离线优先学生端最近的墙缓存（在线加载时实时刷新，最接近数据库），
@@ -2181,16 +2305,18 @@ async function loadDoneItems() {
       }
     }
   }
+  if (!accountStill(t)) return;                   // v288：换人后旧“已提交项”不得覆盖新账号
   (rows || []).forEach(r => {
     if (r.student_name !== name) return;
     const items = (r.behavior && Array.isArray(r.behavior.items)) ? r.behavior.items.filter(it => it && typeof it === 'object') : [];
     items.forEach(it => {
       const tid = it.id;
-      if (!state.doneItems[tid]) state.doneItems[tid] = new Set();
+      if (!fresh[tid]) fresh[tid] = new Set();
       // 不可重复标签：只要出现过即记录；value 为空（教师批量评价/一级标签）用 null 标记"整标签已评"
-      state.doneItems[tid].add(it.value || null);
+      fresh[tid].add(it.value || null);
     });
   });
+  state.doneItems = fresh;
 }
 
 function buildCheckTag(t) {
@@ -2315,12 +2441,22 @@ function bindEvents() {
     document.getElementById('npManual').addEventListener('keydown', e => { if (e.key === 'Enter') manualGo(); });
   }
   els.wallClass.addEventListener('change', () => {
-    state.currentClass = els.wallClass.value;
-    try {
-      const saved = JSON.parse(localStorage.getItem('sp_identity') || '{}');
-      saved.class = state.currentClass;
-      localStorage.setItem('sp_identity', JSON.stringify(saved));
-    } catch (e) {}
+    const newCls = els.wallClass.value;
+    state.currentClass = newCls;
+    // v288：在墙上换班 —— 上一位学生的身份属于原班，不能带进新班；只保留新班级
+    if (ACCOUNT.name && ACCOUNT.cls && ACCOUNT.cls !== newCls) {
+      clearAccountIdentity();
+      ACCOUNT.cls = newCls;
+      if (els.inpClass) els.inpClass.value = newCls;
+      try { localStorage.setItem('sp_identity', JSON.stringify({ class: newCls })); } catch (e) {}
+      renderIdentityName();
+    } else {
+      try {
+        const saved = JSON.parse(localStorage.getItem('sp_identity') || '{}');
+        saved.class = newCls;
+        localStorage.setItem('sp_identity', JSON.stringify(saved));
+      } catch (e) {}
+    }
     loadWall();
   });
   els.wallSemester?.addEventListener('change', () => {
@@ -2731,7 +2867,9 @@ function persistWallCache() {
 
 async function onChooseAvatar(key, btn) {
   sfx.pick();
+  const t = accountTicket();
   const res = await persistAvatar(key);
+  if (!accountStill(t)) return;   // v288：已切到别的账号 —— 服务端写的是原账号，当前界面不动、不弹提示
   if (!res || res.ok === false) {
     const reason = res && res.reason;
     sfx.oops();
@@ -2748,12 +2886,10 @@ async function onChooseAvatar(key, btn) {
   }
 
   state.myAvatar = key;
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
-  const row = state.roster.find(s => s.class === cls && s.student_name === name);
+  ACCOUNT.editSeq++;
+  const row = currentRosterRow();
   if (row) row.avatar = key;
-
-  els.avatarPicker.querySelectorAll('.avatar-choice').forEach(x =>
+  if (els.avatarPicker) els.avatarPicker.querySelectorAll('.avatar-choice').forEach(x =>
     x.classList.toggle('selected', x === btn));
   renderMoodPreview();
   // v152.9：同步刷新墙卡片与缓存，避免刷新页面后显示旧头像
@@ -2767,8 +2903,9 @@ async function onChooseAvatar(key, btn) {
 // 经 RPC 保存头像；返回服务端 jsonb 判定结果（含 ok / reason / level / xp / changes_left）
 async function persistAvatar(key) {
   if (!ready) return { ok: false, reason: 'not_ready' };
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const cls = (els.inpClass.value || '').trim();
+  const name = (els.inpName.value || '').trim();
+  // persistAvatar 在 await 之前同步读取账号并发出请求：参数一定是当前账号（发起那一刻）
   if (!cls || !name) return { ok: false, reason: 'no_identity' };
   const wr = await runWrite({ name: 'set_student_avatar', params: { p_class: cls, p_student: name, p_avatar: key } });
   if (!wr.ok) return { ok: false, reason: 'error' };
@@ -2781,7 +2918,8 @@ function applyFrameTo(el, frameKey) {
   if (!el) return;
   FRAMES.forEach(f => el.classList.remove('frame-' + f.key));
   el.classList.remove('framed');
-  const k = (frameKey && FRAME_CLASS[frameKey]) ? frameKey : 'none';
+  // v288：用 FRAMES（文件前部常量）判有效框，避免 init() 首帧访问后部的 FRAME_CLASS 触发 TDZ
+  const k = (frameKey && FRAMES.some(f => f.key === frameKey)) ? frameKey : 'none';
   if (k !== 'none') el.classList.add('framed', 'frame-' + k);
   /* v137(RSK-13)：头像框粒子动效——换框时同步换粒子 */
   attachParticles(el, k);
@@ -2915,7 +3053,7 @@ function renderFramePage() {
   const grid = els.framePageGrid;
   if (!grid) return;
   const row = currentRosterRow();
-  const curFrame = state.myFrame || (row && row.frame) || 'none';
+  const curFrame = accountFrame();
   const ownedSet = ownedFrameKeys();
   updateFramePreview(curFrame);
   if (els.framePreviewName) {
@@ -2998,7 +3136,7 @@ function buildFrameSection() {
   const grid = document.createElement('div');
   grid.className = 'frame-grid';
   const row = currentRosterRow();
-  const curFrame = state.myFrame || (row && row.frame) || 'none';
+  const curFrame = accountFrame();
   const unlockedSet = ownedFrameKeys();
   FRAMES.forEach(f => {
     const b = document.createElement('button');
@@ -3022,17 +3160,20 @@ async function onChooseFrame(key, btn) {
   const cls = els.inpClass.value.trim();
   const name = els.inpName.value.trim();
   if (!cls || !name) return needIdentity(() => onChooseFrame(key, btn));   // v179
+  const t = accountTicket();
   const wr = await runWrite({ name: 'set_student_frame', params: { p_class: cls, p_student: name, p_frame: key } });
+  if (!accountStill(t)) return;   // v288：换人后旧回包不落到新账号界面
   if (!wr.ok) {
     toast((wr.res && wr.res.reason === 'not_owned') ? '未拥有，请先兑换' : '保存失败，请重试');
     return;
   }
   if (wr.queued) {
     state.myFrame = key;
+    ACCOUNT.editSeq++;
     const row = currentRosterRow();
     if (row) row.frame = key;
-    els.avatarPicker.querySelectorAll('.frame-choice').forEach(x => x.classList.toggle('selected', x === btn));
-    applyFrameTo(els.identityAvatarEmoji, key);
+    if (els.avatarPicker) els.avatarPicker.querySelectorAll('.frame-choice').forEach(x => x.classList.toggle('selected', x === btn));
+    renderAccountIdentity();
     if (els.frameView && !els.frameView.hidden) renderFramePage();
     persistWallCache(); renderWall();
     toast('已离线选好，联网后自动同步');
@@ -3044,10 +3185,11 @@ async function onChooseFrame(key, btn) {
     return;
   }
   state.myFrame = key;
+  ACCOUNT.editSeq++;
   const row = currentRosterRow();
   if (row) row.frame = key;
-  els.avatarPicker.querySelectorAll('.frame-choice').forEach(x => x.classList.toggle('selected', x === btn));
-  applyFrameTo(els.identityAvatarEmoji, key);
+  if (els.avatarPicker) els.avatarPicker.querySelectorAll('.frame-choice').forEach(x => x.classList.toggle('selected', x === btn));
+  renderAccountIdentity();
   if (els.frameView && !els.frameView.hidden) renderFramePage();
   persistWallCache(); renderWall();
   toast(key === 'none' ? '已取下头像框' : '头像框戴好啦，真好看！');
@@ -3056,8 +3198,9 @@ async function onChooseFrame(key, btn) {
 
 /* ---------------- v105：成就 ---------------- */
 async function loadProfile() {
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
   if (!ready || !cls || !name) { hideProfileCards(); return; }
   let data;
   try {
@@ -3068,12 +3211,15 @@ async function loadProfile() {
   } catch (e) {
     const v = await window.Offline.get('profile_' + cls + '_' + name);
     data = (v && v.data) || null;
+    if (!accountStill(t)) return;                 // v288：回包时已切到别的账号 → 丢弃
     if (!data) { hideProfileCards(); return; }
   }
+  if (!accountStill(t)) return;                   // v288：epoch 守卫
   if (!data || data.ok === false) { hideProfileCards(); return; }
 
   state.profile = data;
-  state.myFrame = data.frame || 'none';
+  // 迟到的 profile 不允许覆盖本账号切换后刚选的新头像框/新主题
+  if (t.edit === ACCOUNT.editSeq) state.myFrame = data.frame || 'none';
   // v178：卡片主题随档案一起返回（省掉独立请求）；旧后端无该字段时才回退轻量接口
   let ctVal;
   if (data.card_theme !== undefined) {
@@ -3083,19 +3229,22 @@ async function loadProfile() {
       const tr = await withTimeout(supabase.rpc('get_student_card_theme', { p_class: cls, p_student: name }), DATA_TIMEOUT);
       if (!tr.error && tr.data && tr.data.ok !== false) ctVal = tr.data.card_theme || null;
     } catch (e) { /* 忽略，走 roster 兜底 */ }
+    if (!accountStill(t)) return;
     if (!ctVal) {
       const r0 = currentRosterRow();
       if (r0 && r0.card_theme) ctVal = r0.card_theme;
     }
   }
-  state.myCardTheme = (ctVal && CARD_THEMES.some(t => t.key === ctVal)) ? ctVal : null;
+  if (t.edit === ACCOUNT.editSeq) {
+    state.myCardTheme = (ctVal && CARD_THEMES.some(t2 => t2.key === ctVal)) ? ctVal : null;
+  }
   // v197：主题只在星光墙的学生卡片上展示，个人主页身份卡不再套用（避免装饰压住头像与文字）
   applyCardTheme(document.getElementById('identityCard'), null);
 
   const achs = data.achievements || [];
   renderAchievements(achs);
   renderDims(data.dims);
-  applyFrameTo(els.identityAvatarEmoji, state.myFrame);
+  renderAccountIdentity();   // v288：头像 + 头像框 + 累计/余额只从当前账号状态画
 
   // 新解锁成就：对比本机已见列表，逐个弹提示
   const seenKey = 'sp_seen_ach_' + cls + '_' + name;
@@ -3286,11 +3435,13 @@ function needIdentity(after) {
 
 // 拉取我的钱包（余额 / 累计 / 已拥有装扮）
 async function loadWallet() {
-  const cls = (els.inpClass.value || '').trim();
-  const name = (els.inpName.value || '').trim();
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
   if (!ready || !cls || !name) { renderIdentityLevel(); return null; }
   try {
     const r = await withTimeout(supabase.rpc('get_student_wallet', { p_class: cls, p_student: name }), DATA_TIMEOUT);
+    if (!accountStill(t)) return null;            // v288：换人后旧钱包回包作废
     if (r.error) throw r.error;
     const d = r.data;
     if (!d || d.ok === false) { renderIdentityLevel(); return null; }
@@ -3303,7 +3454,7 @@ async function loadWallet() {
     renderIdentityLevel();
     return d;
   } catch (e) {
-    renderIdentityLevel();
+    if (accountStill(t)) renderIdentityLevel();
     return null;
   }
 }
@@ -3354,11 +3505,13 @@ function closeShop() {
 }
 
 async function loadShopCatalog() {
-  const cls = (els.inpClass.value || '').trim();
-  const name = (els.inpName.value || '').trim();
-  if (!ready || !cls || !name) { state.shopItems = []; return; }
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
+  if (!ready || !cls || !name) { if (accountStill(t)) state.shopItems = []; return; }
   try {
     const r = await withTimeout(supabase.rpc('get_shop_catalog', { p_class: cls, p_student: name }), DATA_TIMEOUT);
+    if (!accountStill(t)) return;                 // v288：换人后旧目录（含已拥有/已佩戴）作废
     if (!r.error && r.data && r.data.ok !== false) {
       state.shopItems = r.data.items || [];
       state.firstDiscount = !!r.data.first_discount;
@@ -3621,7 +3774,9 @@ async function useDailyCard(key, btn) {
 // 商店内直接「使用」
 async function doChooseAvatar(key) {
   const btn = null;
+  const t = accountTicket();
   const res = await persistAvatar(key);
+  if (!accountStill(t)) return;   // v288：换人后旧回包作废（服务端已写给原账号）
   if (!res || res.ok === false) {
     sfx.oops();
     if (res && res.reason === 'not_owned') toast('这款还没拥有，先用星光值兑换吧～');
@@ -3631,10 +3786,12 @@ async function doChooseAvatar(key) {
   }
   sfx.pick();
   state.myAvatar = key;
+  ACCOUNT.editSeq++;
   const row = currentRosterRow();
   if (row) row.avatar = key;
   persistWallCache(); renderWall(); renderMoodPreview();
   await loadShopCatalog();
+  if (!accountStill(t)) return;
   if (els.shopView && !els.shopView.hidden) renderShop();
   toast('换好啦！');
 }
@@ -3643,7 +3800,9 @@ async function doChooseFrame(key) {
   const cls = (els.inpClass.value || '').trim();
   const name = (els.inpName.value || '').trim();
   if (!cls || !name) return needIdentity(() => doChooseFrame(key));
+  const t = accountTicket();
   const wr = await runWrite({ name: 'set_student_frame', params: { p_class: cls, p_student: name, p_frame: key } });
+  if (!accountStill(t)) return;   // v288：换人后旧回包作废
   if (!wr.ok || (wr.res && wr.res.ok === false)) {
     sfx.oops();
     toast(wr.res && wr.res.reason === 'not_owned' ? '这个头像框还没拥有，先去商店兑换吧～' : '保存失败，请重试');
@@ -3651,11 +3810,13 @@ async function doChooseFrame(key) {
   }
   sfx.pick();
   state.myFrame = key;
+  ACCOUNT.editSeq++;
   const row = currentRosterRow();
   if (row) row.frame = key;
-  applyFrameTo(els.identityAvatarEmoji, key);
+  renderAccountIdentity();
   persistWallCache(); renderWall();
   await loadShopCatalog();
+  if (!accountStill(t)) return;
   if (els.shopView && !els.shopView.hidden) renderShop();
   toast(key === 'none' ? '已取下头像框' : '头像框戴好啦，真好看！');
 }
@@ -3666,7 +3827,9 @@ async function doChooseCardTheme(key) {
   const name = (els.inpName.value || '').trim();
   if (!cls || !name) return needIdentity(() => doChooseCardTheme(key));
   const val = key || null;
+  const t = accountTicket();
   const wr = await runWrite({ name: 'set_student_card_theme', params: { p_class: cls, p_student: name, p_card_theme: val } });
+  if (!accountStill(t)) return;   // v288：换人后旧回包作废
   if (!wr.ok || (wr.res && wr.res.ok === false)) {
     sfx.oops();
     const reason = wr.res && wr.res.reason;
@@ -3675,12 +3838,14 @@ async function doChooseCardTheme(key) {
   }
   sfx.pick();
   state.myCardTheme = val;
+  ACCOUNT.editSeq++;
   const row = currentRosterRow();
   if (row) row.card_theme = val;
   // v197：个人主页不套主题，换完直接回星光墙看效果
   applyCardTheme(document.getElementById('identityCard'), null);
   persistWallCache(); renderWall();
   await loadShopCatalog();
+  if (!accountStill(t)) return;
   if (els.shopView && !els.shopView.hidden) renderShop();
   toast(val ? `已换上「${cardThemeName(val)}」，到星光墙就能看到` : '已取下卡片主题');
 }
@@ -3723,8 +3888,7 @@ async function openPet() {
   if (!cls || !name) return needIdentity(openPet);
   // v280：宠物模块剔除测试学生 —— 不允许以测试学生身份进入乐园
   if (isTestStudentName(cls, name)) {
-    els.inpName.value = '';
-    renderIdentityName();
+    clearAccountIdentity();   // v288：统一清身份（含头像/框残留），不再只手写隐藏域
     toast('测试学生不在学生端显示，请选择自己的名字');
     return needIdentity(openPet);
   }
@@ -3978,42 +4142,32 @@ function showPrize(res) {
 
 function showForm(presetName) {
   if (!state.currentClass) { toast('请先选择班级'); return; }
-  els.inpClass.value = state.currentClass;
-  if (presetName) {
-    els.inpName.value = presetName;
-    try {
-      localStorage.setItem('sp_identity',
-        JSON.stringify({ class: state.currentClass, studentName: presetName }));
-    } catch (e) {}
-  }
-  state.myAvatar = null;   // 进入表单先显示该学生已保存的头像
+  const preset = String(presetName || '').trim();
+  const target = preset || (els.inpName && els.inpName.value || '').trim();
   els.wallView.hidden = true;
   els.formView.hidden = false;
   if (els.frameView) els.frameView.hidden = true;
   if (els.shopView) els.shopView.hidden = true;
   if (els.lotteryView) els.lotteryView.hidden = true;
-  loadProfile();           // 成就 + 已拥有装扮
-  loadWallet();            // v167：星光值余额
-  loadShopCatalog();       // v167：商店目录（换头像时判定是否已拥有）
   window.scrollTo({ top: 0 });
+  if (target) {
+    // 账号墙：点卡片 / 去填写 都走同一个切换入口（同步画好姓名+头像+框，再并发拉取该账号资料）
+    switchAccount(state.currentClass, target, { force: true });
+  } else {
+    renderAccountIdentity();
+  }
   updateMood();
-  renderIdentityName();    // v179：身份条显示当前填写人（空则显示「点我选名字」）
   resetSelections();
-  loadTags();
-  loadStudentTask();
-  loadPastTasks();
-  updateSubmitStatus();
-  loadTodayTasks();
-  loadPersonalTasks();
-  loadChallengeTasks();
+  if (!state.tags || !state.tags.length) loadTags();   // 标签表（班级级）没加载成功时才补拉
 }
 
 // v114：显示"今天是否已提交"（离线时用缓存判断，让学生知道填过没有，避免重复填报）
 async function updateSubmitStatus() {
   const el = els.submitStatus;
   if (!el) return;
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
   if (!cls || !name) { el.hidden = true; return; }
   const today = todayStr();
   let myToday = [];
@@ -4027,6 +4181,7 @@ async function updateSubmitStatus() {
   } else {
     myToday = (state.records || []).filter(r => r.student_name === name && r.record_date === today);
   }
+  if (!accountStill(t)) return;                   // v288：换人后旧状态作废
   if (myToday.length) {
     el.hidden = false;
     el.textContent = `今天已提交 ${myToday.length} 次`;
@@ -4041,8 +4196,9 @@ async function updateSubmitStatus() {
 async function loadTodayTasks() {
   const card = els.todayTaskCard, box = els.todayTaskBox;
   if (!card || !box) return;
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
   if (!cls || !name) { card.hidden = true; return; }
   const today = todayStr();
   let rows = [];
@@ -4052,6 +4208,7 @@ async function loadTodayTasks() {
       .eq('class', cls).eq('student_name', name).eq('task_date', today);
     if (!r.error) rows = r.data || [];
   } catch (e) {}
+  if (!accountStill(t)) return;                   // v288：换人后旧回包作废
   if (!rows.length) { card.hidden = true; return; }
   card.hidden = false;
   box.innerHTML = rows.map(t => {
@@ -4067,9 +4224,11 @@ async function loadTodayTasks() {
   }).join('');
   box.querySelectorAll('[data-confirm]').forEach(btn => btn.addEventListener('click', async () => {
     const id = btn.dataset.confirm;
+    const tAct = accountTicket();
     btn.disabled = true;
     try {
       const r = await supabase.rpc('confirm_manual_task', { p_task_id: id });
+      if (!accountStill(tAct)) return;   // v288：已换人，旧回包不动当前账号界面
       if (r.error) { toast('确认失败，请重试'); btn.disabled = false; return; }
       const d = r.data || {};
       if (d.ok === false) { toast('确认失败：' + (d.reason || '')); btn.disabled = false; return; }
@@ -4086,8 +4245,9 @@ async function loadTodayTasks() {
 async function loadPersonalTasks() {
   const card = els.personalTaskCard, box = els.personalTaskBox;
   if (!card || !box) return;
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
   if (!cls || !name) { card.hidden = true; return; }
   const today = todayStr();
   let rows = [];
@@ -4099,6 +4259,7 @@ async function loadPersonalTasks() {
       .or(`status.eq.done,deadline.is.null,deadline.gte.${today}`);
     if (!r.error) rows = r.data || [];
   } catch (e) {}
+  if (!accountStill(t)) return;                   // v288：换人后旧回包作废
   if (!rows.length) { card.hidden = true; return; }
   card.hidden = false;
   const dimName = { de: '' + I.heart() + '德', zhi: '' + I['book-open']() + '智', ti: '' + I.dumbbell() + '体', mei: '' + I.palette() + '美', lao: '' + I.broom() + '劳' };
@@ -4116,9 +4277,11 @@ async function loadPersonalTasks() {
   }).join('');
   box.querySelectorAll('[data-confirm-ptask]').forEach(btn => btn.addEventListener('click', async () => {
     const id = btn.dataset.confirmPtask;
+    const tAct = accountTicket();
     btn.disabled = true;
     try {
       const r = await supabase.rpc('confirm_personal_task', { p_task_id: id });
+      if (!accountStill(tAct)) return;   // v288：已换人，旧回包不动当前账号界面
       if (r.error) { toast('确认失败，请重试'); btn.disabled = false; return; }
       const d = r.data || {};
       if (d.ok === false) { toast('确认失败：' + (d.reason || '')); btn.disabled = false; return; }
@@ -4138,13 +4301,15 @@ const CHALLENGE_LEVELS = (() => { const a = []; for (let lv = 10; lv <= 110; lv 
 async function loadChallengeTasks() {
   const card = els.challengeTaskCard, box = els.challengeTaskBox;
   if (!card || !box) return;
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const t0 = accountTicket();
+  const cls = t0.cls;
+  const name = t0.name;
   if (!cls || !name) { card.hidden = true; return; }
   let rows = [];
   // v287(L2)：优先走 RPC 取回 void_levels（已回退/取消作废的档位），旧库无此函数时退回直查
   try {
     const rr = await supabase.rpc('get_student_challenge_tasks', { p_class: cls, p_student: name });
+    if (!accountStill(t0)) return;                // v288：换人后旧回包作废
     if (!rr.error && rr.data && Array.isArray(rr.data.rows)) rows = rr.data.rows;
   } catch (e) {}
   if (!rows.length) {
@@ -4157,6 +4322,7 @@ async function loadChallengeTasks() {
       if (!r.error) rows = r.data || [];
     } catch (e) {}
   }
+  if (!accountStill(t0)) return;                  // v288：换人后旧回包作废
   if (!rows.length) { card.hidden = true; return; }
   card.hidden = false;
   const dimName = { de: '' + I.heart() + '德', zhi: '' + I['book-open']() + '智', ti: '' + I.dumbbell() + '体', mei: '' + I.palette() + '美', lao: '' + I.broom() + '劳' };
@@ -4214,9 +4380,11 @@ async function loadChallengeTasks() {
     const checks = box.querySelectorAll(`input[data-lv="${id}"]:not(:disabled):checked`);
     const lvList = Array.from(checks).map(c => parseInt(c.value, 10));
     if (!lvList.length) { toast('请先勾选本次达成的档位'); return; }
+    const tAct = accountTicket();
     btn.disabled = true;
     try {
       const wr = await runWrite({ name: 'confirm_challenge_levels', params: { p_task_id: id, p_levels: lvList } });
+      if (!accountStill(tAct)) return;   // v288：已换人，旧回包不动当前账号界面
       if (!wr.ok) {
         const rr = wr.res || {};
         const why = rr.reason || wr.reason || '';
@@ -4249,8 +4417,9 @@ async function loadChallengeTasks() {
 
 async function loadPastTasks() {
   if (!els.pastTaskCard) return;
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const t0 = accountTicket();
+  const cls = t0.cls;
+  const name = t0.name;
   if (!cls || !name) { els.pastTaskCard.hidden = true; return; }
   els.pastTaskCard.hidden = false;
   const since = new Date(); since.setDate(since.getDate() - 6);
@@ -4283,6 +4452,7 @@ async function loadPastTasks() {
     } catch(e) {
       try { subs = JSON.parse(localStorage.getItem('sp_past_subs_' + cls + '_' + name) || '[]'); } catch(e2) { subs = []; }
     }
+    if (!accountStill(t0)) return;                // v288：换人后旧往日任务回包作废
     const gradeMap = {}; subs.forEach(s => gradeMap[s.task_id] = s.grade);
     const gLabel = { none:'' + I.hourglass() + '未完成', done:'' + I['check-circle']() + '完成', good:'' + I.thumb() + '优秀A', perfect:'' + I.trophy() + '完美A+' };
     if (!(tasks||[]).length) { els.pastTaskBody.innerHTML = '<p class="text-muted">近 7 天无任务</p>'; return; }
@@ -4314,7 +4484,9 @@ async function loadPastTasks() {
       btn.addEventListener('click', async () => {
         if (state.readonly) { sfx.oops(); toast('预览模式不能提交哦～'); return; }
         const grade = btn.dataset.grade, taskId = btn.dataset.task;
+        const tAct = accountTicket();
         const wr = await runWrite({ name: 'submit_task', params: { p_class: cls, p_student: name, p_task_id: taskId, p_grade: grade } });
+        if (!accountStill(tAct)) return;   // v288：已换人，旧回包不动当前账号界面
         if (!wr.ok) { sfx.oops(); toast(taskFailText(wr.res)); return; }
         const d = wr.res || {};
         sfx.pick();
@@ -4339,7 +4511,7 @@ async function loadPastTasks() {
         loadWall();
       });
     });
-  } catch(e) { els.pastTaskBody.innerHTML = ''; }
+  } catch(e) { if (accountStill(t0)) els.pastTaskBody.innerHTML = ''; }
 }
 function showWall() {
   els.formView.hidden = true;
@@ -5311,7 +5483,8 @@ async function onSubmit() {
       renderIdentityLevel();
     }
 
-    try { localStorage.setItem('sp_identity', JSON.stringify({ class: cls, studentName: name })); } catch (e) {}
+    // v288：本机记住的身份只由账号模块维护；提交期间若已换人，绝不把身份改回提交人
+    if (ACCOUNT.cls === cls && ACCOUNT.name === name) writeIdentityStorage(cls, name);
     sfx.success();
     celebrate(gainedXp);
     resetSelections();
@@ -5392,6 +5565,7 @@ function prefillIdentity() {
       els.inpName.value = saved.studentName || '';
     }
   } catch (e) {}
+  syncAccountFromDom();   // v288：启动时把本机记住的身份灌进账号状态（不触发网络）
 }
 
 /* ---------- 鼓励动画 ---------- */
@@ -5491,8 +5665,9 @@ const TASK_GRADES = [
 
 async function loadStudentTask() {
   if (!els.taskCard) return;
-  const cls = els.inpClass.value.trim();
-  const name = els.inpName.value.trim();
+  const t = accountTicket();
+  const cls = t.cls;
+  const name = t.name;
   if (!cls || !name) { els.taskCard.hidden = true; return; }
   els.taskCard.hidden = false;
   els.taskBody.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在加载今日任务…</div>';
@@ -5520,6 +5695,7 @@ async function loadStudentTask() {
       data = { tasks: wt.map(t => ({ id: t.id, title: t.title, detail: t.detail, task_type: t.task_type, my_grade: 'none' })) };
     }
   }
+  if (!accountStill(t)) return;                   // v288：换人后旧任务回包作废
   const tasks = (data && data.tasks) || [];
   const normal = tasks.filter(t => t.task_type !== 'recite' && t.task_type !== 'dictation');
   const recite = tasks.filter(t => t.task_type === 'recite');
@@ -5562,8 +5738,10 @@ async function onPickTaskGrade(grade, taskId, btn) {
   if (['none', 'done', 'good', 'perfect'].indexOf(grade) < 0) { sfx.oops(); toast('评分无效'); return; }
   // v178(F-01)：与购买链路一致——无身份不发请求；v179 改为点名后自动续做
   if (!cls || !name) { sfx.oops(); return needIdentity(() => onPickTaskGrade(grade, taskId, btn)); }
+  const t = accountTicket();
   // "还没做"也提交：用于撤销之前的评分、回退星光值
   const wr = await runWrite({ name: 'submit_task', params: { p_class: cls, p_student: name, p_task_id: taskId, p_grade: grade } });
+  if (!accountStill(t)) return;   // v288：换人后旧任务评分回包不改新账号界面
   if (!wr.ok) { sfx.oops(); toast(taskFailText(wr.res)); return; }
   const d = wr.res || {};
   sfx.pick();

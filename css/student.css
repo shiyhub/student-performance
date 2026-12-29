@@ -3765,3 +3765,211 @@ body.sp-mb-lock #checkinSeatModal.force-lock .modal {
   .mb-cd-tip { font-size: 12px; }
   .mb-lockbar { font-size: 12px; padding: 8px 10px; }
 }
+
+/* ==========================================================================
+   v288：账号墙 · 视觉整理（参考 Apple Human Interface Guidelines）
+   依据 GitHub 开源参考：mr8lu/apple-design-hig、STiXzoOR/applecn、
+   blinkz-ai/pixel-council（Apple HIG overview）：清晰 / 留白 / 克制层级 /
+   系统字体 / 浮层材质 / 44px 触控目标 / 少而准的动效。
+   仅调整 #wallView（账号墙）与 #formView（账号主页）的视觉，不改 DOM 与交互。
+   ========================================================================== */
+:root{
+  --ap-blue:#007AFF; --ap-blue-press:#0062CC; --ap-orange:#FF9500; --ap-green:#34C759; --ap-red:#FF3B30;
+  --ap-label:#1D1D1F; --ap-label-2:#6E6E73; --ap-label-3:#8E8E93;
+  --ap-fill:rgba(120,120,128,.10); --ap-fill-strong:rgba(120,120,128,.16);
+  --ap-hairline:rgba(60,60,67,.10);
+  --ap-card:#FFFFFF;
+  --ap-radius-card:20px; --ap-radius-inner:14px;
+  --ap-shadow-card:0 1px 2px rgba(0,0,0,.035), 0 10px 28px rgba(0,0,0,.055);
+  --ap-focus:0 0 0 4px rgba(0,122,255,.32);
+  --ap-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+}
+
+/* 系统字体 + 渲染质感（减少字体族混用） */
+#wallView, #formView {
+  font-family: var(--ap-font);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  color: var(--ap-label);
+}
+html body { background: #F5F5F7; }
+
+/* 键盘可达性：统一蓝色聚焦环（Apple focus ring） */
+#wallView button:focus-visible, #formView button:focus-visible,
+#wallView select:focus-visible, #formView select:focus-visible,
+#wallView input:focus-visible, #formView input:focus-visible, #formView textarea:focus-visible {
+  outline: 3px solid rgba(0,122,255,.45); outline-offset: 2px;
+}
+
+/* ---------- 账号墙 ---------- */
+#wallView .s-header { padding: 8px 0 14px; }
+#wallView .s-title {
+  font-size: clamp(24px, 2.1vw, 34px) !important; font-weight: 800 !important;
+  color: var(--ap-label) !important; letter-spacing: -.02em;
+}
+#wallView .s-date { color: var(--ap-label-2); font-size: 13px; letter-spacing: .01em; }
+
+/* 顶部：班级卡（左，单列格子里改为纵向排布，不再逐字换行） + 班级选择与进度卡（右） */
+#wallView .wall-top { gap: 14px; }
+#wallView .class-card-inner {
+  flex-direction: column; justify-content: center; text-align: center; gap: 10px;
+  padding: 16px 12px; height: 100%;
+  background: var(--ap-card); border: 1px solid var(--ap-hairline);
+  border-radius: var(--ap-radius-card); box-shadow: var(--ap-shadow-card);
+}
+#wallView .class-avatar-btn {
+  width: 60px; height: 60px; box-shadow: inset 0 0 0 2px #ffe6b4, 0 6px 16px rgba(224,138,30,.16);
+  transition: transform .18s cubic-bezier(.2,.7,.3,1);
+}
+#wallView .class-avatar-btn:hover { transform: translateY(-2px); }
+#wallView .class-card-info { flex: 0 0 auto; width: 100%; text-align: center; }
+#wallView .class-card-name { font-size: 15px; font-weight: 700; color: var(--ap-label); letter-spacing: -.01em; }
+#wallView .class-card-xp { font-size: 12px; line-height: 1.5; color: var(--ap-label-2); margin-top: 3px; }
+#wallView .class-card-xp b { color: #B25E00; font-weight: 700; font-variant-numeric: tabular-nums; }
+#wallView .class-card-sub { font-size: 12px; color: var(--ap-label-3); margin-top: 2px; }
+#wallView .class-detail-btn {
+  flex: 0 0 auto; min-height: 34px; padding: 5px 14px; border-radius: 999px;
+  background: var(--ap-fill); color: var(--ap-blue); font-size: 12.5px; font-weight: 600;
+  transition: background .15s, transform .12s;
+}
+#wallView .class-detail-btn:hover { background: var(--ap-fill-strong); }
+#wallView .class-detail-btn:active { transform: scale(.96); }
+
+#wallView .wall-top .wall-class-card {
+  background: var(--ap-card); border: 1px solid var(--ap-hairline);
+  border-radius: var(--ap-radius-card); box-shadow: var(--ap-shadow-card);
+  padding: 20px 22px; justify-content: center; gap: 16px; margin-left: 0;
+}
+#wallView .wall-class-row { gap: 16px; }
+#wallView .wall-class-row .wc-field { gap: 7px; }
+#wallView .wall-class-row label { font-size: 12.5px; font-weight: 600; color: var(--ap-label-2); letter-spacing: .01em; }
+#wallView .wall-class-row select.input {
+  -webkit-appearance: none; appearance: none;
+  min-height: 46px; padding: 10px 40px 10px 15px; border: 0; border-radius: 12px;
+  background-color: var(--ap-fill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%236E6E73' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 15px center; background-size: 12px 8px;
+  color: var(--ap-label); font-size: clamp(14px, 1.05vw, 17px); font-weight: 500; letter-spacing: -.01em;
+  transition: background-color .15s;
+}
+#wallView .wall-class-row select.input:hover { background-color: var(--ap-fill-strong); }
+#wallView .wall-class-card .class-progress { flex: 0 0 auto; margin-top: 0; }
+#wallView .cp-row { font-size: clamp(12.5px, .95vw, 15px); color: var(--ap-label-2); margin: 0 0 8px; }
+#wallView .cp-row b { color: var(--ap-label); font-weight: 700; font-variant-numeric: tabular-nums; }
+#wallView .cp-bar { height: 10px; background: rgba(120,120,128,.14); border-radius: 999px; }
+#wallView .cp-fill { background: linear-gradient(90deg, #34C759, #007AFF); box-shadow: none; border-radius: 999px; }
+
+/* 学生卡片：更柔和的圆角、发丝分隔与克制的层级阴影 */
+#wallView .mates { gap: 16px 12px; margin: 18px 0 22px; }
+#wallView .mates .mate:not(.seat-empty):not([data-ct]) {
+  background: var(--ap-card); border-radius: 22px; padding: 14px 6px 12px;
+  box-shadow: inset 0 0 0 1px var(--ap-hairline), 0 1px 2px rgba(0,0,0,.03), 0 8px 20px rgba(0,0,0,.045);
+  transition: transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s ease;
+}
+#wallView .mates .mate:not(.seat-empty):not([data-ct]):hover {
+  transform: translateY(-3px);
+  box-shadow: inset 0 0 0 1px var(--ap-hairline), 0 2px 6px rgba(0,0,0,.05), 0 16px 32px rgba(0,0,0,.08);
+}
+#wallView .mates .mate:not(.seat-empty):not([data-ct]):active { transform: scale(.96); }
+#wallView .mate-name { font-size: 13.5px; font-weight: 600; color: var(--ap-label); letter-spacing: -.01em; }
+#wallView .mate-star { background: rgba(255,149,0,.13); color: #9A5A00; font-weight: 700; }
+#wallView .mate.seat-empty { border: 1.5px dashed rgba(60,60,67,.14); border-radius: 22px; background: transparent; }
+
+/* ---------- 账号主页（原学生自评页） ---------- */
+#formView .s-header { padding: 6px 0 10px; }
+#formView .s-title { color: var(--ap-label) !important; font-weight: 800; letter-spacing: -.02em; }
+#formView .s-date { color: var(--ap-label-2); }
+
+#formView .card {
+  background: var(--ap-card); border: 1px solid var(--ap-hairline);
+  border-radius: var(--ap-radius-card); box-shadow: var(--ap-shadow-card);
+}
+#formView .diary3 { gap: 16px; }
+#formView .diary-col.c1 { flex: 0 0 clamp(300px, 23vw, 420px) !important; }
+#formView .card-title { letter-spacing: -.01em; }
+#formView .red-title { color: var(--ap-label) !important; }
+
+/* 身份卡 */
+#formView #identityCard {
+  padding: 22px 18px 18px; border-radius: 24px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FBFBFD 100%);
+  border: 1px solid var(--ap-hairline); box-shadow: var(--ap-shadow-card);
+}
+#formView .identity-avatar { width: auto; margin: 4px auto 14px; }
+#formView .identity-avatar-emoji {
+  width: clamp(88px, 6.2vw, 116px); height: clamp(88px, 6.2vw, 116px);
+  background: #F2F2F7; box-shadow: 0 0 0 4px #fff, 0 10px 26px rgba(0,0,0,.12);
+  transition: transform .18s cubic-bezier(.2,.7,.3,1);
+}
+#formView .identity-avatar:hover .identity-avatar-emoji { transform: translateY(-2px); animation: none; }
+
+/* 头像 / 头像框 / 宠物 三个入口：自适应换行的胶囊按钮，不再挤成竖排 */
+#formView .identity-actions {
+  flex-wrap: wrap; gap: 6px; row-gap: 6px; margin: 0 auto 14px; max-width: 100%;
+}
+#formView .identity-actions-sep { display: none; }
+#formView .identity-hint-btn {
+  flex: 0 0 auto; white-space: nowrap;
+  font-size: clamp(12px, .85vw, 15px) !important; font-weight: 600; letter-spacing: -.005em;
+  color: var(--ap-blue); background: rgba(0,122,255,.08);
+  border-radius: 999px; padding: 6px 12px; min-height: 32px;
+  transition: background .15s, transform .12s;
+}
+#formView .identity-hint-btn:hover { background: rgba(0,122,255,.14); opacity: 1; }
+#formView .identity-hint-btn:active { background: rgba(0,122,255,.2); transform: scale(.97); opacity: 1; }
+
+#formView .identity-star { margin-bottom: 14px; }
+#formView .is-row { gap: 5px; row-gap: 8px; margin-bottom: 6px; }
+#formView .is-row b {
+  font-size: clamp(22px, 1.7vw, 30px); font-weight: 700; color: #B25E00;
+  letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+}
+#formView .is-row .is-unit, #formView .is-row .is-icon { color: var(--ap-label-2); }
+#formView .is-game-btn, #formView .is-shop-btn {
+  flex: 0 0 auto; white-space: nowrap; margin: 0 2px;
+  background: var(--ap-fill); color: var(--ap-blue); box-shadow: none;
+  border: 0; border-radius: 999px; min-height: 32px; padding: 6px 12px;
+  font-size: clamp(11.5px, .82vw, 14px) !important; font-weight: 600;
+  transition: background .15s, transform .12s;
+}
+#formView .is-game-btn:hover, #formView .is-shop-btn:hover { background: var(--ap-fill-strong); }
+#formView .is-game-btn:active, #formView .is-shop-btn:active { transform: scale(.97); }
+#formView .identity-xp-text { font-size: clamp(12px, .82vw, 14px); color: var(--ap-label-2); margin-top: 4px; }
+
+#formView .id-who {
+  border-radius: 14px; background: #fff; border: 1px solid var(--ap-hairline);
+  box-shadow: none; padding: 10px 14px; min-height: 46px;
+  transition: background .15s, border-color .15s;
+}
+#formView .id-who:hover { background: #F7F7FA; border-color: rgba(0,122,255,.35); }
+#formView .id-who-label { color: var(--ap-label-2); font-weight: 600; }
+#formView .id-who-name { color: var(--ap-label); font-weight: 700; letter-spacing: -.01em; }
+#formView .id-who-class { color: var(--ap-label-3); }
+#formView .id-who-arrow { color: var(--ap-label-3); }
+
+/* 提交按钮：系统蓝，主行动唯一强调色 */
+#formView #btnSubmit {
+  background: var(--ap-blue) !important; box-shadow: 0 8px 20px rgba(0,122,255,.26) !important;
+  border-radius: 14px !important; font-weight: 700 !important; letter-spacing: .01em;
+}
+#formView #btnSubmit:hover { background: var(--ap-blue-press) !important; }
+#formView #btnSubmit:active { transform: scale(.985); }
+
+/* 小屏 / 手机：顶部不再左右硬挤 */
+@media (max-width: 859px) {
+  #wallView .wall-top { flex-direction: column; gap: 12px; }
+  #wallView .wall-class-left { flex: none !important; width: 100%; }
+  #wallView .class-card-inner { flex-direction: row; text-align: left; padding: 14px 16px; }
+  #wallView .class-card-info { text-align: left; }
+  #wallView .wall-top .wall-class-card { padding: 16px; }
+  #wallView .wall-class-row { flex-wrap: wrap; }
+  #wallView .mates { gap: 12px 10px; }
+  #formView .diary-col.c1 { flex: none !important; width: 100% !important; }
+}
+
+/* 减少动态效果（iOS「减弱动态效果」/ prefers-reduced-motion） */
+@media (prefers-reduced-motion: reduce) {
+  #wallView *, #formView * {
+    animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important; scroll-behavior: auto !important;
+  }
+}
