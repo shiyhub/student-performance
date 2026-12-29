@@ -3863,21 +3863,28 @@ html body { background: #F5F5F7; }
 #wallView .cp-bar { height: 10px; background: rgba(120,120,128,.14); border-radius: 999px; }
 #wallView .cp-fill { background: linear-gradient(90deg, var(--ap-accent-l), var(--ap-accent-d)); box-shadow: none; border-radius: 999px; }
 
-/* 学生卡片：更柔和的圆角、发丝分隔与克制的层级阴影 */
+/* 学生卡片：更柔和的圆角、发丝分隔与克制的层级阴影
+   v291：以下规则必须同时避开「座位编排模式 .seat-mode」和「卡片主题 [data-ct]」——
+   否则 ID 选择器的优先级会盖掉主题卡里按底色明暗配好的姓名/星光值颜色
+   （深色主题上姓名变回深墨色，看起来就是被背景挡住了）。 */
 #wallView .mates { gap: 16px 12px; margin: 18px 0 22px; }
-#wallView .mates .mate:not(.seat-empty):not([data-ct]) {
+#wallView .mates:not(.seat-mode) .mate:not(.seat-empty):not([data-ct]) {
   background: var(--ap-card); border-radius: 22px; padding: 14px 6px 12px;
   box-shadow: inset 0 0 0 1px var(--ap-hairline), var(--ap-shadow-card);
   transition: transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s ease;
 }
-#wallView .mates .mate:not(.seat-empty):not([data-ct]):hover {
+#wallView .mates:not(.seat-mode) .mate:not(.seat-empty):not([data-ct]):hover {
   transform: translateY(-3px);
   box-shadow: inset 0 0 0 1px var(--ap-hairline), 0 2px 6px rgba(0,0,0,.05), 0 16px 32px rgba(0,0,0,.08);
 }
-#wallView .mates .mate:not(.seat-empty):not([data-ct]):active { transform: scale(.96); }
-#wallView .mate-name { font-size: 13.5px; font-weight: 600; color: var(--ap-label); letter-spacing: -.01em; }
-#wallView .mate-star { background: rgba(255,149,0,.13); color: #9A5A00; font-weight: 700; }
-#wallView .mate.seat-empty { border: 1.5px dashed rgba(60,60,67,.14); border-radius: 22px; background: transparent; }
+#wallView .mates:not(.seat-mode) .mate:not(.seat-empty):not([data-ct]):active { transform: scale(.96); }
+#wallView .mates:not(.seat-mode) .mate:not([data-ct]) .mate-name {
+  font-size: 13.5px; font-weight: 600; color: var(--ap-label); letter-spacing: -.01em;
+}
+#wallView .mates:not(.seat-mode) .mate:not([data-ct]) .mate-star {
+  background: rgba(255,149,0,.13); color: #9A5A00; font-weight: 700;
+}
+#wallView .mates:not(.seat-mode) .mate.seat-empty { border: 1.5px dashed rgba(60,60,67,.14); border-radius: 22px; background: transparent; }
 
 /* ---------- 账号主页（原学生自评页） ---------- */
 #formView .s-header { padding: 6px 0 10px; }
