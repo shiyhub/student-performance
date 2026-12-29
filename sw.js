@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v211';
+const CACHE = 'sp-cache-v212';
 const ASSETS = [
   './',
   './index.html',
@@ -445,6 +445,14 @@ const ASSETS = [
   './assets/pets/baize-skin.webp',
   './assets/pets/baize-ultimate-s.webp',
   './assets/pets/baize-ultimate.webp',
+  './assets/pets/niangao-s.webp',
+  './assets/pets/niangao.webp',
+  './assets/pets/plates/disaster-s.webp',
+  './assets/pets/plates/disaster.webp',
+  './assets/pets/plates/mythic-s.webp',
+  './assets/pets/plates/mythic.webp',
+  './assets/pets/plates/newyear-2027-s.webp',
+  './assets/pets/plates/newyear-2027.webp',
   './assets/pets/cat-black-adult-s.webp',
   './assets/pets/cat-black-adult.webp',
   './assets/pets/cat-black-baby-s.webp',
@@ -956,7 +964,9 @@ const ASSETS = [
   './assets/pets/smile/mythic/suanni-skin-prowl-s.webp',
   './assets/pets/smile/mythic/suanni-skin-prowl.webp',
   './assets/pets/smile/mythic/suanni-ultimate-roar-s.webp',
-  './assets/pets/smile/mythic/suanni-ultimate-roar.webp'
+  './assets/pets/smile/mythic/suanni-ultimate-roar.webp',
+  './assets/pets/smile/mythic/niangao-hop-s.webp',
+  './assets/pets/smile/mythic/niangao-hop.webp'
 ];
 
 /* v170：预缓存分层 + 限并发

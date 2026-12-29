@@ -81,6 +81,58 @@
   var RESET_FOOD  = { normal: 15, mythic: 25, disaster: 25 };
   var RESET_COOL = 28800;
 
+  /* ---------- 艺术铭牌（2027 元旦版） ----------
+     神话 / 天灾 / 2027 元旦限定（金桂年糕）三枚铭牌，替换原来的纯汉字小标签（神话 / 天灾）。
+     资源在 assets/pets/plates/：webp = 1330×443 高清，-s.webp = 665×222 缩略（小卡片用）。
+     数据库 213 会给 pet_species.plate 写值；这里保留按 key / tier 的兜底，
+     即使 SQL 还没执行，神话 / 天灾宠也能立刻显示新铭牌。 */
+  var PLATE_BASE = 'assets/pets/plates/';
+  var PLATES = {
+    newyear:  { src: PLATE_BASE + 'newyear-2027.webp',  small: PLATE_BASE + 'newyear-2027-s.webp',  label: '2027 元旦限定' },
+    mythic:   { src: PLATE_BASE + 'mythic.webp',       small: PLATE_BASE + 'mythic-s.webp',        label: '神话' },
+    disaster: { src: PLATE_BASE + 'disaster.webp',     small: PLATE_BASE + 'disaster-s.webp',      label: '天灾' }
+  };
+  /* 限定宠物：只能在限时商店买到（不进盲盒 / 不能领养 / 不能克隆 / 不能回收）；单形态 */
+  var EXCLUSIVE_KEYS = { niangao: 1 };
+  var SINGLE_FORM_KEYS = { niangao: 1 };
+
+  function plateKindOf(o) {
+    if (!o) return '';
+    if (o.plate && PLATES[o.plate]) return String(o.plate);
+    var k = String(o.pet_key || '');
+    if (EXCLUSIVE_KEYS[k]) return 'newyear';
+    var tr = String(o.tier || '');
+    if (tr === 'mythic') return 'mythic';
+    if (tr === 'disaster') return 'disaster';
+    if (!tr && k) {
+      var sp = speciesOf(k);
+      if (sp) return plateKindOf(sp);
+    }
+    return '';
+  }
+  function isExclusive(o) {
+    return !!(o && (o.exclusive || EXCLUSIVE_KEYS[String(o.pet_key || '')]));
+  }
+  /* opt: { small: 用 -s 缩略, cls: 追加类名, lazy: 延迟加载 } */
+  function plateHTML(kind, opt) {
+    var pl = PLATES[kind];
+    if (!pl) return '';
+    opt = opt || {};
+    return '<span class="pet-plate' + (opt.cls ? ' ' + opt.cls : '') + '">' +
+      '<img src="' + (opt.small ? pl.small : pl.src) + '" alt="' + pl.label + '" title="' + pl.label + '"' +
+      (opt.lazy === false ? '' : ' loading="lazy"') + '>' +
+    '</span>';
+  }
+  /* 把数据库返回的 timestamptz 写成北京时间「12月30日 06:00」 */
+  function fmtBj(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var t = new Date(d.getTime() + 8 * 3600 * 1000);
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return (t.getUTCMonth() + 1) + '月' + t.getUTCDate() + '日 ' + p(t.getUTCHours()) + ':' + p(t.getUTCMinutes());
+  }
+
   /* 基因码单价：以服务端 pet_shop_catalog().gene_cost 为准（现在 40），
      这里只做兜底与图鉴页文案用，避免把数字写死在句子里 */
   function genePrice() { return num(st && st.geneCost) || 40; }
@@ -481,6 +533,10 @@
   function formTable(tier, sp) {
     var h = st.home || {};
     var tr = String(tier || 'normal');
+    /* 单形态限定宠（金桂年糕）：只有一张立绘，不出现幼体/成年体/成熟体切换 */
+    if (sp && SINGLE_FORM_KEYS[sp.pet_key]) {
+      return [{ form: 1, unlock_level: 1, stage: 'baby', label: 'Q弹年糕' }];
+    }
     if (tr === 'disaster') {
       var dl = h.forms_disaster || [];
       if (dl.length) return dl.slice();
@@ -828,7 +884,10 @@
 
   /* ---------- 渲染：领养 ---------- */
   function renderAdopt(h) {
-    var list = (h.species || []).filter(function (s) { return !s.is_hidden; });
+    /* 领养只能选普通档伙伴：隐藏款（神话 / 天灾）与限时限定宠（金桂年糕）不进领养池 */
+    var list = (h.species || []).filter(function (s) {
+      return !s.is_hidden && String(s.tier || 'normal') === 'normal' && !isExclusive(s);
+    });
     var cur = speciesOf(st.pick);
     var who = D.getWho();
     var html = shellHTML() +
@@ -1011,10 +1070,10 @@
     var ownedN = (h.pets || []).length, allN = (h.species || []).length;
 
     html += '<div class="pet-petname">' + esc(sp.name || p.name || p.pet_key) + '</div>';
-    html += '<div class="pet-owner">' + esc(who.name) + ' 的伙伴' +
-      (p.is_hidden
-        ? '<span class="' + (String(p.tier) === 'disaster' ? 'pet-tag-disaster">天灾' : 'pet-tag-mythic">神话') + '</span>'
-        : '') + '</div>';
+    /* 艺术铭牌：神话 / 天灾 / 2027 元旦限定（金桂年糕）——替换原来的「神话 / 天灾」纯文字小标签 */
+    var sidePlate = plateKindOf(p) || plateKindOf(sp);
+    if (sidePlate) html += plateHTML(sidePlate, { cls: 'pet-plate-hero', lazy: false });
+    html += '<div class="pet-owner">' + esc(who.name) + ' 的伙伴' + '</div>';
 
     html += '<div class="pet-lvline">' +
       '<span class="pet-lv">LV.' + num(p.level) + '</span>' +
@@ -1034,17 +1093,20 @@
       '<div class="pet-stat"><b>' + ownedN + '<i>/' + allN + '</i></b><span>伙伴</span></div>' +
     '</div>';
 
-    /* 外观切换 */
-    html += '<div class="pet-formchips">' +
-      formTable(p.tier, sp).map(function (f) {
-        var locked = num(p.level) < num(f.unlock_level);
-        var on = Number(f.form) === Number(p.form);
-        return '<button type="button" class="pet-formchip' + (on ? ' on' : '') + (locked ? ' locked' : '') + '"' +
-          (locked ? ' disabled' : '') + ' data-form="' + num(f.form) + '">' +
-          esc(f.label) + (locked ? '<i>LV.' + num(f.unlock_level) + '</i>' : '') +
-        '</button>';
-      }).join('') +
-    '</div>';
+    /* 外观切换（单形态限定宠只有一档立绘，不出切换条） */
+    var sideForms = formTable(p.tier, sp);
+    if (sideForms.length > 1) {
+      html += '<div class="pet-formchips">' +
+        sideForms.map(function (f) {
+          var locked = num(p.level) < num(f.unlock_level);
+          var on = Number(f.form) === Number(p.form);
+          return '<button type="button" class="pet-formchip' + (on ? ' on' : '') + (locked ? ' locked' : '') + '"' +
+            (locked ? ' disabled' : '') + ' data-form="' + num(f.form) + '">' +
+            esc(f.label) + (locked ? '<i>LV.' + num(f.unlock_level) + '</i>' : '') +
+          '</button>';
+        }).join('') +
+      '</div>';
+    }
 
     /* 成熟体换装：只有带新衣的物种、且当前外观停在成熟体（skin 档）时出现；默认经典装 */
     if (canOutfit(sp, p)) {
@@ -1117,6 +1179,10 @@
           '<img src="' + esc(src) + '" alt="' + esc(sp.name || o.pet_key) + '">' +
           '<svg class="pet-smile" aria-hidden="true"></svg>' +
         '</span>' +
+        (function () {
+          var pk = plateKindOf(o) || plateKindOf(sp);
+          return pk ? plateHTML(pk, { small: true, cls: 'pet-plate-slot' }) : '';
+        })() +
         '<span class="pet-slot-name">' + esc(sp.name || o.pet_key) + '</span>' +
       '</button>';
     });
@@ -1704,13 +1770,39 @@
     named.forEach(function (it) {
       var key = String(it.item_key).replace(/^egg:/, '');
       var sp = speciesOf(key);
-      var btn;
-      if (it.owned) btn = '<span class="shop-btn equipped">已拥有</span>';
+      /* 限时限量只看服务端下发的 limited 布尔值（普通商品的 sale_state 也是 'on'，不能用它判断） */
+      var limited = it.limited === true;
+      var btn, note = '', badge = '', plate = '', boxCls = '';
+      if (limited) {
+        /* 限时限量商品（2027 元旦限定 · 金桂年糕）：服务端给 sale_state = before / on / ended、限购数与已购数 */
+        boxCls = 'pet-limited-egg';
+        var stt = String(it.sale_state || 'on');
+        var lim = num(it.limit_per_student) || 1;
+        var bought = num(it.bought);
+        var startTxt = fmtBj(it.sale_start), endTxt = fmtBj(it.sale_end);
+        badge = '<span class="pet-limited-ribbon">2027 元旦限定</span>';
+        plate = plateHTML(plateKindOf(sp || { pet_key: key }), { small: true, cls: 'pet-plate-shop' });
+        if (it.owned) { btn = '<span class="shop-btn equipped">已拥有</span>'; note = '每人限 ' + lim + ' 只 · 已获得'; }
+        else if (it.in_bag) { btn = '<span class="shop-btn equipped">蛋在背包</span>'; note = '去背包孵化 · 每人限 ' + lim + ' 只'; }
+        else if (bought >= lim) { btn = '<span class="shop-btn equipped">已限量购完</span>'; note = '每人限 ' + lim + ' 只 · 你已购买'; }
+        else if (stt === 'ended') { btn = '<span class="shop-btn equipped">限时已结束</span>'; note = '每人限 ' + lim + ' 只'; }
+        else if (stt === 'before') {
+          btn = '<button type="button" class="shop-btn buy is-wait" disabled>' + (startTxt ? startTxt + ' 开售' : '即将开售') + '</button>';
+          note = '每人限 ' + lim + ' 只 · 即将开售';
+        } else {
+          btn = buyBtnHTML(it, energy, '限时兑换');
+          note = (endTxt ? '限时至 ' + endTxt : '限时') + ' · 每人限 ' + lim + ' 只';
+        }
+      } else if (it.owned) btn = '<span class="shop-btn equipped">已拥有</span>';
       else if (it.in_bag) btn = '<span class="shop-btn equipped">蛋在背包</span>';
       else btn = buyBtnHTML(it, energy, '克隆这只');
       eggCards.push(tileHTML({
+        cls: boxCls,
+        badge: badge,
         thumb: '<span class="shop-thumb is-img"><img src="' + esc(sp ? smallSrc(sp.baby_img) : EGG_SRC) + '" alt="" loading="lazy"></span>',
+        plate: plate,
         name: it.name,
+        note: note,
         price: priceTagHTML(it),
         btn: btn
       }));
@@ -1763,7 +1855,8 @@
   }
 
   function tileHTML(o) {
-    return '<div class="shop-item">' + o.thumb +
+    return '<div class="shop-item' + (o.cls ? ' ' + o.cls : '') + '">' + (o.badge || '') + o.thumb +
+      (o.plate || '') +
       '<div class="shop-name">' + esc(o.name) + '</div>' +
       (o.note ? '<div class="pet-shop-note">' + esc(o.note) + '</div>' : '') +
       (o.price || '') +
@@ -1815,6 +1908,12 @@
           say('这只伙伴已经拥有啦');
         } else if (res && res.reason === 'in_bag') {
           say('背包里已经有这颗星宠蛋了');
+        } else if (res && res.reason === 'not_started') {
+          say('元旦限定 ' + (fmtBj(res.start_at) || '12月30日 06:00') + ' 才开售，再等一等哦');
+        } else if (res && res.reason === 'ended') {
+          say('2027 元旦限定已经结束啦');
+        } else if (res && res.reason === 'limit') {
+          say('每人限量 ' + (num(res.limit) || 1) + ' 只，你已经买过啦');
         } else {
           say('兑换失败，请稍后再试');
         }
@@ -1822,7 +1921,16 @@
       }
       sound('success');
       if (st.home) st.home.energy = num(res.energy);
-      if (st.catalog) st.catalog.energy = num(res.energy);
+      if (st.catalog) {
+        st.catalog.energy = num(res.energy);
+        /* 先在本地把刚买到的商品标上，商店立刻重画时不闪旧状态；随后再拉一次服务端目录校准 */
+        (st.catalog.items || []).forEach(function (x) {
+          if (x.item_key !== res.item_key) return;
+          if (x.limited) x.bought = num(x.bought) + 1;
+          if (res.item_type === 'pet_egg') x.in_bag = true;
+          if (res.item_type === 'pet_tool') x.held = num(x.held) + num(res.qty || 1);
+        });
+      }
       var badge = $('petEnergyNum');
       if (badge) badge.textContent = num(res.energy);
       return load().then(function () { return loadBag(); }).then(function () {
@@ -1834,6 +1942,9 @@
         } else {
           say('换到 ' + num(res.qty) + ' 份粮食');
         }
+        loadCatalog(true).then(function () {
+          if (st.open && st.tab === 'shop') render();
+        }).catch(function () {});
       });
     }).catch(function () {
       st.busy = false;
@@ -1886,17 +1997,16 @@
     var sp = speciesOf(egg.pet_key) || {};
     var name = egg.name || sp.name || '新伙伴';
     var img = (sp.stages ? imgOf(sp, 1) : '') || sp.adult_img || sp.baby_img || EGG_SRC;
-    var tag = '', tagCls = '';
-    if (egg.is_hidden) {
-      if (String(sp.tier) === 'disaster') { tag = '天灾伙伴'; tagCls = ' disaster-tag'; }
-      else { tag = '神话伙伴'; tagCls = ' hidden-tag'; }
-    }
-    else if (egg.duplicated) { tag = '重复 · 折算 ' + (num(egg.food_compensation) || 15) + ' 份粮食'; tagCls = ' dup-tag'; }
-    else { tag = '新伙伴'; }
+    var tag = '', tagCls = '', plateKind = '';
+    /* 艺术铭牌优先：神话 / 天灾 / 2027 元旦限定（金桂年糕），替代原来的「神话伙伴 / 天灾伙伴」文字胶囊 */
+    var pk = plateKindOf({ pet_key: egg.pet_key, tier: sp.tier, plate: sp.plate });
+    if (pk) plateKind = pk;
+    if (egg.duplicated) { tag = '重复 · 折算 ' + (num(egg.food_compensation) || 15) + ' 份粮食'; tagCls = ' dup-tag'; }
+    else if (!pk) { tag = '新伙伴'; }
 
     openModal({
       kind: 'egg',
-      shiny: !!egg.is_hidden,
+      shiny: !!egg.is_hidden || !!plateKind,
       eggFirst: true,
       title: egg.duplicated ? '又孵出一只「' + esc(name) + '」' : '孵出了「' + esc(name) + '」',
       sub: egg.duplicated
@@ -1907,6 +2017,7 @@
       img: img,
       tag: tag,
       tagCls: tagCls,
+      plate: plateKind,
       actions: [{ label: '收下', cls: 'btn-primary', fn: closeModal }]
     });
   }
@@ -2073,11 +2184,12 @@
                    skin2_img: o.skin2_img, stages: o.stages, tier: o.tier };
         var put = o.placed !== false;
         var lock = !put && full;
+        var bagPlate = plateKindOf(o);
         return '<div class="pet-bag-pet' + (put ? ' on' : '') + '">' +
           '<span class="pet-bag-lv">Lv.' + num(o.level) + '</span>' +
           '<span class="pet-bag-fig"><img src="' + esc(imgOf(sp, o.form, false, o.outfit)) + '" alt="" loading="lazy"></span>' +
-          '<span class="pet-bag-name">' + esc(o.name || o.pet_key) +
-            (o.is_hidden ? '<em class="' + (String(o.tier) === 'disaster' ? 'pet-tag-disaster">天灾' : 'pet-tag-mythic">神话') + '</em>' : '') + '</span>' +
+          '<span class="pet-bag-name">' + esc(o.name || o.pet_key) + '</span>' +
+          (bagPlate ? plateHTML(bagPlate, { small: true, cls: 'pet-plate-mini' }) : '') +
           '<button type="button" class="pet-bag-btn' + (put ? ' off' : '') + (lock ? ' full' : '') + '" data-place="' + esc(o.pet_key) + '" data-put="' + (put ? '0' : '1') + '"' +
             (lock ? ' disabled title="乐园已满 ' + max + ' 只，先收回一只再摆"' : '') + '>' +
             (put ? '收回背包' : (lock ? '乐园已满' : '摆到乐园')) +
@@ -2165,7 +2277,7 @@
             '<button type="button" class="pet-bag-btn" data-speed="tweezers" data-egg="' + esc(e.id) + '"' +
             (twz > 0 ? '' : ' disabled') + '>镊子 ×' + twz + '</button>';
         }
-        if (rst > 0 && num(e.recycle_gain) > 0) {
+        if (rst > 0 && num(e.recycle_gain) > 0 && !isExclusive(e) && e.egg_key !== 'egg:niangao') {
           html += '<button type="button" class="pet-bag-btn ghost mini danger-soft" data-recycle-egg="' + esc(e.id) +
             '" data-gain="' + num(e.recycle_gain) + '">回收 +' + num(e.recycle_gain) + '</button>';
         }
@@ -2325,6 +2437,8 @@
         sound('success');
         return load().then(function () { return loadBag(); }).then(function () {
           if (D.onShopChanged) D.onShopChanged();
+          /* 孵出来就「已拥有」了：商店目录跟着刷新，免得指定蛋卡片还停在「蛋在背包 / 限时兑换」 */
+          loadCatalog(true).then(function () { if (st.open && st.tab === 'shop') render(); }).catch(function () {});
           showEgg(r);
         });
       })
@@ -2523,11 +2637,15 @@
         var hidden = !!sp.is_hidden && !owned;
         var name = hidden ? '？？？' : esc(sp.name);
         var img = hidden ? '' : esc(sp.baby_img ? smallSrc(sp.baby_img) : '');
+        var cplate = plateKindOf(sp);
         var btn;
         if (owned) {
           btn = '<span class="pet-codex-btn on">已激活</span>';
         } else if (sp.is_hidden) {
           btn = '<span class="pet-codex-btn lock">盲盒里见</span>';
+        } else if (isExclusive(sp)) {
+          /* 限时限定宠不走克隆：只在限时商店按人限量出售 */
+          btn = '<span class="pet-codex-btn lock" title="2027 元旦限定 · 限时商店有售，每人限 1 只">限时商店</span>';
         } else {
           var can = gene > 0;
           btn = '<button type="button" class="pet-codex-btn' + (can ? '' : ' poor') + '" data-clone="' +
@@ -2535,6 +2653,7 @@
         }
         html += '<div class="pet-codex-card' + (owned ? ' is-owned' : ' is-grey') + '">' +
           '<span class="pet-codex-fig">' + (img ? '<img src="' + img + '" alt="" loading="lazy">' : '') + '</span>' +
+          (cplate ? plateHTML(cplate, { small: true, cls: 'pet-plate-codex' }) : '') +
           '<span class="pet-codex-name">' + name + '</span>' +
           /* 图鉴永久解锁：卖掉后仍 owned=true，但没有当前等级（level=0）就不显示 Lv */
           (owned && num(sp.level) > 0 ? '<span class="pet-codex-lv">Lv.' + num(sp.level) + '</span>' : '') +
@@ -2835,10 +2954,20 @@
           ? '<div class="pet-rst-warn">席位状态没读到，请刷新或稍后再试。</div>'
           : (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '')) +
         '<div class="pet-rst-list">' + pets.map(function (p) {
-          var sp = { baby_img: p.baby_img, adult_img: p.adult_img, skin_img: p.skin_img,
+          var sp = { pet_key: p.pet_key, baby_img: p.baby_img, adult_img: p.adult_img, skin_img: p.skin_img,
                      skin2_img: p.skin2_img, stages: p.stages, tier: p.tier };
           var tier = String(p.tier || 'normal');
           var tierCn = tier === 'disaster' ? '天灾' : (tier === 'mythic' ? '神话' : '普通');
+          var ex = isExclusive(p);
+          if (ex) {
+            /* 限时限定宠（金桂年糕）：不可用基因重置回收，避免误点后永久失去，也避免回收套利 */
+            return '<button type="button" class="pet-rst-item is-locked" disabled>' +
+              '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form, false, p.outfit)) + '" alt="" loading="lazy"></span>' +
+              '<span class="pet-rst-txt"><b>' + esc(p.name || p.pet_key) + '</b>' +
+                '<em class="t-' + tier + '">2027 元旦限定 · 不可回收</em></span>' +
+              '<span class="pet-rst-gain pet-rst-lock"><em>限定伙伴</em></span>' +
+            '</button>';
+          }
           return '<button type="button" class="pet-rst-item" data-rst="' + esc(p.pet_key) + '">' +
             '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form, false, p.outfit)) + '" alt="" loading="lazy"></span>' +
             '<span class="pet-rst-txt"><b>' + esc(p.name || p.pet_key) + '</b>' +
@@ -2919,6 +3048,7 @@
           else if (r && r.reason === 'nothing') say('先选一样东西');
           else if (r && r.reason === 'bad_egg') say('这颗蛋不能回收（克隆蛋不退能量）');
           else if (r && r.reason === 'bad_pet') say('这只伙伴不在乐园里，刷新后再试');
+          else if (r && r.reason === 'exclusive') say('2027 元旦限定的伙伴和蛋不能回收哦');
           else say('回收失败，请稍后再试');
           return null;
         }
@@ -3038,6 +3168,7 @@
     raiseLayer(el.modal, 400);
     st.modalKind = o.kind || '';
     var html = '';
+    if (o.plate && PLATES[o.plate]) html += plateHTML(o.plate, { cls: 'pet-plate-modal', lazy: false });
     if (o.tag) html += '<span class="pet-modal-tag' + (o.tagCls || '') + '">' + o.tag + '</span>';
     html += '<h3>' + o.title + '</h3>';
     if (o.sub) html += '<div class="pet-modal-sub">' + o.sub + '</div>';

@@ -29,6 +29,8 @@
     "baize-baby":       { files: ["baize-baby-hop"], ms: 150, dy: 0 },
     "baize-adult":      { files: ["baize-adult-prance"], ms: 150, dy: 0 },
     "baize-skin":       { files: ["baize-skin-flap"], ms: 150, dy: 0 },
-    "baize-ultimate":   { files: ["baize-ultimate-howl"], ms: 150, dy: 0 }
+    "baize-ultimate":   { files: ["baize-ultimate-howl"], ms: 150, dy: 0 },
+    /* 2027 元旦限定 · 金桂年糕（单形态）：闭眼笑 → 蹦跳 → 转圈 → 闭眼笑 四帧，已按主图人物高度/脚底基线对齐 */
+    "niangao":          { files: ["niangao-hop"], ms: 150, dy: 0 }
   };
 })(window);

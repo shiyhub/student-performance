@@ -2119,3 +2119,57 @@
 
 /* v209：回退连带星宠能量/粮食欠账 —— 负值标红提醒（认真表现可抵扣） */
 #petView .pet-neg { color: #c0392b !important; }
+
+/* ============================================================================
+ * v213 · 艺术铭牌：神话 / 天灾 / 2027 元旦限定（金桂年糕）
+ * ----------------------------------------------------------------------------
+ * 资源：assets/pets/plates/{mythic,disaster,newyear-2027}.webp（+ -s.webp 缩略）
+ * 替换原来只靠汉字的「神话 / 天灾」小胶囊；出现在侧栏主卡、乐园舞台、背包伙伴、
+ * 图鉴卡片、开蛋弹窗，以及商店里的 2027 元旦限定蛋卡片。
+ * ========================================================================== */
+.pet-plate { display: inline-flex; align-items: center; justify-content: center; line-height: 0; max-width: 100%; }
+.pet-plate img { display: block; width: 100%; height: auto; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+
+/* 侧栏主卡：名字下面的大铭牌 */
+.pet-plate.pet-plate-hero {
+  display: flex; width: 100%; max-width: calc(var(--u) * 300);
+  margin: calc(var(--u) * 8) 0 calc(var(--u) * 4);
+  filter: drop-shadow(0 calc(var(--u) * 5) calc(var(--u) * 10) rgba(30, 40, 70, .22));
+}
+/* 舞台槽位：宠物脚下的迷你铭牌（order 3 在 Lv 与名字之间） */
+.pet-slot > .pet-plate.pet-plate-slot { order: 3; width: 74%; max-width: calc(var(--u) * 168); margin-top: calc(var(--u) * -2); }
+.pet-crowd.is3 .pet-slot > .pet-plate.pet-plate-slot { width: 88%; max-width: none; }
+.pet-slot-name { order: 4; }
+/* 背包伙伴卡 */
+.pet-bag-pet > .pet-plate.pet-plate-mini { width: 82%; max-width: calc(var(--u) * 140); margin-top: calc(var(--u) * -2); }
+/* 图鉴卡片：人物图与名字之间 */
+.pet-codex-card > .pet-plate.pet-plate-codex { width: 88%; margin: calc(var(--u) * -4) 0 calc(var(--u) * 1); }
+/* 开蛋 / 弹窗顶部大铭牌 */
+.pet-plate.pet-plate-modal {
+  display: flex; width: min(80%, calc(var(--u) * 320)); margin: 0 auto calc(var(--u) * 8);
+  filter: drop-shadow(0 calc(var(--u) * 6) calc(var(--u) * 14) rgba(30, 30, 60, .28));
+}
+
+/* 2027 元旦限定 · 金桂年糕蛋（商店卡片） */
+.pet-limited-egg {
+  position: relative; overflow: hidden;
+  background: linear-gradient(180deg, #fffdf6 0%, #fff6e2 100%);
+  box-shadow: inset 0 0 0 calc(var(--u) * 1.5) #eed9a4;
+}
+.pet-limited-egg .pet-plate.pet-plate-shop {
+  display: flex; width: 94%; margin: calc(var(--u) * -2) auto 0;
+  filter: drop-shadow(0 2px 4px rgba(60, 40, 20, .2));
+}
+.pet-limited-ribbon {
+  position: absolute; top: calc(var(--u) * 8); left: calc(var(--u) * 8); z-index: 2;
+  padding: calc(var(--u) * 2) calc(var(--u) * 8); border-radius: 999px;
+  font-size: calc(var(--u) * 10.5); font-weight: 900; letter-spacing: .3px; color: #6a3d00;
+  background: linear-gradient(135deg, #ffe9b8, #ffc95e);
+  box-shadow: 0 2px 6px rgba(160, 100, 20, .25);
+}
+.pet-limited-egg .shop-btn.buy.is-wait { background: #eef3f1; color: #6f827b; cursor: default; box-shadow: none; }
+.pet-limited-egg .pet-pricetag b { color: #b0551a; }
+
+/* 回收弹窗：限定伙伴不可回收 */
+.pet-rst-item.is-locked { opacity: .62; cursor: default; filter: saturate(.55); }
+.pet-rst-gain.pet-rst-lock em { font-style: normal; font-size: calc(var(--u) * 11); font-weight: 800; color: #8a6a2f; }
