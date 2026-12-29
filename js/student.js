@@ -4578,9 +4578,15 @@ function switchCiTab(name) {
   document.querySelectorAll('.ci-tab').forEach(b => b.classList.toggle('on', b.dataset.citab === name));
   if (els.ciPaneDuty) els.ciPaneDuty.hidden = name !== 'duty';
   if (els.ciPaneCheckin) els.ciPaneCheckin.hidden = name !== 'checkin';
+  const lockedNow = (typeof mbIsLocked === 'function' && mbIsLocked());
   if (name === 'duty') {
     els.ciHeadIcon.textContent = '📋';
     els.ciSub.textContent = dutySubText();
+  } else if (lockedNow) {
+    // v292：早上三件小事 —— 温柔提醒（标题+提醒句在头部放大，不再显示强制类字样）
+    els.ciHeadIcon.textContent = '🌅';
+    els.ciSub.textContent = '先检查一下作业，再和同学一起把卫生打扫干净吧～';
+    if (!checkinState.items.length) loadCheckinItems();
   } else {
     els.ciHeadIcon.textContent = '🧹';
     els.ciSub.textContent = (state.currentClass || '') + ' · ' + todayStr();
@@ -5232,14 +5238,19 @@ function renderCheckinItems() {
       </button>`;
     }
     const cnt = (checkinState.dayMap[it.id] || []).length;
+    // v292：每张卡加一句「要做什么」的短提示（仅晨间三件小事模式显示，平时隐藏）
+    const hint = /班务/.test(it.name) ? '整理讲台 · 擦净黑板'
+      : /劳动/.test(it.name) ? '打扫卫生 · 摆好桌椅'
+      : /作业/.test(it.name) ? '检查作业 · 备好课本' : '';
     return `<button class="ci-item" type="button" data-id="${esc(it.id)}" data-dim="${esc(it.dim)}">
       <span class="ci-ico">${ciIcon(it)}</span>
       <span class="ci-txt">
         <span class="ci-name">${esc(it.name)}</span>
+        ${hint ? `<span class="ci-hint">${hint}</span>` : ''}
         <span class="ci-meta">
           <span class="ci-dim">${esc(CI_DIM_LABEL[it.dim] || '劳')}</span>
           <span class="ci-item-xp">+${Number(it.xp) || 0} 星光</span>
-          ${cnt ? `<span>今日 ${cnt} 人</span>` : ''}
+          ${cnt ? `<span class="ci-count">今日 ${cnt} 人</span>` : ''}
         </span>
       </span>
     </button>`;
@@ -5258,7 +5269,10 @@ function openCheckinSeat(itemId) {
     .map(n => String(n || '').trim())
     .filter(n => n && !isTestStudentName(state.currentClass, n) && (!okNames.size || okNames.has(n))));
   els.csTitle.textContent = it.name;
-  els.csSub.textContent = `计入${CI_DIM_LABEL[it.dim] || '劳'}育 · 每人 +${Number(it.xp) || 0} 星光` + (mbIsLocked() ? ' · 8:25 前完成打卡' : '');
+  // v292：晨间锁定时不提「8:25 前完成」等硬性说明，只留星光奖励
+  els.csSub.textContent = mbIsLocked()
+    ? `每人 +${Number(it.xp) || 0} 星光`
+    : `计入${CI_DIM_LABEL[it.dim] || '劳'}育 · 每人 +${Number(it.xp) || 0} 星光`;
   els.csHeadIcon.textContent = ciIcon(it);
   renderCsBoard();
   if (mbIsLocked()) els.checkinSeatModal.classList.add('force-lock');
@@ -6413,7 +6427,7 @@ function mbFmtLeft(sec) {
   return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
 }
 
-function mbAttachLockBar(modalSel, text) {
+function mbAttachLockBar(modalSel, text, mode) {
   const modal = document.querySelector(modalSel);
   if (!modal) return;
   const head = modal.querySelector('.detail-head');
@@ -6425,9 +6439,17 @@ function mbAttachLockBar(modalSel, text) {
     bar.hidden = true;
     head.insertAdjacentElement('afterend', bar);
   }
-  bar.innerHTML = '<span class="mb-lock-tag">🔒 强制打卡</span>' +
-    '<span class="mb-lock-txt">' + esc(text) + '</span>' +
-    '<span class="mb-lock-cd">距 8:25 解锁 <b data-mb-unlock>--:--</b></span>';
+  // v292：不再出现「强制打卡」字样；三件小事弹窗只留温和的早读倒计时，座位点名留一句操作提示
+  const m = mode || '';
+  if (bar.dataset.mode !== m) {
+    bar.dataset.mode = m;
+    if (m === 'checkin') {
+      bar.innerHTML = '<span class="mb-lock-ico" aria-hidden="true">⏰</span>' +
+        '<span class="mb-lock-cd">离 8:25 早读还有 <b data-mb-unlock>--:--</b></span>';
+    } else {
+      bar.innerHTML = '<span class="mb-lock-txt">' + esc(text) + '</span>';
+    }
+  }
 }
 function mbEnsureDom() {
   if (!MB.elCd) {
@@ -6438,13 +6460,13 @@ function mbEnsureDom() {
     cd.setAttribute('role', 'status');
     cd.innerHTML = '<span class="mb-cd-ico" aria-hidden="true">⏰</span>' +
       '<span class="mb-cd-txt"><span class="mb-cd-line">距离 <b>7:43</b> 还有 <b class="mb-cd-sec" id="mbCdSec">60</b> 秒</span>' +
-      '<span class="mb-cd-tip">请尽快检查作业并打扫卫生</span></span>';
+      '<span class="mb-cd-tip">先检查一下作业，再一起打扫卫生吧～</span></span>';
     document.body.appendChild(cd);
     MB.elCd = cd;
     MB.elSec = cd.querySelector('#mbCdSec');
   }
-  mbAttachLockBar('#checkinModal .modal', '到校三项打卡进行中 · 班务 / 劳动 / 作业');
-  mbAttachLockBar('#checkinSeatModal .modal', '8:25 前不可退出 · 提交后回到三项任务列表');
+  mbAttachLockBar('#checkinModal .modal', '', 'checkin');
+  mbAttachLockBar('#checkinSeatModal .modal', '选好同学，点「提交」就完成啦～', 'seat');
 }
 
 /* 名单 / 座位表兜底：清早刚开页就被拉起时，可能班级墙还没加载完 */
@@ -6498,7 +6520,7 @@ function mbLock() {
   try { history.pushState({ mbLock: 1 }, ''); } catch (e) {}
   dutyState.tab = 'checkin';
   const h3 = els.checkinModal.querySelector('.detail-who h3');
-  if (h3) { if (!h3.dataset.orig) h3.dataset.orig = h3.textContent; h3.textContent = '到校三项打卡'; }
+  if (h3) { if (!h3.dataset.orig) h3.dataset.orig = h3.textContent; h3.textContent = '早上好呀～'; }
   const cb = document.getElementById('btnCsClose');
   if (cb) cb.title = '返回三项任务';
   switchCiTab('checkin');
@@ -6542,11 +6564,13 @@ function mbUnlock() {
   if (h3 && h3.dataset.orig) h3.textContent = h3.dataset.orig;
   const cb = document.getElementById('btnCsClose');
   if (cb) cb.title = '关闭';
+  if (els.ciHeadIcon) els.ciHeadIcon.textContent = '🧹';
+  if (els.ciSub) els.ciSub.textContent = (state.currentClass || '') + ' · ' + todayStr();
   try { if (els.checkinModal && els.checkinModal.classList.contains('show')) renderCheckinItems(); } catch (e) {}
   const key = mbBjDateKey(mbNowMs());
   if (MB.unlockShownFor !== key) {
     MB.unlockShownFor = key;
-    try { toast('8:25 到啦，打卡限制已解除，可以自由操作了'); } catch (e) {}
+    try { toast('8:25 到啦，早读开始，今天也要加油呀～'); } catch (e) {}
   }
 }
 

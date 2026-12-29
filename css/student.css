@@ -3991,3 +3991,117 @@ html body { background: #F5F5F7; }
     transition-duration: .001ms !important; scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   v292：早到「到校三件小事」—— 温柔提醒大卡片（仅 force-lock 锁定时生效）
+   目标：白板/大屏上第一眼就能看到「先检查作业、打扫卫生」的提醒；
+   去掉「强制打卡」等字样与无关说明（维度、人数、班级日期、解锁说法）。
+   ========================================================================== */
+.ci-item .ci-hint { display: none; }
+
+#checkinModal.force-lock { background: rgba(48, 32, 12, .52); }
+#checkinModal.force-lock .checkin-modal {
+  width: min(1180px, 94vw); max-width: 1180px;
+  max-height: 94vh; padding: clamp(22px, 2.4vw, 42px) clamp(20px, 3vw, 48px) clamp(24px, 2.6vw, 40px);
+  border-radius: 32px; overflow-y: auto;
+  background:
+    radial-gradient(120% 150% at 92% -12%, #fff1c9 0%, rgba(255, 241, 201, 0) 58%),
+    radial-gradient(120% 130% at 0% 110%, #e4f2ff 0%, rgba(228, 242, 255, 0) 52%),
+    #fffdf8;
+  box-shadow: 0 0 0 3px #f6c978, 0 34px 90px rgba(60, 36, 8, .38);
+  animation: mb-card-in .32s cubic-bezier(.2, .8, .3, 1.04);
+}
+@keyframes mb-card-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+
+#checkinModal.force-lock .detail-head { gap: clamp(12px, 1.4vw, 22px); margin-bottom: clamp(14px, 1.4vw, 22px); }
+#checkinModal.force-lock .detail-avatar {
+  width: clamp(58px, 5vw, 92px); height: clamp(58px, 5vw, 92px); flex: 0 0 auto;
+  font-size: clamp(30px, 2.6vw, 48px);
+  background: linear-gradient(160deg, #fff6de, #ffdf9f);
+  box-shadow: 0 10px 24px rgba(224, 150, 30, .28);
+}
+#checkinModal.force-lock .detail-who h3 {
+  margin: 0 0 6px; font-size: clamp(26px, 2.3vw, 42px); font-weight: 800;
+  color: #7a4206; letter-spacing: -.02em; line-height: 1.15;
+}
+#checkinModal.force-lock #ciSub {
+  display: inline-block; margin-top: 4px; padding: 8px 18px;
+  border-radius: 14px; border: 1.5px solid #f6d08a; background: #fff1d2;
+  font-size: clamp(17px, 1.45vw, 27px); font-weight: 800; color: #a85008;
+  line-height: 1.4; letter-spacing: -.01em;
+}
+
+/* 早读倒计时胶囊：居中醒目，但不抢提醒句 */
+#checkinModal.force-lock .mb-lockbar {
+  width: fit-content; max-width: 100%;
+  margin: 0 auto clamp(18px, 1.8vw, 28px);
+  padding: clamp(8px, .8vw, 12px) clamp(16px, 1.6vw, 26px);
+  border-radius: 999px; justify-content: center; gap: 8px;
+  background: #fff6e3; border: 1.5px solid #f2c36e; color: #8a5209;
+  font-size: clamp(14px, 1.1vw, 20px); font-weight: 700;
+}
+#checkinModal.force-lock .mb-lock-ico { font-size: 1.15em; line-height: 1; }
+#checkinModal.force-lock .mb-lock-cd { white-space: nowrap; }
+#checkinModal.force-lock .mb-lock-cd b {
+  font-size: clamp(20px, 1.7vw, 30px); color: #c2410c; font-variant-numeric: tabular-nums; margin: 0 2px;
+}
+
+/* 三张卡：一行三等分，大图标 + 大标题 + 做什么 + 奖励 */
+#checkinModal.force-lock .ci-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(12px, 1.5vw, 24px); padding: 0;
+}
+#checkinModal.force-lock .ci-item {
+  flex-direction: column; align-items: center; text-align: center;
+  gap: clamp(10px, 1vw, 16px);
+  padding: clamp(18px, 1.9vw, 32px) 12px clamp(16px, 1.7vw, 28px);
+  border-width: 2px; border-color: color-mix(in srgb, var(--ci-c) 32%, #fff); border-radius: 26px;
+  background: linear-gradient(180deg, #ffffff 0%, color-mix(in srgb, var(--ci-c) 10%, #fff) 100%);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--ci-c) 15%, transparent);
+}
+#checkinModal.force-lock .ci-item:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 34px color-mix(in srgb, var(--ci-c) 22%, transparent);
+}
+#checkinModal.force-lock .ci-item:active { transform: scale(.98); }
+#checkinModal.force-lock .ci-item .ci-ico {
+  width: clamp(64px, 5.6vw, 100px); height: clamp(64px, 5.6vw, 100px);
+  border-radius: clamp(20px, 1.8vw, 30px); font-size: clamp(32px, 2.9vw, 50px);
+  background: linear-gradient(160deg, #fff 0%, color-mix(in srgb, var(--ci-c) 20%, #fff) 100%);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--ci-c) 18%, transparent);
+}
+#checkinModal.force-lock .ci-item .ci-txt { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#checkinModal.force-lock .ci-item .ci-name {
+  font-size: clamp(21px, 1.9vw, 32px); font-weight: 800; color: #26302c;
+  white-space: normal; overflow: visible; line-height: 1.2;
+}
+#checkinModal.force-lock .ci-item .ci-hint {
+  display: block; font-size: clamp(13px, 1.05vw, 18px); font-weight: 600; color: #6f7c76; line-height: 1.35;
+}
+#checkinModal.force-lock .ci-item .ci-meta { justify-content: center; margin-top: 4px; gap: 8px; font-size: clamp(14px, 1.05vw, 18px); }
+#checkinModal.force-lock .ci-item .ci-dim,
+#checkinModal.force-lock .ci-item .ci-count { display: none; }
+#checkinModal.force-lock .ci-item .ci-item-xp {
+  padding: 3px 12px; border-radius: 999px; background: #fff3dc; color: #a45d0c; font-weight: 800;
+}
+
+/* 手机 / 小屏：三张卡改为竖排，标题与图标收小 */
+@media (max-width: 760px) {
+  #checkinModal.force-lock .checkin-modal { width: 94vw; padding: 20px 16px 18px; border-radius: 24px; max-height: 92vh; }
+  #checkinModal.force-lock .detail-head { gap: 12px; margin-bottom: 12px; }
+  #checkinModal.force-lock .detail-avatar { width: 52px; height: 52px; font-size: 28px; }
+  #checkinModal.force-lock .detail-who h3 { font-size: 24px; margin-bottom: 2px; }
+  #checkinModal.force-lock #ciSub { font-size: 15px; padding: 6px 12px; border-radius: 12px; }
+  #checkinModal.force-lock .mb-lockbar { margin-bottom: 14px; padding: 8px 14px; font-size: 14px; }
+  #checkinModal.force-lock .mb-lock-cd b { font-size: 19px; }
+  #checkinModal.force-lock .ci-grid { grid-template-columns: 1fr; gap: 10px; }
+  #checkinModal.force-lock .ci-item { flex-direction: row; text-align: left; gap: 14px; padding: 14px 16px; border-radius: 20px; }
+  #checkinModal.force-lock .ci-item .ci-ico { width: 54px; height: 54px; flex: 0 0 54px; border-radius: 17px; font-size: 28px; }
+  #checkinModal.force-lock .ci-item .ci-txt { align-items: flex-start; }
+  #checkinModal.force-lock .ci-item .ci-name { font-size: 20px; }
+  #checkinModal.force-lock .ci-item .ci-hint { font-size: 13px; }
+  #checkinModal.force-lock .ci-item .ci-meta { justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #checkinModal.force-lock .checkin-modal { animation: none; }
+}
