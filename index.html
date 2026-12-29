@@ -18,6 +18,7 @@ addEventListener('DOMContentLoaded', function () {
 <link rel="stylesheet" href="css/common.css">
 <link rel="stylesheet" href="css/icons.css">
 <link rel="stylesheet" href="css/student.css">
+<link rel="stylesheet" href="css/praise.css">
 <link rel="stylesheet" href="css/pet.css">
 <link rel="stylesheet" href="css/pet-smile.css">
 <script src="js/icons.js"></script>
@@ -129,6 +130,8 @@ addEventListener('DOMContentLoaded', function () {
       <button type="button" class="identity-hint-btn" id="btnOpenFrames"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-image"/></svg> 更换头像框</button>
       <span class="identity-actions-sep">·</span>
       <button type="button" class="identity-hint-btn" id="btnOpenPet"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-paw"/></svg> 我的宠物</button>
+      <span class="identity-actions-sep">·</span>
+      <button type="button" class="identity-hint-btn praise-inbox-btn" id="btnPraiseInbox"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-mail"/></svg> 夸夸信封 <span class="praise-badge" id="praiseBadge" hidden>0</span></button>
     </div>
     <div class="identity-star">
       <div class="is-row">
@@ -738,6 +741,7 @@ addEventListener('DOMContentLoaded', function () {
 <script src="js/pet.js"></script>
 <script src="js/pet-smile-data.js"></script>
 <script src="js/pet-smile-sprite.js"></script>
+<script src="js/praise.js"></script>
 <script src="js/student.js"></script>
 <script>document.addEventListener("contextmenu",function(e){e.preventDefault();});</script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{});});}</script>

@@ -151,6 +151,7 @@ addEventListener('DOMContentLoaded', function () {
       <button class="tab-btn" data-tab="seat"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seat"/></svg> 座位编排</button>
       <button class="tab-btn" data-tab="checkin"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-checklist"/></svg> 打卡管理</button>
       <button class="tab-btn" data-tab="duty"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-calendar"/></svg> 班级事务</button>
+      <button class="tab-btn" data-tab="praise"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-mail"/></svg> 夸夸纸条</button>
       <button class="tab-btn" data-tab="stargame"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 星光挑战</button>
       <a class="tab-btn" href="discipline.html" title="打开纪律委员违纪记录页" onclick="try{var c=document.getElementById('recClass');if(c&&c.value)this.href='discipline.html?class='+encodeURIComponent(c.value);}catch(e){}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg> 违纪记录</a>
       <a class="tab-btn" href="#" title="把最新未归档违纪名单生成 widget_data.json，放进桌面「违纪浮窗」文件夹，重开浮窗即生效" onclick="return pushWidgetData()"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg> 推送浮窗</a>
@@ -1462,6 +1463,67 @@ addEventListener('DOMContentLoaded', function () {
           <input class="input" id="addDutySort" type="number" value="50" title="排序，小的在前">
           <button class="btn btn-primary" type="submit">添加</button>
         </form>
+      </div>
+    </section>
+
+    <section id="tabPraise" hidden>
+      <h2><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-mail"/></svg> 夸夸纸条</h2>
+      <p class="text-muted">只有登录教师能发纸条。学生端个人主页出现「📩 夸夸信封」提醒，点开即已读；学生可删除自己的展示，后台仍保留记录。班级宣传栏按时间顺序播报「xxx 收到一条夸夸」。</p>
+
+      <div class="card" style="margin-bottom:12px;">
+        <h3 style="margin:0 0 8px;">写一张夸夸纸条</h3>
+        <div class="ck-bar" style="flex-wrap:wrap; gap:10px;">
+          <label>班级</label><select class="input" id="prClass" style="max-width:200px;"></select>
+          <label>身份</label>
+          <select class="input" id="prRole" style="max-width:160px;">
+            <option value="teacher">来自老师</option>
+            <option value="anonymous_classmate">来自匿名同学</option>
+          </select>
+          <span id="prTitleWrap" style="display:inline-flex; align-items:center; gap:6px;">
+            <label for="prTitle">称呼</label>
+            <input class="input" id="prTitle" placeholder="留空显示「来自老师」" maxlength="20" style="max-width:190px;">
+          </span>
+          <label for="prXp">星光加分</label>
+          <input class="input" id="prXp" type="number" min="0" max="1000" step="1" value="0" style="width:96px;" title="0 即不加分；沿用现有星光规则写入 xp_log">
+        </div>
+        <div style="margin:10px 0 8px;">
+          <div class="pr-row-head"><b>选择学生（可多选）</b>
+            <span>
+              <input class="input" id="prSearch" placeholder="搜索姓名" maxlength="10" style="width:140px; display:inline-block;">
+              <button class="btn btn-ghost btn-sm" type="button" id="prSelAll">全选</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="prSelNone">清空</button>
+              <span class="text-muted" id="prSelCount">已选 0 人</span>
+            </span>
+          </div>
+          <div id="prStudents" class="pr-students"></div>
+        </div>
+        <div style="margin:10px 0 8px;">
+          <div class="pr-row-head"><b>快捷模板</b>
+            <button class="btn btn-ghost btn-sm" type="button" id="prAddTpl">+ 新增模板</button>
+          </div>
+          <div id="prTemplates" class="pr-templates"></div>
+        </div>
+        <textarea class="input" id="prContent" rows="3" maxlength="300" placeholder="写一句具体的夸夸吧；点上面的模板可一键填入、再自行修改…" style="width:100%; resize:vertical;"></textarea>
+        <div style="margin-top:10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-primary" type="button" id="prSend"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-mail"/></svg> 发送夸夸纸条</button>
+          <span class="text-muted" id="prSendTip"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 8px;">历史记录（含删除 / 撤回回溯）</h3>
+        <div class="ck-bar" style="flex-wrap:wrap; gap:10px;">
+          <label for="prFilterStu">学生</label><select class="input" id="prFilterStu" style="max-width:160px;"><option value="">全部学生</option></select>
+          <label for="prFilterDate">日期</label><input class="input" type="date" id="prFilterDate" style="max-width:160px;">
+          <label for="prFilterRole">身份</label><select class="input" id="prFilterRole" style="max-width:130px;">
+            <option value="all">全部身份</option><option value="teacher">来自老师</option><option value="anonymous_classmate">来自匿名同学</option>
+          </select>
+          <label for="prFilterDel">状态</label><select class="input" id="prFilterDel" style="max-width:130px;">
+            <option value="all">全部状态</option><option value="active">未被学生删</option><option value="deleted">学生已删</option>
+          </select>
+          <button class="btn btn-primary" type="button" id="prQuery">查询</button>
+        </div>
+        <div id="prHistory" style="margin-top:12px;"></div>
       </div>
     </section>
 

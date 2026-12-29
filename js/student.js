@@ -67,6 +67,8 @@ function NavBack() {
   if (els.avatarModal.classList.contains('show')) { els.avatarModal.classList.remove('show'); return true; }
   if (els.successOverlay.classList.contains('show')) { els.successOverlay.classList.remove('show'); return true; }
   if (els.prizeModal && els.prizeModal.classList.contains('show')) { els.prizeModal.classList.remove('show'); return true; }
+  // v214：夸夸信封弹窗 → 先收起删除确认，再关弹窗
+  if (window.Praise && Praise.handleBack && Praise.handleBack()) return true;
   // v167：商店 / 转盘 / 头像框页 → 回个人主页
   if (window.StarChallenge && StarChallenge.handleBack()) return true;
   if (window.PetPark && PetPark.handleBack()) return true;
@@ -889,6 +891,8 @@ function switchAccount(cls, name, opts) {
   // 同步首帧：用名单种子把姓名/头像/头像框/累计一次画对，不等网络
   renderAccountIdentity();
   if (!same || o.force || o.refresh) refreshForIdentity();
+  // v214：换人后按新身份刷新夸夸信封（Praise 内部有 epoch 守卫）
+  if (window.Praise && Praise.refresh) Praise.refresh(cls, name);
   return true;
 }
 
@@ -3923,11 +3927,16 @@ function noticeBcSegs() {
     .map(x => {
       const title = String(x.title || '').trim();
       const body = String(x.body || '').trim();
-      return `<span class="db-seg-tag is-notice">宣传栏</span>` +
-        (title ? `<span class="db-n-t">${esc(title)}</span>` : '') +
-        (title && body ? ' <i>｜</i> ' : '') +
-        (body ? `<span class="db-n-b">${esc(body)}</span>` : '') +
-        ' <i>｜</i> ';
+      const at = /^\d{4}-\d{2}-\d{2}$/.test(String(x.date || ''))
+        ? (Date.parse(x.date + 'T00:00:00+08:00') || 0) : 0;
+      return {
+        at,
+        html: `<span class="db-seg-tag is-notice">宣传栏</span>` +
+          (title ? `<span class="db-n-t">${esc(title)}</span>` : '') +
+          (title && body ? ' <i>｜</i> ' : '') +
+          (body ? `<span class="db-n-b">${esc(body)}</span>` : '') +
+          ' <i>｜</i> '
+      };
     });
 }
 
@@ -5103,19 +5112,26 @@ function renderBroadcast() {
   const cur = st.today || [];
   const next = st.next || [];
   const today = todayStr();
-  const noticeSegs = noticeBcSegs();
-  const parts = [];
-  noticeSegs.forEach(html => parts.push(html));
-  if (cur.length) parts.push('<span class="db-seg-tag is-today">今天</span>' + dutyBcSeg(cur));
+  const segs = noticeBcSegs().slice();   // v214：公告 / 值日 / 夸夸喜报按各自时间混排
+  if (cur.length) segs.push({ at: (Date.parse(today + 'T00:00:00+08:00') || 0) + 1,
+    html: '<span class="db-seg-tag is-today">今天</span>' + dutyBcSeg(cur) });
   if (next.length) {
     const d = st.nextDate;
     const when = (d === dutyAddDays(today, 1) ? '明天 ' : '') + dutyMd(d) + ' ' + dutyWeekText(d);
-    parts.push(`<span class="db-seg-tag is-next">下一次 · ${esc(when)}</span>` + dutyBcSeg(next));
+    segs.push({ at: (Date.parse(d + 'T00:00:00+08:00') || 0) + 1,
+      html: `<span class="db-seg-tag is-next">下一次 · ${esc(when)}</span>` + dutyBcSeg(next) });
   }
-  if (!parts.length) { el.hidden = true; return; }
-
+  const praiseSegs = (window.Praise && Praise.broadcastSegs)
+    ? Praise.broadcastSegs().map((html, i) => {
+        const b = Praise.broadcast()[i] || {};
+        return { at: Date.parse(b.at) || 0, html };
+      }) : [];
+  segs.push.apply(segs, praiseSegs);
+  if (!segs.length) { el.hidden = true; return; }
+  segs.sort((a, b) => (a.at || 0) - (b.at || 0));
+  const parts = segs.map(s => s.html);
   const line = parts.join('');
-  const hasNotice = noticeSegs.length > 0;
+  const hasNotice = segs.some(s => s.html && (s.html.includes('is-notice') || s.html.includes('is-praise')));
   const hasDuty = cur.length > 0 || next.length > 0;
   const tag = hasNotice && hasDuty ? '班级播报'
     : hasNotice ? '宣传栏'
@@ -5138,21 +5154,38 @@ async function loadDutyBroadcast(cls, force) {
     return;
   }
   const today = todayStr();
-  if (!force && dutyBroadcastDay === cls + '|' + today) return;   // 同一班级同一天只拉一次
+  const needDuty = !!force || dutyBroadcastDay !== cls + '|' + today;
+  let lastPraise = 0;
+  try { lastPraise = Number(sessionStorage.getItem('praise_broadcast_at')) || 0; } catch (e) {}
+  const needPraise = !!force || (Date.now() - lastPraise) > 30000;   // v214：夸夸喜报 30 秒节流，白天新发能及时出现
+  if (!needDuty && !needPraise) return;
   try {
-    // 一次拉到今天起 30 天：当天 + 下一次有排班的日期
-    const r = await withTimeout(supabase.rpc('get_duty_board', {
+    const jobs = [];
+    if (needDuty) jobs.push(withTimeout(supabase.rpc('get_duty_board', {
       p_class: cls, p_from: today, p_to: dutyAddDays(today, DUTY_BC_SPAN)
-    }), DATA_TIMEOUT);
-    if (r && r.error) throw r.error;
-    const days = (r && r.data && r.data.ok !== false && r.data.days) || [];
-    const todayDay = days.find(d => d && d.date === today);
-    const cur = dutyBcShown(todayDay && todayDay.items);
-    const nextDay = days.find(d => d && d.date > today && dutyBcShown(d.items).length);
-    const next = dutyBcShown(nextDay && nextDay.items);
-    dutyBcState = { today: cur, next: next, nextDate: nextDay ? nextDay.date : '' };
+    }), DATA_TIMEOUT));
+    if (needPraise) jobs.push(withTimeout(supabase.rpc('praise_broadcast', {
+      p_class: cls, p_limit: 30
+    }), DATA_TIMEOUT));
+    const res = await Promise.all(jobs);
+    let i = 0;
+    if (needDuty) {
+      const r = res[i++];
+      if (r && r.error) throw r.error;
+      const days = (r && r.data && r.data.ok !== false && r.data.days) || [];
+      const todayDay = days.find(d => d && d.date === today);
+      const cur = dutyBcShown(todayDay && todayDay.items);
+      const nextDay = days.find(d => d && d.date > today && dutyBcShown(d.items).length);
+      const next = dutyBcShown(nextDay && nextDay.items);
+      dutyBcState = { today: cur, next: next, nextDate: nextDay ? nextDay.date : '' };
+      dutyBroadcastDay = cls + '|' + today;
+    }
+    if (needPraise) {
+      const pr = res[i++];
+      const list = (pr && !pr.error && Array.isArray(pr.data)) ? pr.data : [];
+      if (window.Praise && Praise.setBroadcast) Praise.setBroadcast(list);
+    }
     renderBroadcast();
-    dutyBroadcastDay = cls + '|' + today;
   } catch (e) {
     dutyBcState = { today: [], next: [], nextDate: '' };
     renderBroadcast();   // 出错时保留宣传栏公告，不整条藏掉
@@ -6444,6 +6477,7 @@ function mbExitToWall() {
   try { if (window.StarChallenge && typeof StarChallenge.close === 'function') StarChallenge.close(); } catch (e) {}
   try { if (window.PetPark && typeof PetPark.close === 'function') PetPark.close(); } catch (e) {}
   document.querySelectorAll('.modal-mask.show').forEach(m => { m.classList.remove('show'); });
+  if (window.Praise && Praise.close) Praise.close();
   if (els.successOverlay) els.successOverlay.classList.remove('show');
   const np = document.getElementById('namePicker');
   if (np) np.hidden = true;

@@ -1,0 +1,111 @@
+/* ========== 214 夸夸信封（学生端） ========== */
+.identity-actions .praise-inbox-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  position: relative; padding-right: 6px;
+}
+.praise-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--danger, #ff6b81); color: #fff;
+  font-size: 11px; font-weight: 800; line-height: 1;
+  box-shadow: 0 1px 4px rgba(255, 107, 129, .35);
+}
+.praise-badge[hidden] { display: none; }
+.praise-badge.bump { animation: praise-bump .45s ease; }
+@keyframes praise-bump {
+  0% { transform: scale(.6); }
+  55% { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+
+/* 信封弹窗 */
+#praiseModal .modal {
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(82vh, 760px);
+  display: flex; flex-direction: column;
+  padding: 0; overflow: hidden;
+  background: #fffdf9;
+  border: 1px solid #f3e4d3;
+}
+.pm-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px 10px;
+  background: linear-gradient(135deg, #fff3e2 0%, #f3efff 100%);
+  border-bottom: 1px solid #efe6de;
+}
+.pm-title { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: var(--ink); }
+.pm-title .pm-ico { font-size: 22px; }
+.pm-sub { font-size: 12px; color: var(--ink-2); font-weight: 500; margin-top: 2px; }
+.pm-head-actions { display: flex; align-items: center; gap: 8px; }
+.pm-btn {
+  border: 1px solid #e7dccf; background: #fff; color: var(--ink-2);
+  border-radius: 10px; padding: 6px 10px; font-size: 12px; font-weight: 700;
+  cursor: pointer; font-family: inherit;
+}
+.pm-btn:hover { background: #fff8ee; color: var(--ink); }
+.pm-btn.danger { color: #d9536b; border-color: #f6ccd4; }
+.pm-btn.danger:hover { background: var(--danger-soft); }
+.pm-close {
+  border: 0; background: rgba(255,255,255,.7); color: var(--ink-2);
+  width: 30px; height: 30px; border-radius: 50%; font-size: 18px; line-height: 1;
+  cursor: pointer;
+}
+.pm-list { flex: 1; overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.pm-note {
+  position: relative; border-radius: 16px; padding: 13px 15px 12px;
+  border: 1px solid transparent; box-shadow: 0 3px 12px rgba(80, 70, 120, .06);
+  animation: pm-in .28s ease both;
+}
+@keyframes pm-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.pm-note.is-teacher {
+  background: linear-gradient(135deg, #fff8ec 0%, #fff2df 100%);
+  border-color: #f2d9b2;
+}
+.pm-note.is-anon {
+  background: linear-gradient(135deg, #f6f3ff 0%, #eeeaff 100%);
+  border-color: #d9d0fa;
+}
+.pm-note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pm-from {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 800;
+}
+.is-teacher .pm-from { color: #c4781c; }
+.is-anon .pm-from { color: #6a54c9; }
+.pm-date { font-size: 11px; color: var(--ink-2); }
+.pm-body {
+  margin: 10px 0 8px; font-size: 15px; line-height: 1.65; color: var(--ink);
+  white-space: pre-wrap; word-break: break-word;
+}
+.pm-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pm-xp {
+  display: inline-block; font-size: 11px; font-weight: 800;
+  padding: 2px 8px; border-radius: 999px;
+  background: #fff; color: #d98a0c; border: 1px solid #f6dfb8;
+}
+.pm-del-btn {
+  border: 0; background: transparent; color: var(--ink-2);
+  font-size: 12px; cursor: pointer; padding: 3px 6px; border-radius: 8px;
+  font-family: inherit;
+}
+.pm-del-btn:hover { background: rgba(255,255,255,.75); color: #d9536b; }
+.pm-confirm {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(0,0,0,.09);
+  font-size: 12px; color: var(--ink-2);
+}
+.pm-confirm button {
+  border: 0; border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700;
+  cursor: pointer; font-family: inherit;
+}
+.pm-confirm .pm-no { background: #fff; color: var(--ink-2); border: 1px solid #e6ecf8; }
+.pm-confirm .pm-yes { background: var(--danger); color: #fff; }
+.pm-empty { text-align: center; padding: 42px 16px; color: var(--ink-2); font-size: 14px; }
+.pm-empty .pm-empty-ico { font-size: 42px; display: block; margin-bottom: 10px; }
+.pm-offline {
+  margin: 0 16px 10px; padding: 7px 10px; border-radius: 10px;
+  background: var(--warn-soft); color: var(--warn-d); font-size: 12px; font-weight: 700;
+}
+
+/* 班级播报里的夸夸喜报段 */
+.db-praise-seg { color: #c4781c; font-weight: 800; }

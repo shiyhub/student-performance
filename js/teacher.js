@@ -293,6 +293,10 @@ async function syncRunnerRaw(op) {
     if (op.name === 'delete_challenge_tasks') { const r = await supabase.rpc('delete_challenge_tasks', { p_task_ids: p.p_task_ids }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'cancel_challenge_submission') { const r = await supabase.rpc('cancel_challenge_submission', { p_submission_id: p.p_submission_id }); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'teacher_home_reply') { const r = await supabase.from('home_note_reply').insert(p); return { ok: !r.error, error: r.error }; }
+    // v214：夸夸纸条（离线队列归属同一教师账号）
+    if (op.name === 'praise_send') { const r = await supabase.rpc('praise_send', p); return { ok: !r.error, data: r.data, error: r.error }; }
+    if (op.name === 'praise_template_save') { const r = await supabase.rpc('praise_template_save', p); return { ok: !r.error, data: r.data, error: r.error }; }
+    if (op.name === 'praise_revoke') { const r = await supabase.rpc('praise_revoke', p); return { ok: !r.error, data: r.data, error: r.error }; }
     if (op.name === 'exam_save') {
       const { fileName, imageBlob } = p;
       const { error: upErr } = await supabase.storage
@@ -854,7 +858,7 @@ function switchTab(name) {
     personal: 'tabPersonal', challenge: 'tabChallenge',
     exam: 'tabExam', task: 'tabTask', batch: 'tabBatch', stats: 'tabStats', xpLog: 'tabXpLog',
     star: 'tabStar', shop: 'tabShop', tools: 'tabTools', seat: 'tabSeat',
-    checkin: 'tabCheckin', duty: 'tabDuty', stargame: 'tabStarGame'
+    checkin: 'tabCheckin', duty: 'tabDuty', praise: 'tabPraise', stargame: 'tabStarGame'
   };
   // ① 先处理显示与清空：非当前页双重隐藏（hidden + 内联 display 兜底）+ 清空动态内容容器，
   //    彻底防止旧模块 DOM 残留叠加到新页面上方；当前页解除隐藏
@@ -897,6 +901,7 @@ function switchTab(name) {
   if (name === 'seat') activateSeatTab();
   if (name === 'checkin') activateCheckinTab();
   if (name === 'duty') activateDutyTab();
+  if (name === 'praise') activatePraiseTab();
   if (name === 'stargame') activateStarGameTab();
 }
 
@@ -920,6 +925,7 @@ const PANE_DYNAMIC = {
   seat: ['seatBoard', 'seatPool'],
   checkin: ['checkinItemList', 'checkinDayBox', 'dimWeightBox'],
   duty: ['dutyProjectList', 'dutySlotList'],
+  praise: ['prStudents', 'prTemplates', 'prHistory'],
   stargame: ['sgLevelBox', 'sgLogBox', 'sgSummary']
 };
 function clearPaneDynamics(key) {
@@ -7368,4 +7374,259 @@ async function clearStarGameCooldown() {
   }
   toast(`已解除 ${data.cleared || 0} 人的冷却`);
   await loadStarGameLog();
+}
+
+/* =====================================================================
+ * 214 · 教师端「夸夸纸条」tab
+ *   发纸条 / 快捷模板（共享维护）/ 历史筛选 / 撤回（星光同步回退）
+ *   写操作统一走 runWrite，断网自动进教师离线队列
+ * ===================================================================== */
+const PR = { cls: '', roster: [], selected: new Set(), templates: [], bound: false, busy: false };
+const prEl = id => document.getElementById(id);
+function prFmt(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function prRoleLabel(role) { return role === 'anonymous_classmate' ? '来自匿名同学' : '来自老师'; }
+
+async function prLoadClasses() {
+  const sel = prEl('prClass');
+  if (!sel) return;
+  if (!sel.options.length) {
+    const { data } = await supabase.from('student_info').select('class').order('class');
+    const cls = [...new Set((data || []).map(s => s.class).filter(Boolean))];
+    sel.innerHTML = cls.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  }
+  PR.cls = sel.value || '';
+  await prLoadRoster(PR.cls);
+}
+
+async function prLoadRoster(cls) {
+  PR.roster = [];
+  PR.selected.clear();
+  if (!cls) { prRenderStudents(); prFillFilterStudents(); return; }
+  const { data, error } = await supabase.from('student_info')
+    .select('student_name, is_test').eq('class', cls).order('student_name');
+  if (error) { toast('名单加载失败：' + error.message); prRenderStudents(); return; }
+  PR.roster = (data || []).filter(s => s && s.student_name && !s.is_test)
+    .map(s => String(s.student_name).trim()).filter(Boolean);
+  prRenderStudents();
+  prFillFilterStudents();
+}
+
+function prFillFilterStudents() {
+  const sel = prEl('prFilterStu');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">全部学生</option>' +
+    PR.roster.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+}
+
+function prRenderStudents() {
+  const box = prEl('prStudents');
+  if (!box) return;
+  const kw = String((prEl('prSearch') && prEl('prSearch').value) || '').trim();
+  const list = PR.roster.filter(n => !kw || n.includes(kw));
+  box.innerHTML = list.length
+    ? list.map(n => `<button type="button" class="pr-stu${PR.selected.has(n) ? ' on' : ''}" data-stu="${esc(n)}">${esc(n)}</button>`).join('')
+    : '<span class="text-muted">本班暂无有效学生名单</span>';
+  const cnt = prEl('prSelCount');
+  if (cnt) cnt.textContent = '已选 ' + PR.selected.size + ' 人';
+}
+
+async function prLoadTemplates() {
+  const { data, error } = await supabase.rpc('praise_templates');
+  if (error) { toast('模板加载失败：' + error.message); return; }
+  PR.templates = Array.isArray(data) ? data : [];
+  prRenderTemplates();
+}
+
+function prRenderTemplates() {
+  const box = prEl('prTemplates');
+  if (!box) return;
+  box.innerHTML = PR.templates.length
+    ? PR.templates.map(t => `<span class="pr-tpl" data-tpl="${esc(t.id)}">` +
+        `<span class="pr-tpl-txt" title="点一下填入">${esc(t.content)}</span>` +
+        `<button type="button" class="pr-tpl-del" data-act="del" title="删除此模板">×</button></span>`).join('')
+    : '<span class="text-muted">暂无模板，点「+ 新增模板」添加常用夸夸句</span>';
+}
+
+async function prLoadHistory() {
+  const box = prEl('prHistory');
+  if (!box) return;
+  const cls = (prEl('prClass') && prEl('prClass').value) || PR.cls;
+  if (!cls) { box.innerHTML = '<div class="text-muted">请先选择班级</div>'; return; }
+  const arg = {
+    p_class: cls,
+    p_student: (prEl('prFilterStu') && prEl('prFilterStu').value) || null,
+    p_date: (prEl('prFilterDate') && prEl('prFilterDate').value) || null,
+    p_role: (prEl('prFilterRole') && prEl('prFilterRole').value) || 'all',
+    p_del_status: (prEl('prFilterDel') && prEl('prFilterDel').value) || 'all',
+    p_limit: 100
+  };
+  const { data, error } = await supabase.rpc('praise_history', arg);
+  if (error) { box.innerHTML = '<div class="text-muted">历史加载失败：' + esc(error.message) + '</div>'; return; }
+  const notes = (data && data.ok !== false && Array.isArray(data.notes)) ? data.notes : [];
+  if (!notes.length) { box.innerHTML = '<div class="text-muted">暂无符合条件的夸夸纸条</div>'; return; }
+  box.innerHTML = notes.map(n => {
+    const revoked = !!n.revoked_at;
+    const roleCls = n.sender_role === 'teacher' ? 'role-teacher' : 'role-anon';
+    const title = n.sender_role === 'teacher' && n.sender_title
+      ? '来自' + n.sender_title : prRoleLabel(n.sender_role);
+    const rcvs = (n.receivers || []).map(r => {
+      const del = !!r.deleted_at;
+      const flag = del ? '学生已删' : (r.read_at ? '已读' : '未读');
+      return `<span class="pr-rcv${del ? ' is-deleted' : ''}">${esc(r.receiver)}` +
+        `<span class="pr-rcv-flag">${flag}${del ? ' · ' + esc(r.deleted_by || '') : ''}</span></span>`;
+    }).join('');
+    return `<div class="pr-hist-item${revoked ? ' is-revoked' : ''}" data-note="${esc(n.note_id)}">` +
+      '<div class="pr-hist-head"><b>' + esc(title) + '</b>' +
+        '<div class="pr-hist-meta">' +
+          '<span class="pr-badge ' + roleCls + '">' + esc(prRoleLabel(n.sender_role)) + '</span>' +
+          (Number(n.xp_award) > 0 ? '<span class="pr-badge xp">+' + Number(n.xp_award) + ' 星光/人</span>' : '') +
+          (revoked ? '<span class="pr-badge revoked">已撤回</span>' : '') +
+          '<span>' + esc(prFmt(n.created_at)) + '</span>' +
+          (revoked ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-act="revoke">撤回</button>') +
+        '</div></div>' +
+      '<div class="pr-hist-body">' + esc(n.content) + '</div>' +
+      '<div class="pr-rcvs">' + rcvs + '</div>' +
+    '</div>';
+  }).join('');
+}
+
+async function prOnSend() {
+  if (PR.busy) return;
+  const cls = (prEl('prClass') && prEl('prClass').value) || '';
+  const content = String((prEl('prContent') && prEl('prContent').value) || '').trim();
+  const role = (prEl('prRole') && prEl('prRole').value) || 'teacher';
+  const title = role === 'teacher' ? String((prEl('prTitle') && prEl('prTitle').value) || '').trim() : '';
+  const xpRaw = (prEl('prXp') && prEl('prXp').value) || '0';
+  const xp = Number(xpRaw);
+  const tip = prEl('prSendTip');
+  if (!cls) return toast('请先选择班级');
+  if (!PR.selected.size) return toast('请至少选一位学生');
+  if (!content) return toast('请填写夸夸内容');
+  if (!Number.isInteger(xp) || xp < 0 || xp > 1000) return toast('星光加分须为 0~1000 的整数');
+
+  PR.busy = true;
+  const btn = prEl('prSend');
+  if (btn) btn.disabled = true;
+  if (tip) tip.textContent = '发送中…';
+  try {
+    const res = await runWrite({
+      name: 'praise_send',
+      params: {
+        p_class: cls,
+        p_students: [...PR.selected],
+        p_role: role,
+        p_content: content,
+        p_title: title,
+        p_xp_award: xp
+      }
+    });
+    if (res && res.queued) {
+      toast('当前离线，夸夸纸条已加入同步队列，联网后自动发送');
+      if (prEl('prContent')) prEl('prContent').value = '';
+      PR.selected.clear(); prRenderStudents();
+    } else if (res && res.ok && res.res && res.res.ok !== false) {
+      const d = res.res;
+      toast('已发给 ' + (d.count || PR.selected.size) + ' 位同学' + (xp > 0 ? '，并各加 ' + xp + ' 星光' : ''));
+      if (prEl('prContent')) prEl('prContent').value = '';
+      PR.selected.clear(); prRenderStudents();
+      await prLoadHistory();
+    } else {
+      const d = (res && (res.res || res.data)) || {};
+      toast('发送失败：' + (d.msg || (res && res.error && res.error.message) || '请确认已执行 database/214-praise-system.sql'));
+    }
+  } finally {
+    PR.busy = false;
+    if (btn) btn.disabled = false;
+    if (tip) tip.textContent = '';
+  }
+}
+
+async function prOnTemplateAct(e) {
+  const btn = e.target.closest('[data-act="del"]');
+  if (btn) {
+    const wrap = btn.closest('[data-tpl]');
+    const id = wrap && wrap.dataset.tpl;
+    if (!id) return;
+    if (!window.confirm('删除这条快捷模板？')) return;
+    const res = await runWrite({ name: 'praise_template_save', params: { p_content: '', p_id: id, p_delete: true } });
+    if (res && res.ok) { toast('已删除模板'); await prLoadTemplates(); }
+    else toast('删除失败：' + ((res && res.error && res.error.message) || '请确认已执行 214 号脚本'));
+    return;
+  }
+  const txt = e.target.closest('.pr-tpl-txt');
+  if (txt) {
+    const input = prEl('prContent');
+    if (input) { input.value = txt.textContent; input.focus(); }
+  }
+}
+
+async function prOnAddTemplate() {
+  const content = window.prompt('输入一条常用夸夸句（300 字以内）：');
+  if (!content || !content.trim()) return;
+  const res = await runWrite({ name: 'praise_template_save', params: { p_content: content.trim(), p_id: null, p_delete: false } });
+  if (res && res.ok) { toast('已新增模板'); await prLoadTemplates(); }
+  else toast('新增失败：' + ((res && res.error && res.error.message) || '请确认已执行 214 号脚本'));
+}
+
+async function prOnHistoryAct(e) {
+  const btn = e.target.closest('[data-act="revoke"]');
+  if (!btn) return;
+  const item = btn.closest('[data-note]');
+  const id = item && item.dataset.note;
+  if (!id) return;
+  if (!window.confirm('确定撤回这张夸夸纸条？\n学生端会同步消失、宣传栏对应喜报撤掉，已加星光将按流水回退。')) return;
+  btn.disabled = true;
+  try {
+    const res = await runWrite({ name: 'praise_revoke', params: { p_note_id: id } });
+    if (res && res.ok && res.res && res.res.ok !== false) {
+      toast('已撤回，星光同步回退 ' + (res.res.refunded_count || 0) + ' 分');
+      await prLoadHistory();
+    } else {
+      toast('撤回失败：' + ((res && res.res && res.res.msg) || (res && res.error && res.error.message) || '请稍后重试'));
+    }
+  } finally { btn.disabled = false; }
+}
+
+function prBind() {
+  if (PR.bound) return;
+  PR.bound = true;
+  prEl('prClass').addEventListener('change', async () => {
+    PR.cls = prEl('prClass').value;
+    await prLoadRoster(PR.cls);
+    await prLoadHistory();
+  });
+  prEl('prRole').addEventListener('change', () => {
+    const wrap = prEl('prTitleWrap');
+    if (wrap) wrap.style.display = prEl('prRole').value === 'teacher' ? '' : 'none';
+  });
+  prEl('prSearch').addEventListener('input', prRenderStudents);
+  prEl('prStudents').addEventListener('click', e => {
+    const b = e.target.closest('[data-stu]');
+    if (!b) return;
+    const n = b.dataset.stu;
+    if (PR.selected.has(n)) PR.selected.delete(n); else PR.selected.add(n);
+    prRenderStudents();
+  });
+  prEl('prSelAll').addEventListener('click', () => {
+    PR.selected = new Set(PR.roster); prRenderStudents();
+  });
+  prEl('prSelNone').addEventListener('click', () => {
+    PR.selected.clear(); prRenderStudents();
+  });
+  prEl('prTemplates').addEventListener('click', prOnTemplateAct);
+  prEl('prAddTpl').addEventListener('click', prOnAddTemplate);
+  prEl('prSend').addEventListener('click', prOnSend);
+  prEl('prQuery').addEventListener('click', prLoadHistory);
+  prEl('prHistory').addEventListener('click', prOnHistoryAct);
+}
+
+async function activatePraiseTab() {
+  prBind();
+  await prLoadClasses();
+  await Promise.all([prLoadTemplates(), prLoadHistory()]);
 }

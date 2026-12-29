@@ -1358,3 +1358,58 @@ button.duty-seat:hover, .duty-pool-chip:hover { border-color: rgba(0,122,255,.4)
     transition-duration: .001ms !important; scroll-behavior: auto !important;
   }
 }
+
+/* ========== 214 · 夸夸纸条 tab ========== */
+.pr-row-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; margin-bottom: 8px; font-size: 14px;
+}
+.pr-row-head > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pr-students {
+  display: flex; flex-wrap: wrap; gap: 8px; max-height: 190px; overflow-y: auto;
+  padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: #fafbff;
+}
+.pr-stu {
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 700;
+  cursor: pointer; font-family: inherit; transition: all .14s;
+}
+.pr-stu:hover { border-color: var(--primary); }
+.pr-stu.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.pr-stu.off { opacity: .38; }
+.pr-templates { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-tpl {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  border: 1px solid #f0dfc7; background: #fffaf2; color: #9b6218;
+  border-radius: 10px; padding: 5px 8px 5px 11px; font-size: 12px; font-weight: 600;
+}
+.pr-tpl-txt { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+.pr-tpl-del {
+  border: 0; background: transparent; color: #c58a56; cursor: pointer;
+  font-size: 14px; line-height: 1; padding: 0 2px;
+}
+.pr-tpl-del:hover { color: var(--danger); }
+.pr-hist-item {
+  border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px;
+  margin-bottom: 10px; background: #fff;
+}
+.pr-hist-item.is-revoked { opacity: .62; background: #f7f8fb; }
+.pr-hist-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pr-hist-head b { font-size: 14px; }
+.pr-hist-meta { font-size: 12px; color: var(--ink-2); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pr-badge {
+  display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+}
+.pr-badge.role-teacher { background: #fff3e2; color: #c4781c; }
+.pr-badge.role-anon { background: #efecfe; color: #6a54c9; }
+.pr-badge.xp { background: #fff9e6; color: #d98a0c; border: 1px solid #f6dfb8; }
+.pr-badge.revoked { background: #f1f3f7; color: var(--ink-2); }
+.pr-hist-body { margin: 8px 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.pr-rcvs { display: flex; flex-wrap: wrap; gap: 6px; }
+.pr-rcv {
+  font-size: 12px; padding: 3px 9px; border-radius: 8px;
+  background: #f1faf7; color: #0e7c70; border: 1px solid #d7f0ea;
+}
+.pr-rcv.is-deleted { background: #fff1f3; color: #c9546b; border-color: #f8d8de; }
+.pr-rcv .pr-rcv-flag { font-size: 11px; opacity: .85; margin-left: 4px; }
+
