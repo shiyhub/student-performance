@@ -6260,6 +6260,20 @@ async function mbEnsureRoster(cls) {
   } catch (e) {}
 }
 
+/* v212a：强制打卡前先退出学生当前操作界面（表单/商店/宠物/挑战/转盘/头像框/各类弹窗/选座/姓名选择），
+   回到班级墙；随后再弹出三项打卡面板。这样不会出现“人在别的页面、弹窗浮在上面”的割裂状态。 */
+function mbExitToWall() {
+  try { if (window.StarChallenge && typeof StarChallenge.close === 'function') StarChallenge.close(); } catch (e) {}
+  try { if (window.PetPark && typeof PetPark.close === 'function') PetPark.close(); } catch (e) {}
+  document.querySelectorAll('.modal-mask.show').forEach(m => { m.classList.remove('show'); });
+  if (els.successOverlay) els.successOverlay.classList.remove('show');
+  const np = document.getElementById('namePicker');
+  if (np) np.hidden = true;
+  document.querySelectorAll('.seatpick-mask').forEach(m => { m.hidden = true; });
+  if (typeof closeSeatPicker === 'function') { try { closeSeatPicker(); } catch (e) {} }
+  try { showWall(); } catch (e) { if (els.wallView) els.wallView.hidden = false; }
+}
+
 function mbLock() {
   if (mbIsLocked()) { mbReassert(); return; }
   MB.locked = true;
@@ -6267,6 +6281,8 @@ function mbLock() {
   document.body.classList.add('sp-mb-lock');
   mbEnsureDom();
   document.querySelectorAll('.mb-lockbar').forEach(b => { b.hidden = false; });
+  // v212a 新增一步：先退出当前操作界面（子页面/弹窗等）→ 回到班级墙 → 再打开打卡界面
+  mbExitToWall();
   try { history.pushState({ mbLock: 1 }, ''); } catch (e) {}
   dutyState.tab = 'checkin';
   const h3 = els.checkinModal.querySelector('.detail-who h3');
