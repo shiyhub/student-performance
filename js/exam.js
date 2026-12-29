@@ -39,6 +39,13 @@
     batchNote: $('#ebNote'),
     batchImg: $('#ebImg'),
     batchImgStatus: $('#ebImgStatus'),
+    gridPanel: $('#ebGridPanel'),
+    gridMeta: $('#ebGridMeta'),
+    gridCol: $('#ebGridCol'),
+    gridApply: $('#ebGridApply'),
+    gridClose: $('#ebGridClose'),
+    gridPreview: $('#ebGridPreview'),
+    gridProgress: $('#ebGridProgress'),
     batchXlsx: $('#ebXlsx'),
     batchXlsxStatus: $('#ebXlsxStatus'),
     batchXlsxIssues: $('#ebXlsxIssues'),
@@ -71,7 +78,8 @@
     batchSaving: false,
     batches: [],
     batchDetailOpen: {},
-    lastOcrText: ''
+    lastOcrText: '',
+    gridResult: null
   };
   let ocrWorkerPromise = null;
   let batchOcrWorkerPromise = null;
@@ -464,10 +472,17 @@
 
   function bindBatchEvents() {
     if (!els.batchClass) return;
-    els.batchClass.addEventListener('change', () => { resetBatchTable(); });
+    els.batchClass.addEventListener('change', () => {
+      state.gridResult = null;
+      if (els.gridPanel) els.gridPanel.hidden = true;
+      resetBatchTable();
+    });
     els.btnBatchTpl.addEventListener('click', downloadTemplate);
     els.batchXlsx.addEventListener('change', onXlsxPicked);
     els.batchImg.addEventListener('change', onBatchImagePicked);
+    if (els.gridApply) els.gridApply.addEventListener('click', applyGridSelection);
+    if (els.gridClose) els.gridClose.addEventListener('click', () => { if (els.gridPanel) els.gridPanel.hidden = true; });
+    if (els.gridCol) els.gridCol.addEventListener('change', renderGridPreview);
     els.btnBatchSave.addEventListener('click', onBatchSave);
     if (els.batchMultiplier) els.batchMultiplier.addEventListener('change', () => { renderBatchTable(); syncSaveLabels(); });
     if (els.batchHideParent) els.batchHideParent.addEventListener('change', syncSaveLabels);
@@ -475,6 +490,8 @@
       const cls = els.batchClass.value;
       state.batchRows = rosterOf(cls).map(s => ({ student_id: s.id, student_name: s.student_name, score: '' }));
       state.batchImageBlob = null;
+      state.gridResult = null;
+      if (els.gridPanel) els.gridPanel.hidden = true;
       els.batchImg.value = '';
       setStatus(els.batchImgStatus, '');
       els.batchXlsx.value = '';
@@ -594,6 +611,31 @@
     if (!file.type.startsWith('image/')) { toast('请选择图片文件'); return; }
 
     setStatus(els.batchImgStatus, '正在处理图片…');
+    // v211：优先走「网格识别引擎」（适配六组并排登记表）；检测不到表格线再回退整图 OCR
+    if (window.TableOCR && window.TableOCR.recognize && els.gridPanel) {
+      try {
+        setStatus(els.batchImgStatus, '正在检测表格网格并识别…');
+        if (els.gridProgress) { els.gridProgress.hidden = false; els.gridProgress.textContent = '准备识别…'; }
+        const grid = await withT(120, window.TableOCR.recognize(file, {
+          roster: state.batchRows.map(r => r.student_name),
+          onProgress: (msg, pct) => {
+            if (els.gridProgress) { els.gridProgress.hidden = false; els.gridProgress.textContent = `${msg}（${pct}%）`; }
+          }
+        }));
+        if (els.gridProgress) els.gridProgress.hidden = true;
+        state.gridResult = grid;
+        renderGridPanel(grid);
+        setStatus(els.batchImgStatus,
+          `已识别表格${grid.title ? '「' + grid.title + '」' : ''}：${grid.blocks.length} 组、${grid.scoreColumnOptions.length} 个分数列，请选列核对后填入成绩表。`);
+        return;
+      } catch (err) {
+        if (els.gridProgress) els.gridProgress.hidden = true;
+        const msg = String(err && err.message || '');
+        if (msg !== 'NO_GRID' && msg !== 'TIMEOUT') {
+          setStatus(els.batchImgStatus, '表格识别未成功，改用整图识别…');
+        }
+      }
+    }
     try {
       state.batchImageBlob = await downscaleImage(file, 2200, 0.9);
       setStatus(els.batchImgStatus, '正在识别成绩单（首次需加载引擎）…');
@@ -625,6 +667,82 @@
         ? '识别超时，请改用 Excel 或手动填写'
         : '识别失败，请确认已上传中文识别包 js/vendor/tesseract/chi_sim.traineddata.gz');
     }
+  }
+
+  /* ---------- v211：表格识别结果预览与导入 ---------- */
+  function renderGridPanel(grid) {
+    if (!els.gridPanel || !grid) return;
+    const opts = grid.scoreColumnOptions || [];
+    els.gridCol.innerHTML = opts.map((o, i) =>
+      `<option value="${i}">${esc(o.label || '分数列' + (i + 1))}</option>`).join('');
+    const total = grid.blocks.reduce((a, b) => a + b.rows.length, 0);
+    els.gridMeta.textContent =
+      `${grid.title ? '「' + esc(grid.title) + '」· ' : ''}${grid.grid.rows}×${grid.grid.cols} · ${total} 行 · 倾斜 ${grid.angle || 0}°`;
+    els.gridPanel.hidden = false;
+    renderGridPreview();
+  }
+
+  function renderGridPreview() {
+    const grid = state.gridResult;
+    if (!grid || !els.gridPreview) return;
+    const optIdx = Math.max(0, Number(els.gridCol && els.gridCol.value) || 0);
+    const labels = (grid.scoreColumnOptions || []).map((o, i) => o.label || '分数列' + (i + 1));
+    let html = '<table class="tbl-ocr-grid"><thead><tr><th>组</th><th>姓名</th>' +
+      labels.map(l => `<th>${esc(l)}</th>`).join('') + '</tr></thead><tbody>';
+    let count = 0;
+    grid.blocks.forEach((b, gi) => {
+      b.rows.forEach((r, ri) => {
+        count++;
+        const lowName = (r.nameConf || 0) < 70 || r.needsReview || r.corrected;
+        const cls = [r.isRed ? 'is-red' : '', r.needsReview ? 'is-review' : ''].filter(Boolean).join(' ');
+        html += `<tr class="${cls}">
+          <td class="tbl-ocr-grp">${esc(b.group || '')}</td>
+          <td class="tbl-ocr-name"><input class="tbl-ocr-input${lowName ? ' is-low' : ''}" data-g="${gi}" data-r="${ri}" data-k="name"
+            title="${esc(r.nameOcrRaw || '')}" value="${esc(r.name || '')}" placeholder="待核对"></td>`;
+        labels.forEach(l => {
+          const s = (r.scores || []).find(x => x.label === l) || { score: null, conf: 0 };
+          const lowScore = (s.conf || 0) < 70 || s.score === null;
+          html += `<td><input class="tbl-ocr-input${lowScore ? ' is-low' : ''}" data-g="${gi}" data-r="${ri}" data-k="score" data-l="${esc(l)}"
+            title="${esc(s.ocrRaw || '')}" value="${esc(s.score === null ? '' : String(s.score))}" placeholder="—"></td>`;
+        });
+        html += '</tr>';
+      });
+    });
+    html += '</tbody></table>';
+    els.gridPreview.innerHTML = count ? html : '<div class="tbl-ocr-empty">未识别到学生行，请改用 Excel 导入或手动填写</div>';
+    $$('.tbl-ocr-input', els.gridPreview).forEach(inp => {
+      inp.addEventListener('input', () => {
+        const gi = +inp.dataset.g, ri = +inp.dataset.r, k = inp.dataset.k;
+        const row = grid.blocks[gi] && grid.blocks[gi].rows[ri];
+        if (!row) return;
+        if (k === 'name') { row.name = inp.value.trim(); row.needsReview = false; }
+        else {
+          const s = (row.scores || []).find(x => x.label === inp.dataset.l);
+          if (s) { s.score = sanitizeScore(inp.value); s.conf = 100; }
+        }
+        inp.classList.remove('is-low');
+      });
+    });
+  }
+
+  function applyGridSelection() {
+    const grid = state.gridResult;
+    if (!grid || !els.gridCol) return;
+    const label = (grid.scoreColumnOptions || [])[Number(els.gridCol.value) || 0];
+    const colLabel = label ? label.label : '';
+    const pairs = [];
+    grid.blocks.forEach(b => b.rows.forEach(r => {
+      const s = (r.scores || []).find(x => x.label === colLabel);
+      if (s && s.score !== null && r.name) pairs.push({ name: r.name, score: s.score });
+    }));
+    if (!pairs.length) { toast('所选分数列没有可导入的分数'); return; }
+    if (els.batchName && !els.batchName.value.trim() && grid.title) els.batchName.value = grid.title.slice(0, 40);
+    const res = applyImported(pairs, 'ocr');
+    setStatus(els.batchImgStatus,
+      `已按「${colLabel}」填入 ${res.filled} 人` +
+      (res.unmatched.length ? `，${res.unmatched.length} 人未匹配本班名单，请核对` : '') +
+      '。确认无误后点「保存本次成绩」。');
+    if (els.batchTableWrap) els.batchTableWrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function withT(seconds, promise) {

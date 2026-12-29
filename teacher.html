@@ -716,9 +716,10 @@ addEventListener('DOMContentLoaded', function () {
         <div class="batch-import-grid">
           <div class="batch-import-box">
             <div class="bi-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg> 成绩单图片识别</div>
-            <p class="bi-tip">拍/选「姓名+分数」的成绩单，自动识别填入下表</p>
+            <p class="bi-tip">拍/选「姓名+分数」的成绩单或六组并排登记表，自动检测表格线、识别姓名与分数列</p>
             <input class="input" id="ebImg" type="file" accept="image/*" capture="environment">
             <div id="ebImgStatus" class="exam-ocr-status"></div>
+            <div id="ebGridProgress" class="exam-ocr-status" hidden></div>
           </div>
           <div class="batch-import-box">
             <div class="bi-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-paper"/></svg> Excel 导入</div>
@@ -730,6 +731,22 @@ addEventListener('DOMContentLoaded', function () {
             <div id="ebXlsxStatus" class="exam-ocr-status"></div>
             <div id="ebXlsxIssues" class="batch-issues" hidden></div>
           </div>
+        </div>
+
+        <!-- v211：表格拍照识别预览（网格 + 分组 + 可编辑单元格） -->
+        <div id="ebGridPanel" class="tbl-ocr-panel" hidden>
+          <div class="tbl-ocr-head">
+            <div class="tbl-ocr-info">
+              <div class="tbl-ocr-title">表格识别结果 <span id="ebGridMeta" class="tbl-ocr-meta"></span></div>
+              <div class="tbl-ocr-tip">黄底 = 置信度低或需人工核对，红点 = 原表红字；可直接改姓名和分数，再选列填入下方成绩表。</div>
+            </div>
+            <div class="tbl-ocr-actions">
+              <select class="input tbl-ocr-select" id="ebGridCol" aria-label="选择要导入的分数列"></select>
+              <button class="btn btn-primary btn-sm" id="ebGridApply" type="button">填入下方成绩表</button>
+              <button class="btn btn-ghost btn-sm" id="ebGridClose" type="button">收起</button>
+            </div>
+          </div>
+          <div id="ebGridPreview" class="tbl-ocr-preview"></div>
         </div>
 
         <div id="ebTableWrap" hidden>
@@ -1606,6 +1623,7 @@ addEventListener('DOMContentLoaded', function () {
 <script src="js/vendor/tesseract/tesseract.min.js"></script>
 <script src="js/vendor/xlsx.mini.min.js"></script>
 <script src="js/teacher.js"></script>
+<script src="js/table-ocr.js"></script>
 <script src="js/exam.js"></script>
 <script>
 /* 推送浮窗名单：拉一次未归档汇总，生成 widget_data.json 下载，放进桌面「违纪浮窗」文件夹 */
