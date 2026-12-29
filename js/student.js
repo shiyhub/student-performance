@@ -59,6 +59,8 @@ window.addEventListener('popstate', e => Nav.onPop(e));
 
 // 学生端回退：按当前 UI 状态回退最深一层（幂等，只操作 UI，不产生新 push）
 function NavBack() {
+  // v212：早到强制打卡期间（7:43–8:25）返回键/手势不放行，保持在强制弹窗里
+  if (typeof mbIsLocked === 'function' && mbIsLocked()) { mbReassert(); return true; }
   if (els.checkinSeatModal && els.checkinSeatModal.classList.contains('show')) { els.checkinSeatModal.classList.remove('show'); return true; }
   if (els.checkinModal && els.checkinModal.classList.contains('show')) { els.checkinModal.classList.remove('show'); return true; }
   if (els.detailModal.classList.contains('show')) { els.detailModal.classList.remove('show'); return true; }
@@ -4390,6 +4392,7 @@ function dutyMyName() {
 }
 
 function switchCiTab(name) {
+  if (typeof mbIsLocked === 'function' && mbIsLocked() && name !== 'checkin') name = 'checkin';
   dutyState.tab = name;
   document.querySelectorAll('.ci-tab').forEach(b => b.classList.toggle('on', b.dataset.citab === name));
   if (els.ciPaneDuty) els.ciPaneDuty.hidden = name !== 'duty';
@@ -4411,9 +4414,16 @@ async function openCheckin(reopen) {
     sfx.tap();
     els.checkinModal.classList.add('show');
     Nav.push('checkin');
+  } else {
+    els.checkinModal.classList.add('show');   // v212：提交 / 强制弹窗重入时确保面板可见
   }
   dutyState.cls = cls;
 
+  if (typeof mbIsLocked === 'function' && mbIsLocked()) {
+    dutyState.tab = 'checkin';
+    if (els.checkinModal) els.checkinModal.classList.add('force-lock');
+    try { await mbEnsureRoster(cls); } catch (e) {}
+  }
   const tab = dutyState.tab || 'duty';
   switchCiTab(tab);
   // v278：每次进入默认显示当天；查看全部安排只从「查看全部安排」按钮进
@@ -4977,14 +4987,45 @@ async function loadDutyBroadcast(cls, force) {
   }
 }
 
+/* v212：早到三项打卡固定清单（班务 / 劳动 / 作业），按名称匹配线上打卡项 */
+function mbMorningItems(all) {
+  const list = Array.isArray(all) ? all : [];
+  const used = new Set();
+  const out = [];
+  MB_TASKS.forEach(t => {
+    let it = null;
+    for (let i = 0; i < list.length; i++) {
+      const x = list[i];
+      if (!x || used.has(x.id)) continue;
+      if (t.re.test(String(x.name || ''))) { it = x; break; }
+    }
+    if (it) { used.add(it.id); out.push(it); }
+    else out.push({ id: '', name: t.name, dim: t.dim, xp: t.xp, missing: true });
+  });
+  return out;
+}
+
 function renderCheckinItems() {
-  const items = checkinState.items;
+  const locked = (typeof mbIsLocked === 'function' && mbIsLocked());
+  const items = locked ? mbMorningItems(checkinState.items) : checkinState.items;
   if (!items.length) {
     els.ciGrid.innerHTML = '<div class="ci-empty">还没有打卡项<br>' +
       '<span style="font-size:12px;color:#a9b6b0">请老师在教师端「打卡管理」里添加</span></div>';
     return;
   }
   els.ciGrid.innerHTML = items.map(it => {
+    if (it.missing) {
+      return `<button class="ci-item mb-missing" type="button" disabled data-missing="1" data-dim="${esc(it.dim)}">
+        <span class="ci-ico">📋</span>
+        <span class="ci-txt">
+          <span class="ci-name">${esc(it.name)}</span>
+          <span class="ci-meta">
+            <span class="ci-dim">${esc(CI_DIM_LABEL[it.dim] || '德')}</span>
+            <span>尚未开启 · 请老师执行 212 号 SQL</span>
+          </span>
+        </span>
+      </button>`;
+    }
     const cnt = (checkinState.dayMap[it.id] || []).length;
     return `<button class="ci-item" type="button" data-id="${esc(it.id)}" data-dim="${esc(it.dim)}">
       <span class="ci-ico">${ciIcon(it)}</span>
@@ -5012,12 +5053,21 @@ function openCheckinSeat(itemId) {
     .map(n => String(n || '').trim())
     .filter(n => n && !isTestStudentName(state.currentClass, n) && (!okNames.size || okNames.has(n))));
   els.csTitle.textContent = it.name;
-  els.csSub.textContent = `计入${CI_DIM_LABEL[it.dim] || '劳'}育 · 每人 +${Number(it.xp) || 0} 星光`;
+  els.csSub.textContent = `计入${CI_DIM_LABEL[it.dim] || '劳'}育 · 每人 +${Number(it.xp) || 0} 星光` + (mbIsLocked() ? ' · 8:25 前完成打卡' : '');
   els.csHeadIcon.textContent = ciIcon(it);
   renderCsBoard();
+  if (mbIsLocked()) els.checkinSeatModal.classList.add('force-lock');
+  else els.checkinSeatModal.classList.remove('force-lock');
   els.checkinModal.classList.remove('show');
   els.checkinSeatModal.classList.add('show');
-  Nav.push('checkinSeat');
+  if (!mbIsLocked()) Nav.push('checkinSeat');
+  // v212：名单/座位表还没到位时（清早刚开页就被强制拉起）补拉一次，再把座位表重排出来
+  const clsNow = state.currentClass || (els.inpClass && els.inpClass.value) || '';
+  if (clsNow && (!rosterNoTest().length || !state.seatMap || !Object.keys(state.seatMap).length)) {
+    Promise.resolve(mbEnsureRoster(clsNow)).then(() => {
+      if (els.checkinSeatModal.classList.contains('show') && checkinState.item && checkinState.item.id === it.id) renderCsBoard();
+    }).catch(() => {});
+  }
 }
 
 function renderCsBoard() {
@@ -5081,8 +5131,18 @@ function updateCsCount() {
   els.csSubmit.textContent = n ? `提交打卡（${n} 人）` : '提交打卡';
 }
 
-function closeCheckin() { els.checkinModal.classList.remove('show'); }
+function closeCheckin() {
+  if (mbIsLocked()) { mbReassert(); return; }   // v212：强制打卡期间不可关闭
+  els.checkinModal.classList.remove('show');
+}
 function closeCheckinSeat() {
+  if (mbIsLocked()) {
+    // v212：锁定时点“关闭点名”只回到三项任务列表（方便切换任务），限制不解除
+    els.checkinSeatModal.classList.remove('show');
+    els.checkinModal.classList.add('show', 'force-lock');
+    renderCheckinItems();
+    return;
+  }
   els.checkinSeatModal.classList.remove('show');
   // 从点名面板退出时回到打卡项面板，而不是直接掉回星光墙
   if (els.checkinModal) els.checkinModal.classList.add('show');
@@ -6094,3 +6154,228 @@ function renderChallengeDetail(list, title) {
   box.querySelector('[data-lb-back]').style.display = '';
   els.lbSub.textContent = '「' + title + '」最高档位排名';
 }
+
+/* =====================================================================
+ * v212：早到提醒 → 强制三项打卡（北京时间，每天）
+ *   · 07:42:00–07:42:59  左上角倒计时（距 07:43 还有 N 秒）
+ *                        提示「请尽快检查作业并打扫卫生」
+ *   · 07:43:00–08:24:59  自动强制弹出打卡面板，只列 班务 / 劳动 / 作业 三项；
+ *                        置顶、不可关闭、不可用返回键/手势退出（座位点名里点 X 可回任务列表切换）
+ *   · 08:25:00 起        解除限制：恢复关闭按钮、班级事务 tab 与全部功能
+ * 时间完全由时间戳按 UTC+8 推算，不依赖设备时区；
+ * 测试可用 window.__mbNow（毫秒时间戳）覆写当前时间。
+ * ===================================================================== */
+const MB_WIN = { cdStart: 7 * 3600 + 42 * 60, lockStart: 7 * 3600 + 43 * 60, lockEnd: 8 * 3600 + 25 * 60 };
+const MB_TASKS = [
+  { key: 'banwu',   re: /班务/, name: '班务打卡', dim: 'de',  xp: 2 },
+  { key: 'laodong', re: /劳动/, name: '劳动打卡', dim: 'lao', xp: 2 },
+  { key: 'zuoye',   re: /作业/, name: '作业打卡', dim: 'zhi', xp: 2 }
+];
+var MB = { locked: false, phase: 'idle', started: false, panelInit: false, reopenBusy: false, timer: null, elCd: null, elSec: null, unlockShownFor: '' };
+
+function mbBjDateKey(ms) {
+  const d = new Date(ms + 8 * 3600 * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+}
+function mbBjSecOfDay(ms) {
+  const d = new Date(ms + 8 * 3600 * 1000);
+  return d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds() + d.getUTCMilliseconds() / 1000;
+}
+function mbNowMs() {
+  // 仅保留只读取时钟的测试钩子（需 devtools / 注入脚本才可设），不提供 URL 参数绕过
+  try {
+    if (window.__mbNow != null && Number.isFinite(Number(window.__mbNow))) return Number(window.__mbNow);
+  } catch (e) {}
+  return Date.now();
+}
+function mbPhaseAt(ms) {
+  const sec = mbBjSecOfDay(ms);
+  if (sec >= MB_WIN.cdStart && sec < MB_WIN.lockStart) return 'countdown';
+  if (sec >= MB_WIN.lockStart && sec < MB_WIN.lockEnd) return 'locked';
+  return 'idle';
+}
+function mbIsLocked() { return !!(MB && MB.locked); }
+function mbFmtLeft(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function mbAttachLockBar(modalSel, text) {
+  const modal = document.querySelector(modalSel);
+  if (!modal) return;
+  const head = modal.querySelector('.detail-head');
+  if (!head) return;
+  let bar = modal.querySelector('.mb-lockbar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.className = 'mb-lockbar';
+    bar.hidden = true;
+    head.insertAdjacentElement('afterend', bar);
+  }
+  bar.innerHTML = '<span class="mb-lock-tag">🔒 强制打卡</span>' +
+    '<span class="mb-lock-txt">' + esc(text) + '</span>' +
+    '<span class="mb-lock-cd">距 8:25 解锁 <b data-mb-unlock>--:--</b></span>';
+}
+function mbEnsureDom() {
+  if (!MB.elCd) {
+    const cd = document.createElement('div');
+    cd.id = 'mbCountdown';
+    cd.className = 'mb-countdown';
+    cd.hidden = true;
+    cd.setAttribute('role', 'status');
+    cd.innerHTML = '<span class="mb-cd-ico" aria-hidden="true">⏰</span>' +
+      '<span class="mb-cd-txt"><span class="mb-cd-line">距离 <b>7:43</b> 还有 <b class="mb-cd-sec" id="mbCdSec">60</b> 秒</span>' +
+      '<span class="mb-cd-tip">请尽快检查作业并打扫卫生</span></span>';
+    document.body.appendChild(cd);
+    MB.elCd = cd;
+    MB.elSec = cd.querySelector('#mbCdSec');
+  }
+  mbAttachLockBar('#checkinModal .modal', '到校三项打卡进行中 · 班务 / 劳动 / 作业');
+  mbAttachLockBar('#checkinSeatModal .modal', '8:25 前不可退出 · 提交后回到三项任务列表');
+}
+
+/* 名单 / 座位表兜底：清早刚开页就被拉起时，可能班级墙还没加载完 */
+async function mbEnsureRoster(cls) {
+  cls = String(cls || '').trim();
+  if (!cls) return;
+  try {
+    if (!rosterNoTest().length) {
+      const r = await withTimeout(supabase.rpc('get_class_roster', { p_class: cls }), DATA_TIMEOUT);
+      if (r && !r.error && Array.isArray(r.data) && r.data.length) state.roster = r.data;
+    }
+  } catch (e) {}
+  try {
+    if (!state.seatMap || !Object.keys(state.seatMap).length) {
+      const m = await loadSeatMap(cls);
+      if (m && Object.keys(m).length) state.seatMap = m;
+    }
+  } catch (e) {}
+  try {
+    if (!state.testNames) {
+      const set = await loadRankTestNames(cls);
+      if (set && set.size) state.testNames = set;
+    }
+  } catch (e) {}
+}
+
+function mbLock() {
+  if (mbIsLocked()) { mbReassert(); return; }
+  MB.locked = true;
+  MB.panelInit = false;
+  document.body.classList.add('sp-mb-lock');
+  mbEnsureDom();
+  document.querySelectorAll('.mb-lockbar').forEach(b => { b.hidden = false; });
+  try { history.pushState({ mbLock: 1 }, ''); } catch (e) {}
+  dutyState.tab = 'checkin';
+  const h3 = els.checkinModal.querySelector('.detail-who h3');
+  if (h3) { if (!h3.dataset.orig) h3.dataset.orig = h3.textContent; h3.textContent = '到校三项打卡'; }
+  const cb = document.getElementById('btnCsClose');
+  if (cb) cb.title = '返回三项任务';
+  switchCiTab('checkin');
+  mbReassert();
+}
+
+function mbReassert() {
+  if (!mbIsLocked()) return;
+  if (!els.checkinModal || !els.checkinSeatModal) return;
+  document.body.classList.add('sp-mb-lock');
+  const seatOpen = els.checkinSeatModal.classList.contains('show');
+  if (seatOpen) {
+    els.checkinSeatModal.classList.add('force-lock');
+    els.checkinModal.classList.remove('show');
+    return;
+  }
+  const panelOpen = els.checkinModal.classList.contains('show');
+  if (panelOpen) {
+    els.checkinModal.classList.add('force-lock');
+    els.checkinSeatModal.classList.remove('show');
+    return;
+  }
+  const cls = state.currentClass || (els.inpClass && els.inpClass.value) || '';
+  if (!cls) return;
+  els.checkinModal.classList.add('show', 'force-lock');
+  if (MB.panelInit || MB.reopenBusy) return;
+  MB.panelInit = true;
+  MB.reopenBusy = true;
+  Promise.resolve(openCheckin(true)).catch(() => { MB.panelInit = false; }).then(() => { MB.reopenBusy = false; });
+}
+
+function mbUnlock() {
+  if (!mbIsLocked()) return;
+  MB.locked = false;
+  MB.panelInit = false;
+  document.body.classList.remove('sp-mb-lock');
+  if (els.checkinModal) els.checkinModal.classList.remove('force-lock');
+  if (els.checkinSeatModal) els.checkinSeatModal.classList.remove('force-lock');
+  document.querySelectorAll('.mb-lockbar').forEach(b => { b.hidden = true; });
+  const h3 = els.checkinModal && els.checkinModal.querySelector('.detail-who h3');
+  if (h3 && h3.dataset.orig) h3.textContent = h3.dataset.orig;
+  const cb = document.getElementById('btnCsClose');
+  if (cb) cb.title = '关闭';
+  try { if (els.checkinModal && els.checkinModal.classList.contains('show')) renderCheckinItems(); } catch (e) {}
+  const key = mbBjDateKey(mbNowMs());
+  if (MB.unlockShownFor !== key) {
+    MB.unlockShownFor = key;
+    try { toast('8:25 到啦，打卡限制已解除，可以自由操作了'); } catch (e) {}
+  }
+}
+
+function mbPaint() {
+  const now = mbNowMs();
+  const phase = mbPhaseAt(now);
+  const secDay = mbBjSecOfDay(now);
+  mbEnsureDom();
+  MB.phase = phase;
+  if (phase === 'countdown') {
+    const left = Math.max(1, Math.ceil(MB_WIN.lockStart - secDay));
+    if (MB.elSec) MB.elSec.textContent = String(left);
+    if (MB.elCd) MB.elCd.hidden = false;
+    if (mbIsLocked()) mbUnlock();
+    return;
+  }
+  if (MB.elCd) MB.elCd.hidden = true;
+  if (phase === 'locked') {
+    if (!mbIsLocked()) mbLock();
+    else mbReassert();
+    const txt = mbFmtLeft(MB_WIN.lockEnd - secDay);
+    document.querySelectorAll('[data-mb-unlock]').forEach(b => { b.textContent = txt; });
+    return;
+  }
+  if (mbIsLocked()) mbUnlock();
+}
+
+function startMorningBell() {
+  if (MB.started) return;
+  MB.started = true;
+  mbTick();
+  MB.timer = setInterval(mbTick, 250);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) mbTick(); });
+  window.addEventListener('focus', mbTick);
+  // 锁定时：Esc / 浏览器返回键一律吞掉
+  document.addEventListener('keydown', e => {
+    if (!mbIsLocked()) return;
+    if (e.key === 'Escape' || e.key === 'Esc' || e.key === 'BrowserBack') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      mbReassert();
+    }
+  }, true);
+  // 锁定时：返回键/手势触发 popstate 后立即补一层 history，留在强制弹窗里
+  window.addEventListener('popstate', () => {
+    if (!mbIsLocked()) return;
+    try { history.pushState({ mbLock: 1 }, ''); } catch (e) {}
+    mbReassert();
+  });
+  window.MorningBell = {
+    tick: mbTick,
+    phase: () => MB.phase,
+    locked: mbIsLocked,
+    nowMs: mbNowMs,
+    tasks: () => mbMorningItems(checkinState.items)
+  };
+}
+function mbTick() { try { mbPaint(); } catch (e) {} }
+
+startMorningBell();
