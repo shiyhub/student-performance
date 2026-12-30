@@ -136,9 +136,11 @@ addEventListener('DOMContentLoaded', function () {
     <div class="identity-star">
       <div class="is-row">
         <button type="button" class="is-game-btn" id="btnOpenChallenge"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gamepad"/></svg> 星光挑战</button>
-        <span class="is-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg></span>
-        <b id="identityStar">0</b>
-        <span class="is-unit">星光值</span>
+        <button type="button" class="is-wallet" id="btnOpenStarBook" title="点击查看我的星光账单" aria-label="查看我的星光账单">
+          <span class="is-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg></span>
+          <b id="identityStar">0</b>
+          <span class="is-unit">星光值</span>
+        </button>
         <button type="button" class="is-shop-btn" id="btnOpenShop"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-shop"/></svg> 星光商店</button>
       </div>
       <div class="identity-xp-text" id="identityXpText">累计 0</div>
@@ -661,6 +663,41 @@ addEventListener('DOMContentLoaded', function () {
     <div class="cs-pool" id="csPool" hidden></div>
     <div class="cs-foot">
       <button class="btn btn-warn" id="csSubmit" type="button">提交打卡</button>
+    </div>
+  </div>
+</div>
+
+<!-- 我的星光账单（点击学生主页星光值打开） -->
+<div class="modal-mask" id="starBookModal" role="dialog" aria-modal="true" aria-labelledby="sbTitle">
+  <div class="modal star-book">
+    <div class="sb-head">
+      <div class="sb-head-txt">
+        <h3 id="sbTitle"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg> 我的星光账单</h3>
+        <div class="sb-who" id="sbWho"></div>
+      </div>
+      <button class="detail-close" id="btnSbClose" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="sb-hero">
+      <div class="sb-balance">
+        <div class="sb-balance-label">可用星光值</div>
+        <div class="sb-balance-num" id="sbBalanceWrap">
+          <b id="sbBalance">0</b>
+        </div>
+      </div>
+      <div class="sb-stats">
+        <div class="sb-stat"><span>累计获得</span><b id="sbEarned">0</b></div>
+        <div class="sb-stat"><span>累计消费</span><b id="sbSpent">0</b></div>
+      </div>
+    </div>
+    <div class="sb-tabs" id="sbTabs" role="tablist" aria-label="记录类型">
+      <button class="sb-tab on" type="button" role="tab" data-sbtab="all" aria-selected="true">全部<span class="sb-tab-n" id="sbN-all"></span></button>
+      <button class="sb-tab" type="button" role="tab" data-sbtab="plus" aria-selected="false">加分<span class="sb-tab-n" id="sbN-plus"></span></button>
+      <button class="sb-tab" type="button" role="tab" data-sbtab="spend" aria-selected="false">消费<span class="sb-tab-n" id="sbN-spend"></span></button>
+      <button class="sb-tab" type="button" role="tab" data-sbtab="minus" aria-selected="false">扣分<span class="sb-tab-n" id="sbN-minus"></span></button>
+    </div>
+    <div class="sb-listwrap">
+      <div class="sb-summary" id="sbSummary"></div>
+      <div class="sb-list" id="sbList"></div>
     </div>
   </div>
 </div>

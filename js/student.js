@@ -64,6 +64,7 @@ function NavBack() {
   if (els.checkinSeatModal && els.checkinSeatModal.classList.contains('show')) { els.checkinSeatModal.classList.remove('show'); return true; }
   if (els.checkinModal && els.checkinModal.classList.contains('show')) { els.checkinModal.classList.remove('show'); return true; }
   if (els.detailModal.classList.contains('show')) { els.detailModal.classList.remove('show'); return true; }
+  if (els.starBookModal && els.starBookModal.classList.contains('show')) { closeStarBook(); return true; }
   if (els.avatarModal.classList.contains('show')) { els.avatarModal.classList.remove('show'); return true; }
   if (els.successOverlay.classList.contains('show')) { els.successOverlay.classList.remove('show'); return true; }
   if (els.prizeModal && els.prizeModal.classList.contains('show')) { els.prizeModal.classList.remove('show'); return true; }
@@ -612,6 +613,17 @@ const els = {
   identityAvatarEmoji: $('#identityAvatarEmoji'),
   identityStar: $('#identityStar'),
   identityXpText: $('#identityXpText'),
+  btnOpenStarBook: $('#btnOpenStarBook'),
+  starBookModal: $('#starBookModal'),
+  btnSbClose: $('#btnSbClose'),
+  sbList: $('#sbList'),
+  sbSummary: $('#sbSummary'),
+  sbBalance: $('#sbBalance'),
+  sbBalanceWrap: $('#sbBalanceWrap'),
+  sbEarned: $('#sbEarned'),
+  sbSpent: $('#sbSpent'),
+  sbWho: $('#sbWho'),
+  sbTabs: $('#sbTabs'),
   btnOpenShop: $('#btnOpenShop'),
   // v216：星光挑战
   btnOpenChallenge: $('#btnOpenChallenge'),
@@ -819,6 +831,7 @@ function _syncAccountKey() {
 }
 // 切换账号瞬间：关掉会“把选择写到当前账号”的账号专属弹层，防止旧弹窗把上一位的选择戴到新账号
 function dismissAccountOverlays() {
+  try { if (sbState.open) closeStarBook(); } catch (e) {}
   try { if (els.avatarModal) els.avatarModal.classList.remove('show'); } catch (e) {}
   try {
     if (els.frameView && !els.frameView.hidden) {
@@ -2167,6 +2180,232 @@ function renderIdentityLevel() {
   applyFrameTo(els.identityAvatarEmoji, accountFrame());
 }
 
+/* =====================================================================
+ * v295：我的星光账单 —— 点击身份卡的星光值，查看 加分 / 消费 / 扣分 / 余额
+ * 数据：get_student_star_statement（SQL 215）一次返回三档汇总 + 统一流水；
+ *       每笔带「变动后余额」，按账号键做本地离线快照，切人时自动关闭。
+ * ===================================================================== */
+const SB_SRC = {
+  daily: '日常表现', task: '每日任务', personal: '个人任务', challenge: '挑战任务',
+  manual: '教师任务', exam: '考试成绩', star_game: '星光挑战', checkin: '打卡',
+  auto: '自动奖励', duty: '值日任务', praise: '夸夸表扬', praise_revoke: '夸夸撤回',
+  adjust: '教师调整', spend: '星光兑换', exchange: '星宠能量', draw: '抽奖奖励',
+  refund: '星光退回', earn: '获得', archive: '归档'
+};
+const SB_TAB_LABEL = { all: '全部记录', plus: '加分记录', spend: '消费记录', minus: '扣分记录' };
+const SB_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
+const sbState = { open: false, tab: 'all', data: null, rows: [], offline: false };
+
+function sbBjDate(ts) {
+  const d = new Date(Number(ts) + 8 * 3600 * 1000);
+  if (isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2, '0');
+  return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+}
+function sbDateLabel(ds) {
+  if (!ds) return '';
+  const now = Date.now();
+  if (ds === sbBjDate(now)) return '今天';
+  if (ds === sbBjDate(now - 86400000)) return '昨天';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ds));
+  if (!m) return String(ds);
+  const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][dt.getUTCDay()];
+  return `${+m[2]}月${+m[3]}日 ${wd}`;
+}
+function sbTimeOf(r) {
+  if (!r || !r.at) return '';
+  if (r.date && sbBjDate(r.at) !== r.date) return '';   // 补记日期与发生日不同：只显示日期
+  const d = new Date(r.at);
+  if (isNaN(d.getTime())) return '';
+  const t = new Date(d.getTime() + 8 * 3600 * 1000);
+  return String(t.getUTCHours()).padStart(2, '0') + ':' + String(t.getUTCMinutes()).padStart(2, '0');
+}
+function sbMeta(r) {
+  const src = String(r.source || '');
+  const kind = r.kind || '';
+  let tone = 'plus', icon = 'star-fill', tag = SB_SRC[src] || '星光记录';
+  if (kind === 'spend') {
+    tone = 'spend';
+    icon = src === 'exchange' ? 'paw' : 'shop';
+    tag = SB_SRC[src] || '星光消费';
+  } else if (kind === 'deduct') {
+    tone = 'minus'; icon = 'minus';
+    tag = src === 'praise_revoke' ? '夸夸撤回' : (src === 'adjust' ? '扣分' : (SB_SRC[src] || '扣分'));
+  } else if (kind === 'draw') {
+    tone = 'draw'; icon = 'gift';
+  } else if (kind === 'refund') {
+    tone = 'refund'; icon = 'undo';
+  } else {
+    const map = { daily: 'sparkle', task: 'check-circle', personal: 'target', challenge: 'gamepad',
+      manual: 'clipboard', exam: 'book-open', star_game: 'gamepad', checkin: 'calendar-check',
+      duty: 'broom', praise: 'hand-heart', auto: 'robot', adjust: 'edit' };
+    icon = map[src] || 'star-fill';
+  }
+  return { tone: tone, icon: icon, tag: tag };
+}
+function sbAmountCls(r) {
+  const amt = Number(r.amount) || 0;
+  if (amt >= 0) return 'plus';
+  return r.kind === 'deduct' ? 'minus' : 'spend';
+}
+function sbRowHTML(r) {
+  const meta = sbMeta(r);
+  const amt = Number(r.amount) || 0;
+  const time = sbTimeOf(r);
+  const dim = r.dim && SB_DIM[r.dim] ? `<span class="sb-dim">${SB_DIM[r.dim]}育</span>` : '';
+  const balN = (r.balance_after != null && r.balance_after !== '') ? Number(r.balance_after) : null;
+  const bal = balN !== null
+    ? `<span class="sb-row-bal${balN < 0 ? ' is-neg' : ''}">余额 ${balN}</span>` : '';
+  const note = r.note ? `<span class="sb-note">${esc(r.note)}</span>` : '';
+  return `<div class="sb-row" data-kind="${esc(r.kind || '')}">
+    <span class="sb-ic is-${meta.tone}" aria-hidden="true">${I(meta.icon, 'sb-svg')}</span>
+    <span class="sb-row-main">
+      <span class="sb-row-title">${esc(r.title || '星光变动')}</span>
+      <span class="sb-row-meta"><span class="sb-chip">${esc(meta.tag)}</span>${dim}${note}${time ? `<span class="sb-time">${time}</span>` : ''}</span>
+    </span>
+    <span class="sb-row-side">
+      <b class="sb-amt ${sbAmountCls(r)}">${amt > 0 ? '+' : ''}${amt}</b>
+      ${bal}
+    </span>
+  </div>`;
+}
+function sbSkeleton() {
+  els.sbSummary.textContent = '正在整理你的星光记录…';
+  els.sbSummary.classList.add('is-loading');
+  const row = '<div class="sb-skel"><span class="sb-skel-ic"></span><span class="sb-skel-main"><i></i><em></em></span><span class="sb-skel-side"><i></i><em></em></span></div>';
+  els.sbList.innerHTML = `<div class="sb-skel-group">${row}${row}${row}${row}</div>`;
+}
+function renderStarBookError(msg) {
+  els.sbSummary.textContent = '';
+  els.sbSummary.classList.remove('is-loading');
+  els.sbList.innerHTML = `<div class="sb-empty"><span class="sb-empty-ic">${I('wifi-off', 'sb-svg-lg')}</span><p>${esc(msg || '星光账单暂时没加载出来')}</p><button type="button" class="sb-retry" data-sb-retry>再试一次</button></div>`;
+}
+function renderStarBookList() {
+  const rowsAll = sbState.rows || [];
+  const tab = sbState.tab || 'all';
+  const counts = { all: rowsAll.length, plus: 0, spend: 0, minus: 0 };
+  rowsAll.forEach(r => { if (counts[r.group] != null) counts[r.group]++; });
+  ['all', 'plus', 'spend', 'minus'].forEach(k => {
+    const n = document.getElementById('sbN-' + k);
+    if (n) n.textContent = String(counts[k] || 0);
+  });
+  const rows = tab === 'all' ? rowsAll : rowsAll.filter(r => r.group === tab);
+  const totalN = Number(sbState.data && sbState.data.row_total) || rowsAll.length;
+  const truncated = !!(sbState.data && sbState.data.truncated);
+  const sum = rows.reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
+  let summary = (tab === 'all' ? `共 ${totalN} 笔全部记录` : `共 ${rows.length} 笔${SB_TAB_LABEL[tab] || '记录'}`)
+    + (tab === 'all' ? '' : ` · 合计 ${sum > 0 ? '+' : ''}${sum}`);
+  if (tab === 'all' && truncated) summary += `（仅显示最近 ${rowsAll.length} 笔）`;
+  if (sbState.offline) summary = '离线记录 · ' + summary;
+  els.sbSummary.textContent = summary;
+  els.sbSummary.classList.remove('is-loading');
+  if (!rows.length) {
+    const emptyMap = {
+      all: ['还没有星光记录，从今天开始积攒吧～', 'sparkle'],
+      plus: ['还没有加分记录，认真表现就会有小星星哦～', 'star'],
+      spend: ['还没有消费记录，去星光商店逛逛吧～', 'shop'],
+      minus: ['没有扣分记录，真棒！继续保持～', 'check-circle']
+    };
+    const empty = emptyMap[tab] || emptyMap.all;
+    els.sbList.innerHTML = `<div class="sb-empty"><span class="sb-empty-ic">${I(empty[1], 'sb-svg-lg')}</span><p>${esc(empty[0])}</p></div>`;
+    return;
+  }
+  let html = '', lastDate = null;
+  rows.forEach(r => {
+    const ds = r.date || '';
+    if (ds !== lastDate) {
+      if (lastDate !== null) html += '</div></div>';
+      html += `<div class="sb-day"><div class="sb-day-h">${esc(sbDateLabel(ds))}</div><div class="sb-group">`;
+      lastDate = ds;
+    }
+    html += sbRowHTML(r);
+  });
+  if (lastDate !== null) html += '</div></div>';
+  els.sbList.innerHTML = html;
+}
+function renderStarBook() {
+  const d = sbState.data || {};
+  const bal = Number(d.balance) || 0;
+  els.sbBalance.textContent = String(bal);
+  els.sbBalanceWrap.classList.toggle('is-neg', bal < 0);
+  els.sbEarned.textContent = String(Number(d.total_earned) || 0);
+  els.sbSpent.textContent = String(Number(d.total_spent) || 0);
+  if (els.sbWho && d.student) els.sbWho.textContent = (d.class ? d.class + ' · ' : '') + d.student;
+  renderStarBookList();
+}
+async function loadStarBook(t) {
+  t = t || accountTicket();
+  if (!t.cls || !t.name) return;
+  const key = 'star_book_' + t.cls + '_' + t.name;
+  let data = null, offline = false;
+  try {
+    const r = await withTimeout(supabase.rpc('get_student_star_statement', {
+      p_class: t.cls, p_student: t.name, p_limit: 300
+    }), DATA_TIMEOUT);
+    if (!accountStill(t)) return;
+    if (r && r.error) throw r.error;
+    if (!r || !r.data || r.data.ok === false) throw new Error('bad_statement');
+    data = r.data;
+    try { if (window.Offline && window.Offline.set) await window.Offline.set(key, { data: data }); } catch (e) {}
+  } catch (e) {
+    if (!accountStill(t)) return;
+    try {
+      const v = window.Offline && window.Offline.get ? await window.Offline.get(key) : null;
+      if (v && v.data) { data = v.data; offline = true; }
+    } catch (e2) {}
+    if (!data) {
+      if (accountStill(t) && sbState.open) renderStarBookError('星光账单暂时没加载出来，稍后再试试吧');
+      return;
+    }
+  }
+  if (!accountStill(t) || !sbState.open) return;
+  sbState.data = data;
+  sbState.rows = Array.isArray(data.rows) ? data.rows : [];
+  sbState.offline = offline;
+  renderStarBook();
+}
+async function openStarBook() {
+  const t = accountTicket();
+  if (!t.cls || !t.name) { toast('请先选择你的名字'); return; }
+  sfx.tap();
+  sbState.open = true;
+  sbState.tab = 'all';
+  sbState.data = null;
+  sbState.rows = [];
+  sbState.offline = false;
+  els.sbWho.textContent = t.cls + ' · ' + t.name;
+  // 先用已加载的钱包值占位，避免打开瞬间闪 0
+  const wb = state.wallet ? Number(state.wallet.balance) : null;
+  els.sbBalance.textContent = String(wb != null && !isNaN(wb) ? wb : 0);
+  els.sbBalanceWrap.classList.toggle('is-neg', wb != null && wb < 0);
+  els.sbEarned.textContent = String(state.wallet ? Number(state.wallet.total_earned) || 0 : 0);
+  els.sbSpent.textContent = String(state.wallet ? Number(state.wallet.total_spent) || 0 : 0);
+  els.sbTabs.querySelectorAll('.sb-tab').forEach(b => {
+    const on = b.dataset.sbtab === 'all';
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  ['all', 'plus', 'spend', 'minus'].forEach(k => {
+    const n = document.getElementById('sbN-' + k);
+    if (n) n.textContent = '';
+  });
+  els.starBookModal.classList.add('show');
+  sbSkeleton();
+  Nav.push('starBook');
+  await loadStarBook(t);
+}
+function closeStarBook() {
+  sbState.open = false;
+  sbState.data = null;
+  sbState.rows = [];
+  // v295：关闭即清空列表 DOM，隐藏的弹窗里不保留上一位的流水
+  if (els.sbList) els.sbList.innerHTML = '';
+  if (els.sbSummary) { els.sbSummary.textContent = ''; els.sbSummary.classList.remove('is-loading'); }
+  if (els.starBookModal) els.starBookModal.classList.remove('show');
+}
+window.StarBook = { open: openStarBook, close: closeStarBook, state: sbState };
+
 async function loadTags() {
   let data = null, error = null;
   if (!window.Offline || !window.Offline.online) {
@@ -2584,6 +2823,28 @@ function bindEvents() {
 
   // v167：星光商店 / 班级转盘
   if (els.btnOpenShop) els.btnOpenShop.addEventListener('click', openShop);
+  // v295：点击星光值 → 我的星光账单
+  if (els.btnOpenStarBook) els.btnOpenStarBook.addEventListener('click', openStarBook);
+  if (els.btnSbClose) els.btnSbClose.addEventListener('click', () => { sfx.back(); closeStarBook(); });
+  if (els.starBookModal) els.starBookModal.addEventListener('click', e => { if (e.target === els.starBookModal) { sfx.back(); closeStarBook(); } });
+  if (els.sbTabs) els.sbTabs.addEventListener('click', e => {
+    const b = e.target.closest('.sb-tab');
+    if (!b || !b.dataset.sbtab || sbState.tab === b.dataset.sbtab) return;
+    sfx.tap();
+    sbState.tab = b.dataset.sbtab;
+    els.sbTabs.querySelectorAll('.sb-tab').forEach(x => {
+      const on = x === b;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    renderStarBookList();
+  });
+  if (els.sbList) els.sbList.addEventListener('click', e => {
+    if (!e.target.closest('[data-sb-retry]')) return;
+    sfx.tap();
+    sbSkeleton();
+    loadStarBook(accountTicket());
+  });
   // v216：星光挑战（速算游戏）
   if (window.StarChallenge) {
     StarChallenge.init({
@@ -6529,6 +6790,7 @@ async function mbEnsureRoster(cls) {
 function mbExitToWall() {
   try { if (window.StarChallenge && typeof StarChallenge.close === 'function') StarChallenge.close(); } catch (e) {}
   try { if (window.PetPark && typeof PetPark.close === 'function') PetPark.close(); } catch (e) {}
+  try { if (sbState.open) closeStarBook(); } catch (e) {}
   document.querySelectorAll('.modal-mask.show').forEach(m => { m.classList.remove('show'); });
   if (window.Praise && Praise.close) Praise.close();
   if (els.successOverlay) els.successOverlay.classList.remove('show');
