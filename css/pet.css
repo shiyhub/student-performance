@@ -3165,3 +3165,30 @@
   }
   #petView .pet-menu button.pet-ny-btn.is-live::after { animation: none; }
 }
+
+/* ============================================================================
+ * v299 元旦灯会烟花彩蛋（js/newyear-fireworks.js）
+ * ----------------------------------------------------------------------------
+ * 透明烟花画布叠在 .pet-scene 的代表图上，z-index 1：在背景之上、.pet-crowd（z-index 2）
+ * 之下，所以烟花不会盖住宠物和名字；画布透明底 + 像素本身已用 lighter 叠加，直接盖在背景上即可。
+ * ========================================================================== */
+#petView .pet-scene > canvas.ny-fw-canvas {
+  position: absolute; inset: 0; z-index: 1;
+  display: block; width: 100%; height: 100%;
+  pointer-events: none;
+}
+
+/* 热区层：只覆盖背景图里画了烟花的位置（透明圆形按钮，鼠标/触屏点击，悬停有淡淡光晕提示） */
+#petView .pet-scene > .ny-fw-hots {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+}
+#petView .pet-scene .ny-fw-hot {
+  position: absolute; padding: 0; margin: 0; border: 0; border-radius: 50%;
+  background: transparent; pointer-events: auto; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background .18s ease;
+}
+#petView .pet-scene .ny-fw-hot:hover {
+  background: radial-gradient(circle, rgba(255, 240, 196, .20) 0%, rgba(255, 222, 154, .08) 46%, rgba(255, 222, 154, 0) 72%);
+  outline: none;
+}

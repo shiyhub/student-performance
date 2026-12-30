@@ -887,6 +887,7 @@
     if (!st.open) return;
     var h = st.home;
     if (!h) {
+      if (window.NYFireworks) window.NYFireworks.unmount(true);
       el.body.innerHTML = shellHTML() + (D.online()
         ? '<div class="empty">宠物信息暂时读不到，请稍后刷新重试</div>'
         : '');
@@ -894,7 +895,11 @@
       return;
     }
     /* 领养只能一次：领养过就进乐园，哪怕伙伴都回收了一只不剩，也不能再回领养页 */
-    if (!h.adopted) { renderAdopt(h); return; }
+    if (!h.adopted) {
+      if (window.NYFireworks) window.NYFireworks.unmount(true);
+      renderAdopt(h);
+      return;
+    }
     renderPark(h);
   }
 
@@ -1024,6 +1029,21 @@
     fitCrowd();
     layoutAllSmiles();
     nyAfterRender();
+    syncFireworks();
+  }
+
+  /* v299：元旦灯会烟花彩蛋 —— 只在活动窗口内（2026-12-31 ～ 2027-01-06 北京时间）且当前场景是
+     「元旦灯会」、处于培养页时挂载透明烟花画布；其余情况卸载并清场。 */
+  function syncFireworks() {
+    var FW = window.NYFireworks;
+    if (!FW) return;
+    var sc = currentScene();
+    var scene = el.body && el.body.querySelector('.pet-scene');
+    if (scene && st.open && st.tab === 'grow' && sc && sc.key === SCENE_FESTIVAL && FW.inWindow()) {
+      FW.mount(scene, { pos: sc.pos || 'center 20%' });
+    } else {
+      FW.unmount(true);
+    }
   }
 
   /* 三只必须挤在同一行：按舞台实际可用宽度把 --figw 收一收。
@@ -3493,6 +3513,7 @@
 
   function open() {
     st.open = true;
+    if (window.NYFireworks) window.NYFireworks.unmount(true);
     resetFastTap();
     nyStopTick();
     st.nyStatus = null;
@@ -3542,6 +3563,7 @@
 
   function close() {
     resetFastTap();
+    if (window.NYFireworks) window.NYFireworks.unmount(true);
     st.open = false;
     try { if (window.NewYearParty && window.NewYearParty.isOpen && window.NewYearParty.isOpen()) window.NewYearParty.close(); } catch (e) {}
     nyStopTick();
