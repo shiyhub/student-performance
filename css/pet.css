@@ -13,7 +13,7 @@
  * 【结构】
  *   .pet-rail-back  左侧常驻返回（fixed，任何滚动位置都在）
  *   .pet-rail-bag   右侧常驻背包入口（fixed，带蛋数 + 道具数角标）
- *   .pet-topbar     品牌 / 菜单（培养·商店）/ 星光值·粮食
+ *   .pet-topbar     品牌 / 菜单（培养·商店）/ 星光值·星晶
  *   .pet-main       左信息卡 .pet-side + 右舞台 .pet-stagecard
  *   .pet-scene      共同生活区：天空 / 太阳 / 云 / 草地 + .pet-crowd 群组
  *   .pet-bagmodal   背包弹窗：伙伴 / 蛋 / 道具 三页签
@@ -80,7 +80,7 @@
   box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(255, 77, 106, .42);
 }
 
-/* ---------- 顶栏：品牌 / 菜单 / 星光值与粮食 ---------- */
+/* ---------- 顶栏：品牌 / 菜单 / 星光值与星晶 ---------- */
 .pet-topbar {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   gap: calc(var(--u) * 12); margin-bottom: calc(var(--u) * 14);
@@ -1519,7 +1519,7 @@
 #petView .pet-shopwrap .shop-group-tip,
 #shopView [data-pet-shop] .shop-group-tip { font-size: var(--pt-1); font-weight: 600; color: var(--pet-mute); line-height: 1.5; }
 
-/* 口粮：横向一条，价格与三档数量并排 */
+/* 星晶：横向一条，价格与三档数量并排 */
 .pet-foodrow { display: flex; align-items: center; justify-content: space-between; gap: var(--ps-3); flex-wrap: wrap; }
 .pet-foodinfo { display: flex; align-items: center; gap: var(--ps-3); min-width: 0; }
 .pet-foodico {
@@ -2117,7 +2117,7 @@
   #petView .pet-outfitbtn { transition: none; }
 }
 
-/* v209：回退连带星宠能量/粮食欠账 —— 负值标红提醒（认真表现可抵扣） */
+/* v209：回退连带星宠能量/星晶欠账 —— 负值标红提醒（认真表现可抵扣） */
 #petView .pet-neg { color: #c0392b !important; }
 
 /* ============================================================================
@@ -2638,9 +2638,9 @@
 .ny-gain b { font-size: clamp(15px, 1.35vw, 22px); font-weight: 800; }
 .ny-gain em { font-style: normal; font-size: 12px; color: var(--ny-card-ink2); line-height: 1.35; }
 
-.ny-tiers { list-style: none; margin: 0; padding: 0; width: min(720px, 100%); display: flex; flex-direction: column; gap: 7px; text-align: left; }
+.ny-tiers { list-style: none; margin: 0; padding: 0; width: min(520px, 100%); display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .ny-tiers li {
-  display: flex; align-items: center; gap: 12px; padding: 9px 16px; border-radius: 16px;
+  display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 16px;
   background: var(--ny-tier-bg); border: 1px solid var(--ny-tier-brd);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
 }
@@ -2648,7 +2648,7 @@
 .ny-tier-ic { flex: 0 0 auto; width: 28px; height: 28px; display: grid; place-items: center; color: var(--ny-ink-2); opacity: .8; }
 .ny-tier-ic .ico { width: 22px; height: 22px; }
 .ny-tiers li.is-got .ny-tier-ic { color: var(--ny-accent); opacity: 1; }
-.ny-tier-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ny-tier-tx { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
 .ny-tier-tx b { font-size: clamp(13px, 1vw, 15.5px); font-weight: 800; color: var(--ny-ink); }
 .ny-tier-tx em { font-style: normal; font-size: 12.5px; line-height: 1.4; color: var(--ny-ink-2); }
 .ny-tier-flag { flex: 0 0 auto; padding: 3px 12px; border-radius: 999px; background: rgba(255, 255, 255, .1); color: var(--ny-ink-2); font-size: 12px; font-weight: 800; white-space: nowrap; }

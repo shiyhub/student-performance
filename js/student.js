@@ -35,7 +35,7 @@ const NOTICE_BOARD = [
     date: '2026-12-30',
     until: '2026-12-31',
     title: '12 月 31 日「星宠元旦词会」限时一天',
-    body: '明天全天开放！点宠物乐园「公告」旁的「元旦词会」就能参加：10 道中英选择题，每题 15 秒，由你的宠物出题；答对 3 题得 9 星光、答对 6 题得 18 星光，全部答对从 30 星光、66 粮食、金桂年糕里任选两样，每档只发一次，每局结束休息 3 分钟。'
+    body: '明天全天开放！点宠物乐园「公告」旁的「元旦词会」就能参加：10 道中英选择题，每题 15 秒，由你的宠物出题；答对 3 题得 9 星光、答对 6 题得 18 星光，全部答对从 30 星光、66 星晶、金桂年糕里任选两样，每档只发一次，每局结束休息 3 分钟。'
   }
 ];
 
@@ -2279,7 +2279,7 @@ function sbRowHTML(r) {
   </div>`;
 }
 function sbSkeleton() {
-  els.sbSummary.textContent = '正在整理你的星光记录…';
+  els.sbSummary.textContent = '加载中…';
   els.sbSummary.classList.add('is-loading');
   const row = '<div class="sb-skel"><span class="sb-skel-ic"></span><span class="sb-skel-main"><i></i><em></em></span><span class="sb-skel-side"><i></i><em></em></span></div>';
   els.sbList.innerHTML = `<div class="sb-skel-group">${row}${row}${row}${row}</div>`;
@@ -2287,7 +2287,7 @@ function sbSkeleton() {
 function renderStarBookError(msg) {
   els.sbSummary.textContent = '';
   els.sbSummary.classList.remove('is-loading');
-  els.sbList.innerHTML = `<div class="sb-empty"><span class="sb-empty-ic">${I('wifi-off', 'sb-svg-lg')}</span><p>${esc(msg || '星光账单暂时没加载出来')}</p><button type="button" class="sb-retry" data-sb-retry>再试一次</button></div>`;
+  els.sbList.innerHTML = `<div class="sb-empty"><span class="sb-empty-ic">${I('wifi-off', 'sb-svg-lg')}</span><p>${esc(msg || '加载失败，请稍后再试')}</p><button type="button" class="sb-retry" data-sb-retry>再试一次</button></div>`;
 }
 function renderStarBookList() {
   const rowsAll = sbState.rows || [];
@@ -2302,7 +2302,7 @@ function renderStarBookList() {
   const totalN = Number(sbState.data && sbState.data.row_total) || rowsAll.length;
   const truncated = !!(sbState.data && sbState.data.truncated);
   const sum = rows.reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
-  let summary = (tab === 'all' ? `共 ${totalN} 笔全部记录` : `共 ${rows.length} 笔${SB_TAB_LABEL[tab] || '记录'}`)
+  let summary = (tab === 'all' ? `共 ${totalN} 笔` : `共 ${rows.length} 笔`)
     + (tab === 'all' ? '' : ` · 合计 ${sum > 0 ? '+' : ''}${sum}`);
   if (tab === 'all' && truncated) summary += `（仅显示最近 ${rowsAll.length} 笔）`;
   if (sbState.offline) summary = '离线记录 · ' + summary;
@@ -2310,10 +2310,10 @@ function renderStarBookList() {
   els.sbSummary.classList.remove('is-loading');
   if (!rows.length) {
     const emptyMap = {
-      all: ['还没有星光记录，从今天开始积攒吧～', 'sparkle'],
-      plus: ['还没有加分记录，认真表现就会有小星星哦～', 'star'],
-      spend: ['还没有消费记录，去星光商店逛逛吧～', 'shop'],
-      minus: ['没有扣分记录，真棒！继续保持～', 'check-circle']
+      all: ['暂无记录', 'sparkle'],
+      plus: ['暂无加分记录', 'star'],
+      spend: ['暂无消费记录', 'shop'],
+      minus: ['暂无扣分记录', 'check-circle']
     };
     const empty = emptyMap[tab] || emptyMap.all;
     els.sbList.innerHTML = `<div class="sb-empty"><span class="sb-empty-ic">${I(empty[1], 'sb-svg-lg')}</span><p>${esc(empty[0])}</p></div>`;
@@ -2363,7 +2363,7 @@ async function loadStarBook(t) {
       if (v && v.data) { data = v.data; offline = true; }
     } catch (e2) {}
     if (!data) {
-      if (accountStill(t) && sbState.open) renderStarBookError('星光账单暂时没加载出来，稍后再试试吧');
+      if (accountStill(t) && sbState.open) renderStarBookError('加载失败，请稍后再试');
       return;
     }
   }
@@ -2954,7 +2954,7 @@ function bindEvents() {
         return (av && av.src) || '';
       },
       onBack: () => { closePet(); },
-      // 买粮食 / 开蛋后：刷新钱包与商店目录，再重画当前分类
+      // 买星晶 / 开蛋后：刷新钱包与商店目录，再重画当前分类
       onShopChanged: () => {
         Promise.all([loadWallet(), loadShopCatalog()]).then(() => {
           if (els.shopView && !els.shopView.hidden) renderShop();
@@ -3894,7 +3894,7 @@ function renderShop() {
   $$('.shop-tab', els.shopTabs || document).forEach(b =>
     b.classList.toggle('active', b.dataset.shopTab === state.shopTab));
 
-  // v235：「宠物」分类整块交给 js/pet.js（粮食 / 盲盒蛋 / 指定蛋，交互与普通装扮不同）
+  // v235：「宠物」分类整块交给 js/pet.js（星晶 / 盲盒蛋 / 指定蛋，交互与普通装扮不同）
   if (state.shopTab === 'pet') {
     if (window.PetPark) PetPark.renderShop(els.shopGroups);
     else els.shopGroups.innerHTML = '<div class="empty">宠物模块未加载，请刷新页面</div>';

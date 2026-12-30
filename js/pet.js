@@ -1,17 +1,17 @@
 /* ============================================================================
  * 宠物养成 · js/pet.js（v239 乐园版 · 背包 / 孵化 / 共同生活区）
  * ----------------------------------------------------------------------------
- * 学生端宠物模块：领养 / 喂养 / 外观切换 / 抚摸微笑 / 买粮食 / 买蛋 / 背包 / 孵化。
+ * 学生端宠物模块：领养 / 喂养 / 外观切换 / 抚摸微笑 / 买星晶 / 买蛋 / 背包 / 孵化。
  *
  * 界面结构：
  *   左侧常驻返回按钮（fixed，任何页面、任何滚动位置都在）
  *   右侧常驻背包入口（fixed，带蛋数 / 道具数角标）
- *   顶部：品牌 + 菜单（「培养」「商店」「公告」）+ 星光值 / 粮食
+ *   顶部：品牌 + 菜单（「培养」「商店」「公告」）+ 星光值 / 星晶
  *   左侧绿色信息卡：切换学生（正在看着）/ 宠物名 / XX 的伙伴 / LV + 喂食进度 /
- *                   粮食·抚摸·伙伴三个真实数据 / 外观切换 / 今日表现
+ *                   星晶·抚摸·伙伴三个真实数据 / 外观切换 / 今日表现
  *   中间共同生活区：所有「已摆放」的宠物站在同一片草地上，按 slot 排队，
  *                   体型随等级长大、彼此挨在一起；点哪只就看着哪只并摸它
- *   底部：只有「喂食」一个按钮（一次 10 粮食）
+ *   底部：只有「喂食」一个按钮（一次 10 星晶）
  *   背包弹窗：伙伴（摆放 / 收回）/ 蛋（孵化 / 加速）/ 道具
  *
  * 依赖由 student.js 注入（init），本文件不直接碰 supabase：
@@ -26,10 +26,10 @@
  *   avatarOf(name) -> 图片地址或 ''    onBack()  返回个人主页
  *
  * 口径（与 database/158-pet-module.sql 一致，前端不得自行推导）：
- *   · 等级、粮食、是否解锁外观全部以服务端返回为准
- *   · 一次喂食 = 10 份粮食；普通宠物每级 4/6/8/10 次，神话宠物 6/8/10/12 次
+ *   · 等级、星晶、是否解锁外观全部以服务端返回为准
+ *   · 一次喂食 = 10 份星晶；普通宠物每级 4/6/8/10 次，神话宠物 6/8/10/12 次
  *   · 升级**不自动换外观**，由学生自己选
- *   · 抚摸每天 5 次，不改等级不改粮食，只根据当天表现给鼓励
+ *   · 抚摸每天 5 次，不改等级不改星晶，只根据当天表现给鼓励
  *   · 微笑是叠加的表情层：数据来自 js/pet-face.js（window.PET_FACE）
  *   · 买蛋**不当场开**：蛋先进背包
  *       - 指定蛋（40 星光值）：背包里用星宠孵化器直接打开（永久道具，不消耗）
@@ -75,7 +75,7 @@
   };
 
   /* 回收价目只用于界面预估，实际到账以 pet_recycle 的返回为准
-     207 口径：盲盒蛋孵出的宠物（source=egg_blind）普通 10 能量 + 10 粮食，神话与天灾 20 + 20；
+     207 口径：盲盒蛋孵出的宠物（source=egg_blind）普通 10 能量 + 10 星晶，神话与天灾 20 + 20；
      其他来源普通 15 + 15，神话与天灾 25 + 25。优先读服务端下发的 recycle_energy / recycle_food */
   var RESET_PRICE = { normal: 15, mythic: 25, disaster: 25 };
   var RESET_FOOD  = { normal: 15, mythic: 25, disaster: 25 };
@@ -193,21 +193,21 @@
 
   /* 抚摸次数用完后的台词：先讨要食物；讨要不成 → 撒娇 + 夸主人（多套，轮着来不连重） */
   var BEG_LINES = [
-    '主人～我肚子咕咕叫啦，赏我一口粮食嘛！',
+    '主人～我肚子咕咕叫啦，赏我一块星晶嘛！',
     '摸我可以，但能顺便喂我一口吗？我饿得直晃悠～',
     '今天还没吃饱呢，喂我一口好不好？',
-    '闻到粮食的香味了！主人最好了，赏一口嘛～',
+    '闻到星晶的能量味了！主人最好了，赏一块嘛～',
     '肚子都瘪下去啦，求投喂！',
-    '我这么乖，不值得一口粮食吗？'
+    '我这么乖，不值得一块星晶吗？'
   ];
   var FLATTER_LINES = [
     '没吃到也没关系～谁让主人今天这么好看，我不忍心生气。',
     '哼～不给就不给，反正我家主人是全班最棒的！',
     '主人今天表现超赞，我饿着肚子也开心～',
-    '不给粮食我就……就夸你一句吧：主人最聪明啦！',
+    '不给星晶我就……就夸你一句吧：主人最聪明啦！',
     '好吧好吧～主人这么努力，我陪你一起加油！',
     '虽然肚子咕咕叫，但主人笑起来真好看，我不生气～',
-    '主人是不是把粮食偷偷藏起来啦？算啦，你那么厉害，藏哪儿我都服气～',
+    '主人是不是把星晶偷偷藏起来啦？算啦，你那么厉害，藏哪儿我都服气～',
     '撒娇也没用的话……那我就继续夸你，夸到你不好意思喂我为止！'
   ];
   var FIG_ANIMS = ['jump', 'wiggle', 'squash', 'shake', 'coquettish'];
@@ -215,7 +215,7 @@
   var ANIM_MS = { jump: 560, wiggle: 700, squash: 460, shake: 520, coquettish: 900 };
 
   /* 防狂点（v279）：1 秒内对宠物/喂食连点 8 次先警告；警告后 8 秒内再犯 →「晕乎乎」暂停互动。
-     惩罚逐次升级 5 → 10 → 20 秒；60 秒没再犯回第一档。纯前端，不扣星光/粮食、不改数据库 */
+     惩罚逐次升级 5 → 10 → 20 秒；60 秒没再犯回第一档。纯前端，不扣星光/星晶、不改数据库 */
   var FAST_TAP_WIN = 1000;
   var FAST_TAP_LIMIT = 8;
   var FAST_TAP_HINT_MS = 1500;     // 晕乎乎期间重复点的提示最多 1.5 秒一次
@@ -678,7 +678,7 @@
 
   function feedCost() { return num(st.home && st.home.feed_cost) || 10; }
 
-  /* 升到下一级还差多少粮食（满级返回 0） */
+  /* 升到下一级还差多少星晶（满级返回 0） */
   function needFood(p) {
     if (!p || Number(p.level) >= 5) return 0;
     var r = ruleOf(p.level, p.tier);
@@ -942,7 +942,6 @@
       '<section class="card pet-adopt">' +
         '<div class="pet-card-title">选一只伙伴<span class="pet-card-sub">' + esc(who.name) + ' 的第一只伙伴</span></div>' +
         '<div class="pet-adopt-tip">' +
-          '第一次来，先挑一只喜欢的伙伴吧。<br>' +
           '<b>只能领养一次</b>，选好它就会一直陪着你。' +
         '</div>' +
         '<div class="pet-adopt-grid">' +
@@ -958,7 +957,7 @@
         '<div class="pet-adopt-foot">' +
           '<div class="pet-adopt-picked">' + (cur
             ? '已选：<b>' + esc(cur.name) + '</b>'
-            : '还没选，点一张卡片吧') + '</div>' +
+            : '还没选') + '</div>' +
           '<button type="button" class="btn btn-primary" id="petAdoptGo"' + (cur && !st.busy ? '' : ' disabled') + '>' +
             (cur ? '就选「' + esc(cur.name) + '」' : '先点一只喜欢的') +
           '</button>' +
@@ -1071,8 +1070,8 @@
           '<span class="pet-chip x-energy">星宠能量 <b id="petEnergyNum"' +
             (en < 0 ? ' class="pet-neg" title="星宠能量欠账中：认真表现获得星光值可抵扣"' : '') + '>' + en + '</b></span>' +
           '<button type="button" class="pet-chip-btn" id="petExchangeBtn">兑换</button>' +
-          '<span class="pet-chip x-food">粮食 <b' +
-            (fb < 0 ? ' class="pet-neg" title="粮食欠账中：认真表现获得星光值可抵扣"' : '') + '>' + fb + '</b></span>' +
+          '<span class="pet-chip x-food" title="星晶：吸收大量星光能量的矿石，蕴藏巨大能量">星晶 <b' +
+            (fb < 0 ? ' class="pet-neg" title="星晶欠账中：认真表现获得星光值可抵扣"' : '') + '>' + fb + '</b></span>' +
         '</div>' +
       '</div>';
   }
@@ -1082,16 +1081,14 @@
     var av = D.avatarOf(who.name) || '';
     var html = '';
     html += '<aside class="pet-side">';
-    html += '<div class="pet-side-cap">正在看着</div>';
 
     /* 左上角：切换学生 —— 点开座位表（点座位表以外区域自动收起） */
     html += '<div class="pet-who-wrap">' +
       '<button type="button" class="pet-who" id="petWhoBtn" title="点开座位表切换同学">' +
         '<span class="pet-who-av">' + (av ? '<img src="' + esc(av) + '" alt="">' : '<i>' + esc((who.name || '?').slice(0, 1)) + '</i>') + '</span>' +
-        '<span class="pet-who-txt"><em>当前同学</em><b>' + esc(who.name) + '</b></span>' +
+        '<span class="pet-who-txt"><b>' + esc(who.name) + '</b></span>' +
         '<span class="pet-who-caret">▾</span>' +
       '</button>' +
-      '<div class="pet-who-hint">点一下换人 · 按座位找最快</div>' +
     '</div>';
 
     /* 乐园里一只都没摆：有伙伴只是都收回背包 → 去背包摆；一只伙伴都不剩 → 去商店换蛋孵 */
@@ -1100,17 +1097,15 @@
       if (!ownedAll) {
         var eggsLeft = bagEggCount();
         html += '<div class="pet-petname">乐园里还没有伙伴</div>' +
-          '<div class="pet-owner">' + esc(who.name) + ' 的星宠乐园</div>' +
           '<div class="pet-lv-tip">' + (eggsLeft > 0
-            ? '背包里还有 ' + eggsLeft + ' 颗星宠蛋，孵出来就能来乐园陪你啦。'
-            : '伙伴都不在身边了。去商店换一枚星宠蛋，孵出来就能来乐园陪你啦。') + '</div>' +
+            ? '背包里有 ' + eggsLeft + ' 颗星宠蛋，孵化后就能来乐园。'
+            : '去商店换一枚星宠蛋，孵化后就能来乐园。') + '</div>' +
           (eggsLeft > 0
             ? '<button type="button" class="pet-side-btn" id="petSideBag">打开背包</button>'
             : '<button type="button" class="pet-side-btn" id="petSideShop">去商店</button>');
       } else {
         html += '<div class="pet-petname">还没有伙伴在乐园里</div>' +
-          '<div class="pet-owner">' + esc(who.name) + ' 的星宠乐园</div>' +
-          '<div class="pet-lv-tip">伙伴都收回背包了，打开背包把想见的那只摆出来吧。</div>' +
+          '<div class="pet-lv-tip">打开背包，把伙伴摆出来吧。</div>' +
           '<button type="button" class="pet-side-btn" id="petSideBag">打开背包</button>';
       }
       html += '</aside>';
@@ -1137,13 +1132,13 @@
     '</div>';
     html += '<div class="pet-bar' + (max ? ' max' : '') + '"><i style="width:' + pct + '%"></i></div>';
     html += '<div class="pet-lv-tip">' +
-      (max ? '已满级 · 外观可自由切换' : '再喂 <b>' + needTimes(p) + '</b> 次（' + needFood(p) + ' 粮食）升到 LV.' + (num(p.level) + 1)) +
+      (max ? '已满级 · 外观可自由切换' : '再喂 <b>' + needTimes(p) + '</b> 次升到 LV.' + (num(p.level) + 1)) +
     '</div>';
 
     /* 三个真实数据（不做假数值） */
     var sideFood = num((h.food || {}).balance);
     html += '<div class="pet-stats">' +
-      '<div class="pet-stat"><b' + (sideFood < 0 ? ' class="pet-neg" title="粮食欠账中：认真表现获得星光值可抵扣"' : '') + '>' + sideFood + '</b><span>' + (sideFood < 0 ? '粮食·欠账' : '粮食') + '</span></div>' +
+      '<div class="pet-stat"><b' + (sideFood < 0 ? ' class="pet-neg" title="星晶欠账中：认真表现获得星光值可抵扣"' : '') + '>' + sideFood + '</b><span>' + (sideFood < 0 ? '星晶·欠账' : '星晶') + '</span></div>' +
       '<div class="pet-stat"><b id="petTouchLeft">' + touchLeft + '<i>/5</i></b><span>今日抚摸</span></div>' +
       '<div class="pet-stat"><b>' + ownedN + '<i>/' + allN + '</i></b><span>伙伴</span></div>' +
     '</div>';
@@ -1217,10 +1212,10 @@
     if (!n) {
       var emptyEggs = bagEggCount();
       html += '<div class="pet-crowd-empty">' + ((h.pets || []).length
-        ? '乐园里还空着。<br>打开背包，把想见的伙伴摆出来吧。'
+        ? '打开背包，把伙伴摆出来吧。'
         : (emptyEggs > 0
-            ? '乐园里还空着。<br>背包里有 ' + emptyEggs + ' 颗星宠蛋，孵出来就能来乐园陪你。'
-            : '乐园里还空着。<br>去商店换一枚星宠蛋，孵出来就能来乐园陪你。')) + '</div>';
+            ? '背包里有 ' + emptyEggs + ' 颗星宠蛋，孵化后就能来乐园。'
+            : '去商店换一枚星宠蛋，孵化后就能来乐园。')) + '</div>';
     }
     pets.forEach(function (o, idx) {
       var sp = speciesOf(o.pet_key) || {};
@@ -1249,19 +1244,18 @@
       var canFeed = !max && foodBal >= cost && needFood(p) > 0 && !st.busy && !dizzy;
       html += '<div class="pet-feedbar' + (max ? ' is-max' : '') + '">' +
         '<button type="button" class="pet-feedbtn" id="petFeedBtn"' + (canFeed ? '' : ' disabled') + '>' +
-          (dizzy ? '晕乎乎的' : (max ? '已满级' : (foodBal < 0 ? '粮食欠账' : (foodBal < cost ? '粮食不够' : '喂食')))) +
-          (dizzy ? '<i>等它缓一缓</i>' : (max ? '' : '<i>一次 ' + cost + ' 粮食</i>')) +
+          (dizzy ? '晕乎乎的' : (max ? '已满级' : (foodBal < 0 ? '星晶欠账' : (foodBal < cost ? '星晶不够' : '喂食')))) +
+          (dizzy ? '<i>等它缓一缓</i>' : (max ? '' : '<i>一次 ' + cost + ' 星晶</i>')) +
         '</button>' +
-        '<div class="pet-feedtip">' +
-          (dizzy
-            ? '它被点晕啦，等 <b data-dizzy-left>' + dizzyLeft() + '</b> 秒再陪它玩'
-            : (max ? '想换换口味？<button type="button" class="pet-linkbtn" data-goto="shop">去商店看看新伙伴</button>'
-              : (foodBal < 0
-                  ? '粮食欠账 <b>' + (-foodBal) + '</b> 份，认真表现获得星光值可抵扣'
-                  : (foodBal < cost
-                      ? '还差 ' + (cost - foodBal) + ' 份粮食，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>'
-                      : '点一下宠物可以摸摸它，它会对你笑')))) +
-        '</div>' +
+        (function () {
+          var tip = '';
+          if (dizzy) tip = '它被点晕啦，等 <b data-dizzy-left>' + dizzyLeft() + '</b> 秒再陪它玩';
+          else if (!max) {
+            if (foodBal < 0) tip = '星晶欠账 <b>' + (-foodBal) + '</b> 份，认真表现获得星光值可抵扣';
+            else if (foodBal < cost) tip = '还差 ' + (cost - foodBal) + ' 份星晶，<button type="button" class="pet-linkbtn" data-goto="shop">去商店换一点</button>';
+          }
+          return tip ? '<div class="pet-feedtip">' + tip + '</div>' : '';
+        })() +
       '</div>';
     }
     html += '</section>';
@@ -1274,7 +1268,7 @@
       '<div class="pet-shophead">' +
         '<div class="pet-shophead-main">' +
           '<div class="pet-shoptitle">星宠商店</div>' +
-          '<div class="pet-shopsub">用星宠能量换粮食、星宠蛋和孵化道具。星光值可在右上角按 1:1 兑换。</div>' +
+          '<div class="pet-shopsub">用星宠能量兑换星晶、星宠蛋和孵化道具</div>' +
         '</div>' +
         (eggs ? '<button type="button" class="pet-shop-bagbtn" id="petShopBag">' + ico('box') +
           '背包里有 ' + eggs + ' 颗蛋，去孵化</button>' : '') +
@@ -1284,9 +1278,8 @@
   }
 
   function todayHTML(t) {
-    if (!t) return '<div class="pet-today-note">今天还没有记录。</div>';
-    if (!t.has_record && !(num(t.star_today) > 0)) {
-      return '<div class="pet-today-note">今天还没写小日记，伙伴在等你回来分享。</div>';
+    if (!t || (!t.has_record && !(num(t.star_today) > 0))) {
+      return '<div class="pet-today-note">暂无记录</div>';
     }
     var chips = '';
     if (t.self_eval != null) {
@@ -1547,7 +1540,7 @@
     });
   }
 
-  /* ---------- 喂食（一次 10 粮食） ---------- */
+  /* ---------- 喂食（一次 10 星晶） ---------- */
   function feed() {
     if (isDizzy()) { dizzyHint(); return; }
     var p = activePet();
@@ -1561,7 +1554,7 @@
         st.busy = false;
         if (!r || r.ok === false) {
           sound('oops');
-          if (r && r.reason === 'not_enough_food') say('粮食不够，先去商店换一点');
+          if (r && r.reason === 'not_enough_food') say('星晶不够，先去商店换一点');
           else if (r && r.reason === 'max_level') say('它已经长成最厉害的样子了');
           else say('喂养失败，请稍后再试');
           return load();
@@ -1792,15 +1785,15 @@
     '</div>';
     html += flowHTML(0);
 
-    /* 口粮：横向一条，价格和三档数量并排，不再让单张卡片把整行撑空 */
+    /* 星晶：横向一条，价格和三档数量并排，不再让单张卡片把整行撑空 */
     if (foodItem) {
       html += '<section class="shop-group pet-shop-food">' +
-        '<div class="shop-group-title">星宠口粮<span class="shop-group-tip">喂食一次 10 份，按需补充</span></div>' +
+        '<div class="shop-group-title">星晶<span class="shop-group-tip">吸收大量星光能量的矿石，蕴藏巨大能量</span></div>' +
         '<div class="pet-foodrow">' +
           '<div class="pet-foodinfo">' +
             '<span class="pet-foodico">' + ico('leaf', 'ico-2x') + '</span>' +
             '<div class="pet-foodtxt">' +
-              '<div class="pet-foodname">' + esc(foodItem.name) + '</div>' +
+              '<div class="pet-foodname">星晶</div>' +
               '<div class="pet-foodprice">' + priceTagHTML(foodItem) + '</div>' +
             '</div>' +
           '</div>' +
@@ -1866,14 +1859,14 @@
     });
     if (eggCards.length) {
       html += '<section class="shop-group pet-shop-eggs">' +
-        '<div class="shop-group-title">星宠蛋<span class="shop-group-tip">盲盒需孵化 6 小时；指定蛋用孵化器直接打开</span></div>' +
+        '<div class="shop-group-title">星宠蛋</div>' +
         '<div class="shop-grid pet-egg-grid">' + eggCards.join('') + '</div>' +
       '</section>';
     }
 
     if (tools.length) {
       html += '<section class="shop-group pet-shop-tools">' +
-        '<div class="shop-group-title">孵化道具<span class="shop-group-tip">各加速 3 小时，可重复买</span></div>' +
+        '<div class="shop-group-title">孵化道具<span class="shop-group-tip">各加速 3 小时</span></div>' +
         '<div class="shop-grid pet-tool-grid">' +
         tools.map(function (it) {
           var held = num(it.held);
@@ -1893,7 +1886,7 @@
       '</section>';
     }
 
-    html += '<div class="pet-rule">盲盒蛋开出已拥有的伙伴时，会折算成 <b>15 份粮食</b></div>';
+    html += '<div class="pet-rule">重复伙伴自动折算 <b>15 星晶</b></div>';
 
     box.setAttribute(mark, '1');
     box.innerHTML = html;
@@ -1997,7 +1990,7 @@
         } else if (res.item_type === 'pet_tool') {
           say('「' + (res.name || '道具') + '」已放进背包');
         } else {
-          say('换到 ' + num(res.qty) + ' 份粮食');
+          say('换到 ' + num(res.qty) + ' 份星晶');
         }
         loadCatalog(true).then(function () {
           if (st.open && st.tab === 'shop') render();
@@ -2058,7 +2051,7 @@
     /* 艺术铭牌优先：神话 / 天灾 / 2027 元旦限定（金桂年糕），替代原来的「神话伙伴 / 天灾伙伴」文字胶囊 */
     var pk = plateKindOf({ pet_key: egg.pet_key, tier: sp.tier, plate: sp.plate });
     if (pk) plateKind = pk;
-    if (egg.duplicated) { tag = '重复 · 折算 ' + (num(egg.food_compensation) || 15) + ' 份粮食'; tagCls = ' dup-tag'; }
+    if (egg.duplicated) { tag = '重复 · 折算 ' + (num(egg.food_compensation) || 15) + ' 份星晶'; tagCls = ' dup-tag'; }
     else if (!pk) { tag = '新伙伴'; }
 
     openModal({
@@ -2067,7 +2060,7 @@
       eggFirst: true,
       title: egg.duplicated ? '又孵出一只「' + esc(name) + '」' : '孵出了「' + esc(name) + '」',
       sub: egg.duplicated
-        ? '这只你已经有了，' + (num(egg.food_compensation) || 15) + ' 份粮食已经放进背包。'
+        ? '这只你已经有了，' + (num(egg.food_compensation) || 15) + ' 份星晶已经放进背包。'
         : (egg.placed === false
             ? '乐园已经满 ' + parkMax() + ' 只，它先住进背包，想见它就去背包里摆出来。'
             : (sp.copy ? esc(sp.copy) : '它来到你身边啦，已排到乐园的下一个位置。')),
@@ -2159,7 +2152,7 @@
     var top = (typeof keepTop === 'number') ? keepTop : box.scrollTop;
     var b = st.bag;
     if (!b) {
-      box.innerHTML = '<div class="loading-row"><span class="spinner"></span>正在打开背包…</div>';
+      box.innerHTML = '<div class="loading-row"><span class="spinner"></span>加载中…</div>';
       return;
     }
     var html = '';
@@ -2656,7 +2649,7 @@
       if (!st.codexLoading) {
         loadCodex().then(function () { if (st.bagOpen && st.bagTab === 'codex') renderBagBody(); });
       }
-      return '<div class="loading-row"><span class="spinner"></span>正在读图鉴…</div>';
+      return '<div class="loading-row"><span class="spinner"></span>加载中…</div>';
     }
     var list = cx.species || [];
     var gene = num(cx.gene);
@@ -2955,7 +2948,7 @@
     var box = $('petRstSum');
     if (box) {
       box.innerHTML = (st.resetSel && st.resetSel.length)
-        ? '已选 <b>' + st.resetSel.length + '</b> 只 · 可得 <b>' + resetSum() + '</b> 星宠能量 + <b>' + resetFoodSum() + '</b> 粮食'
+        ? '已选 <b>' + st.resetSel.length + '</b> 只 · 可得 <b>' + resetSum() + '</b> 星宠能量 + <b>' + resetFoodSum() + '</b> 星晶'
         : '还没选';
     }
     var go = $('petModalActions') && $('petModalActions').querySelector('.pet-btn-danger');
@@ -3006,7 +2999,7 @@
       title: '基因重置',
       sub: '<div class="pet-rst">' +
         seatRowHTML(slots) +
-        '<div class="pet-rst-hint">两个席位各自计时：一次最多 2 个，每用 1 个占 1 个席位，该席位 8 小时后自动解锁。盲盒孵出的普通每只 10 能量 + 10 粮食，神话与天灾每只 20 能量 + 20 粮食；其他普通每只 15 能量 + 15 粮食，神话与天灾每只 25 能量 + 25 粮食。</div>' +
+        '<div class="pet-rst-hint">两个席位各自计时，8 小时后自动解锁。</div>' +
         (!slots
           ? '<div class="pet-rst-warn">席位状态没读到，请刷新或稍后再试。</div>'
           : (free === 0 ? '<div class="pet-rst-warn">两个席位都在冷却，等一会儿再来。</div>' : '')) +
@@ -3029,7 +3022,7 @@
             '<span class="pet-rst-fig"><img src="' + esc(imgOf(sp, p.form, false, p.outfit)) + '" alt="" loading="lazy"></span>' +
             '<span class="pet-rst-txt"><b>' + esc(p.name || p.pet_key) + '</b>' +
               '<em class="t-' + tier + '">' + tierCn + ' · Lv.' + num(p.level) + '</em></span>' +
-            '<span class="pet-rst-gain"><b>+' + resetEnergyOf(p) + '</b> 能量<em>+' + resetFoodOf(p) + ' 粮食</em></span>' +
+            '<span class="pet-rst-gain"><b>+' + resetEnergyOf(p) + '</b> 能量<em>+' + resetFoodOf(p) + ' 星晶</em></span>' +
           '</button>';
         }).join('') + '</div>' +
         '<div class="pet-rst-sum" id="petRstSum">还没选</div>' +
@@ -3122,13 +3115,13 @@
           }
         }
         if (st.catalog) st.catalog.energy = num(r.energy);
-        /* 回收伙伴同时到账粮食：同步顶栏粮食余额 */
+        /* 回收伙伴同时到账星晶：同步顶栏星晶余额 */
         if (r.food_balance != null && st.home && st.home.food) st.home.food.balance = num(r.food_balance);
         var chip = $('petEnergyNum');
         if (chip) chip.textContent = num(r.energy);
         var gotE = num(r.gained), gotF = (r.food_gained != null) ? num(r.food_gained) : 0;
         say(gotF > 0
-          ? '换回 ' + gotE + ' 星宠能量 + ' + gotF + ' 粮食'
+          ? '换回 ' + gotE + ' 星宠能量 + ' + gotF + ' 星晶'
           : '换回 ' + gotE + ' 星宠能量');
         return loadBag().then(function () {
           if (st.home) render();                 /* 底下乐园一起刷新：伙伴全回收后转空乐园 */
@@ -3152,7 +3145,7 @@
       '<div class="pet-rst-barmain">' +
         '<b>基因重置编码器</b>' +
         '<em>' + (have > 0
-          ? '可用席位 ' + free + ' / 2 · 普通 15 能量 + 15 粮食，神话与天灾 25 能量 + 25 粮食'
+          ? '可用席位 ' + free + ' / 2'
           : '背包里没有重置编码器') + '</em>' +
       '</div>' +
       '<span class="pet-rst-arrow">›</span>' +
@@ -3359,7 +3352,7 @@
       title: '星宠元旦词会 · 12 月 31 日限时一天',
       body: when + '全天开放「星宠元旦词会」！\n' +
         '点乐园顶栏的「元旦词会」就能参加：10 道中英选择题，每题 15 秒，由你的两只宠物出题。\n' +
-        '答对 3 题得 9 星光，答对 6 题得 18 星光，全部答对可从 30 星光、66 粮食、金桂年糕里任选两样！\n' +
+        '答对 3 题得 9 星光，答对 6 题得 18 星光，全部答对可从 30 星光、66 星晶、金桂年糕里任选两样！\n' +
         '每档奖励只发一次；每局结束要休息 3 分钟，可以反复挑战哦～'
     };
   }

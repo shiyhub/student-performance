@@ -8,7 +8,7 @@
  *   · 两只宠物：左侧主问宠物（出题 / 鼓励 / 讲解），右侧宠物抛选项、加油、欢呼
  *   · 每题 15 秒；选完立即判对错并高亮正确答案；超时算错、显示正确答案后进入下一题
  *   · 结算由服务端说了算（database/216-newyear-word-party.sql）：
- *       答对 >=3 题 +9 星光；>=6 题 +18 星光；全对 10 题「三选二」（30 星光 / 66 粮食 / 金桂年糕）
+ *       答对 >=3 题 +9 星光；>=6 题 +18 星光；全对 10 题「三选二」（30 星光 / 66 星晶 / 金桂年糕）
  *       每档只发一次；全对当场选满 2 项确认后到账；每局结束（含中途退出）3 分钟冷却
  *   · 本文件只负责界面与出题；不直接碰 supabase，rpc 由 js/pet.js 传入
  *
@@ -31,14 +31,10 @@
     wrong: ['没关系～', '记住它就好啦', '下一题加油！', '差一点点哦'],
     timeout: ['下次快一点点～', '时间到啦！', '别灰心～']
   };
-  var TIP = {
-    quiz: ['选完马上知道对不对哦', '不会就大声读一读英文吧', '看清楚再点，别点太快～'],
-    last: ['最后一题啦，稳住～']
-  };
   var PICKS = [
-    { key: 'star30', title: '30 星光值', sub: '直接进可用星光值，星光账单可查', ic: 'star-fill' },
-    { key: 'food66', title: '66 粮食', sub: '宠物口粮 +66，喂宠物用', ic: 'paw' },
-    { key: 'niangao', title: '金桂年糕', sub: '元旦限定宠物，乐园空位自动入住', ic: 'gift' }
+    { key: 'star30', title: '30 星光值', sub: '', ic: 'star-fill' },
+    { key: 'food66', title: '66 星晶', sub: '', ic: 'paw' },
+    { key: 'niangao', title: '金桂年糕', sub: '元旦限定', ic: 'gift' }
   ];
 
   var ctx = null;
@@ -186,10 +182,10 @@
         '<header class="ny-top">' +
           '<div class="ny-brand">' +
             '<span class="ny-brand-ic" aria-hidden="true">' + icon('lantern') + '</span>' +
-            '<div class="ny-brand-tx"><b id="nyTitle">星宠元旦词会</b><em>2027 元旦 · 12 月 31 日限定</em></div>' +
+            '<div class="ny-brand-tx"><b id="nyTitle">星宠元旦词会</b></div>' +
           '</div>' +
           '<div class="ny-hud">' +
-            '<div class="ny-prog"><span id="nyProgTxt">第 1 / 10 题</span><div class="ny-dots" id="nyDots"></div></div>' +
+            '<div class="ny-prog"><span id="nyProgTxt">1 / 10</span><div class="ny-dots" id="nyDots"></div></div>' +
             '<div class="ny-score"><span>答对</span><b id="nyScore">0</b></div>' +
             '<div class="ny-clock" id="nyClock" title="每题 15 秒">' +
               '<span class="ny-clock-ic" aria-hidden="true">' + icon('clock') + '</span>' +
@@ -213,6 +209,7 @@
       score: byId('nyScore'), progTxt: byId('nyProgTxt'), dots: byId('nyDots'),
       exit: byId('nyExit'), confirm: byId('nyConfirm'), hint: byId('nyHint')
     };
+    el.progBox = el.progTxt ? el.progTxt.parentNode : null;
     el.exit.addEventListener('click', function () { askExit(); });
     el.stage.addEventListener('click', onStageClick);
     el.stage.addEventListener('keydown', function (e) {
@@ -248,10 +245,6 @@
   }
 
   /* ---------- 出题界面 ---------- */
-  function listenTip() {
-    return NY.idx === TOTAL - 1 ? pick(TIP.last) : pick(TIP.quiz);
-  }
-
   function renderQuestion() {
     clearTimers();
     NY.mode = 'quiz';
@@ -263,12 +256,12 @@
     el.clock.classList.remove('is-urgent');
     el.exit.hidden = false;
     el.score.textContent = String(NY.correct);
-    el.progTxt.textContent = '第 ' + (NY.idx + 1) + ' / ' + TOTAL + ' 题';
+    if (el.progBox) el.progBox.hidden = false;
+    el.progTxt.textContent = (NY.idx + 1) + ' / ' + TOTAL;
     el.timeNum.textContent = String(Q_TIME);
     el.timeFill.style.width = '100%';
     renderDots();
 
-    var tag = q.dir === 'en2zh' ? '看英文 · 选中文意思' : '看中文 · 选英文单词';
     var promptHtml = q.promptLang === 'en'
       ? '<span class="ny-prompt-en">' + esc(q.prompt) + '</span>' +
         '<button type="button" class="ny-say ny-say-big" data-say="' + esc(q.prompt) + '" aria-label="朗读英文">' + icon('volume') + '</button>'
@@ -294,14 +287,11 @@
         '</div>' +
         '<div class="ny-board">' +
           '<div class="ny-bubble" id="nyBubble">' +
-            '<span class="ny-bub-who">' + esc(qp.name) + '</span>' +
-            '<span class="ny-bub-tag">' + esc(tag) + '</span>' +
             '<div class="ny-prompt">' + promptHtml + '</div>' +
           '</div>' +
           '<div class="ny-verdict" id="nyVerdict" hidden></div>' +
           '<div class="ny-opts" id="nyOpts" role="group" aria-label="选项">' + optsHtml + '</div>' +
           '<div class="ny-foot">' +
-            '<span class="ny-tip" id="nyTip">' + esc(listenTip()) + '</span>' +
             '<button type="button" class="ny-next" id="nyNext" hidden>下一题</button>' +
           '</div>' +
         '</div>' +
@@ -317,7 +307,6 @@
     el.bubble = byId('nyBubble');
     el.verdict = byId('nyVerdict');
     el.opts = byId('nyOpts');
-    el.tip = byId('nyTip');
     el.next = byId('nyNext');
     el.cheer = byId('nyCheer');
     el.petQ = byId('nyPetQ');
@@ -376,7 +365,7 @@
       el.verdict.hidden = false;
       el.verdict.className = 'ny-verdict ' + (ok ? 'is-ok' : 'is-no');
       el.verdict.innerHTML = ok
-        ? '<b>' + (NY.idx === TOTAL - 1 ? '答对啦，全部答完！' : '答对啦！') + '</b><span>已答对 ' + NY.correct + ' 题</span>'
+        ? '<b>' + (NY.idx === TOTAL - 1 ? '答对啦，全部答完！' : '答对啦！') + '</b>'
         : '<b>' + (isTimeout ? '时间到啦～' : '差一点点～') + '</b><span>正确答案：<em>' + esc(ansTxt) + '</em></span>';
     }
     if (el.bubble) {
@@ -397,7 +386,6 @@
       void el.petQ.offsetWidth;
       el.petQ.classList.add('is-nod');
     }
-    if (el.tip) el.tip.textContent = NY.idx === TOTAL - 1 ? '最后一题啦，看看这次答对几题～' : '记住这道题，下一题马上来～';
     if (el.next) {
       el.next.hidden = false;
       el.next.textContent = NY.idx === TOTAL - 1 ? '查看成绩 ›' : '下一题 ›';
@@ -492,7 +480,7 @@
   }
 
   function choiceLabel(arr) {
-    var map = { star30: '30 星光值', food66: '66 粮食', niangao: '金桂年糕' };
+    var map = { star30: '30 星光值', food66: '66 星晶', niangao: '金桂年糕' };
     var list = Array.isArray(arr) ? arr : [];
     var out = [];
     for (var i = 0; i < list.length; i++) if (map[list[i]]) out.push(map[list[i]]);
@@ -506,6 +494,7 @@
     NY.submitting = false;
     if (el.clock) el.clock.hidden = true;
     if (el.exit) el.exit.hidden = true;
+    if (el.progBox) el.progBox.hidden = true;
     renderDots();
     var owns = !!(NY.status && NY.status.owns_niangao);
     var cards = PICKS.map(function (p) {
@@ -520,7 +509,7 @@
         '<span class="ny-pick-check" aria-hidden="true">' + icon('check') + '</span>' +
         inner +
         '<b>' + esc(p.title) + '</b>' +
-        '<em>' + esc(dis ? '你已经拥有金桂年糕啦' : p.sub) + '</em>' +
+        ((!dis && p.sub) ? '<em>' + esc(p.sub) + '</em>' : '') +
         (dis ? '<span class="ny-pick-flag">已拥有</span>' : '') +
       '</button>';
     }).join('');
@@ -529,7 +518,6 @@
         '<div class="ny-choice-head">' +
           '<span class="ny-choice-badge">' + icon('trophy') + ' 全部答对 10 / 10</span>' +
           '<h3>从下面三样里选两样带走～</h3>' +
-          '<p>选满 2 项后点「确认领取」，奖励马上到账，然后再休息 3 分钟</p>' +
         '</div>' +
         '<div class="ny-choice-grid" id="nyPickGrid">' + cards + '</div>' +
         '<div class="ny-choice-foot">' +
@@ -558,7 +546,7 @@
       btn.classList.add('is-sel');
     }
     sfx('pick');
-    if (el.pickTip) el.pickTip.textContent = '已选 ' + NY.choice.length + ' / 2' + (NY.choice.length === 2 ? ' · 可以领取啦' : '');
+    if (el.pickTip) el.pickTip.textContent = '已选 ' + NY.choice.length + ' / 2';
     if (el.pickOk) el.pickOk.disabled = NY.choice.length !== 2;
   }
 
@@ -626,15 +614,15 @@
     if (!g) return '';
     if (g.type === 'star') {
       return '<div class="ny-gain is-star"><span class="ny-gain-ic" aria-hidden="true">' + icon('star-fill') + '</span>' +
-        '<b>+' + Number(g.amount) + ' 星光值</b><em>' + esc(g.tier === 1 ? '答对 3 题奖励' : (g.tier === 2 ? '答对 6 题奖励' : '全部答对奖励')) + '</em></div>';
+        '<b>+' + Number(g.amount) + ' 星光值</b></div>';
     }
     if (g.type === 'food') {
       return '<div class="ny-gain is-food"><span class="ny-gain-ic" aria-hidden="true">' + icon('paw') + '</span>' +
-        '<b>+' + Number(g.amount) + ' 粮食</b><em>宠物口粮</em></div>';
+        '<b>+' + Number(g.amount) + ' 星晶</b></div>';
     }
     if (g.type === 'pet') {
       return '<div class="ny-gain is-pet"><span class="ny-gain-pic"><img src="assets/pets/niangao.webp" alt="金桂年糕" draggable="false"></span>' +
-        '<b>' + esc(g.name || '金桂年糕') + '</b><em>' + (g.placed ? '已入住你的星宠乐园' : '乐园满了，先进背包啦') + '</em></div>';
+        '<b>' + esc(g.name || '金桂年糕') + '</b><em>' + (g.placed ? '已入住乐园' : '先放进背包') + '</em></div>';
     }
     return '';
   }
@@ -644,17 +632,16 @@
     NY.mode = 'result';
     if (el.clock) el.clock.hidden = true;
     if (el.exit) el.exit.hidden = true;
-    if (el.progTxt) el.progTxt.textContent = '本局成绩';
+    if (el.progBox) el.progBox.hidden = true;
     renderDots();
     var granted = Array.isArray(res.granted) ? res.granted : [];
     var stt = NY.status || {};
     var claimed = stt.claimed || {};
     var n = Number(res.correct != null ? res.correct : NY.correct) || 0;
     var tiers = [
-      { k: 't1', need: '答对 3 题', got: !!claimed.t1, reward: '9 星光值' },
-      { k: 't2', need: '答对 6 题', got: !!claimed.t2, reward: '18 星光值' },
-      { k: 't3', need: '全部答对 10 题', got: !!claimed.t3,
-        reward: claimed.t3 && Array.isArray(stt.choice) && stt.choice.length ? '三选二：' + choiceLabel(stt.choice) : '三选二（30 星光 / 66 粮食 / 金桂年糕）' }
+      { k: 't1', label: '3 题 · 9 星光', got: !!claimed.t1 },
+      { k: 't2', label: '6 题 · 18 星光', got: !!claimed.t2 },
+      { k: 't3', label: '全对 · ' + (claimed.t3 && Array.isArray(stt.choice) && stt.choice.length ? choiceLabel(stt.choice) : '三选二'), got: !!claimed.t3 }
     ];
     var allClaimed = claimed.t1 && claimed.t2 && claimed.t3;
     var cheer;
@@ -666,20 +653,19 @@
     else cheer = '差一点点就够奖励线啦，休息一下再来挑战吧！';
 
     var gainsHtml = granted.length
-      ? '<div class="ny-gains-t" ' + icon('sparkle') + '>本局新到账</div><div class="ny-gains">' + granted.map(gainHTML).join('') + '</div>'
+      ? '<div class="ny-gains">' + granted.map(gainHTML).join('') + '</div>'
       : '';
     var tierHtml = tiers.map(function (t) {
       return '<li class="' + (t.got ? 'is-got' : 'is-todo') + '">' +
         '<span class="ny-tier-ic" aria-hidden="true">' + icon(t.got ? 'check-circle' : 'circle-dot') + '</span>' +
-        '<span class="ny-tier-tx"><b>' + esc(t.need) + '</b><em>' + esc(t.reward) + '</em></span>' +
-        '<span class="ny-tier-flag">' + (t.got ? '已领取' : '未领取') + '</span></li>';
+        '<span class="ny-tier-tx"><b>' + esc(t.label) + '</b></span></li>';
     }).join('');
 
     el.stage.innerHTML =
       '<div class="ny-result">' +
         '<div class="ny-res-head">' +
           '<div class="ny-res-score"><span>本局答对</span><b>' + n + '</b><i>/ 10</i></div>' +
-          '<div class="ny-res-say"><b>' + esc(cheer) + '</b><span>每题 15 秒 · 5 题英译中 + 5 题中译英</span></div>' +
+          '<div class="ny-res-say"><b>' + esc(cheer) + '</b></div>' +
         '</div>' +
         gainsHtml +
         '<ul class="ny-tiers">' + tierHtml + '</ul>' +
@@ -703,7 +689,7 @@
       if (num) num.textContent = mmss(sec);
       if (sec <= 0 && box) {
         box.classList.add('is-done');
-        if (txt) txt.innerHTML = '休息好啦，回到乐园就又能挑战咯～';
+        if (txt) txt.innerHTML = '可以再来挑战啦';
         clearInterval(NY.cdTick); NY.cdTick = 0;
       }
     };
@@ -738,7 +724,7 @@
       '<div class="ny-cfm-card" role="alertdialog" aria-modal="true" aria-labelledby="nyCfmTitle" aria-describedby="nyCfmDesc">' +
         '<span class="ny-cfm-ic" aria-hidden="true">' + icon('alert') + '</span>' +
         '<h4 id="nyCfmTitle">现在退出吗？</h4>' +
-        '<p id="nyCfmDesc">退出后<strong>本次成绩不保留、不发奖励</strong>，还要休息 <b>3 分钟</b> 才能再参加哦。<br>要不要继续答题呀？</p>' +
+        '<p id="nyCfmDesc">退出后<strong>本次成绩不保留、不发奖励</strong>，并需休息 <b>3 分钟</b>。</p>' +
         '<div class="ny-cfm-btns">' +
           '<button type="button" class="ny-cfm-cancel" id="nyCfmCancel">继续答题</button>' +
           '<button type="button" class="ny-cfm-ok" id="nyCfmOk">确认退出</button>' +
