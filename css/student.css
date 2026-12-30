@@ -4013,7 +4013,7 @@ html body { background: #F5F5F7; }
 }
 @keyframes mb-card-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
 
-#checkinModal.force-lock .detail-head { gap: clamp(12px, 1.4vw, 22px); margin-bottom: clamp(14px, 1.4vw, 22px); }
+#checkinModal.force-lock .detail-head { gap: clamp(12px, 1.4vw, 22px); margin-bottom: clamp(18px, 1.8vw, 30px); }
 #checkinModal.force-lock .detail-avatar {
   width: clamp(58px, 5vw, 92px); height: clamp(58px, 5vw, 92px); flex: 0 0 auto;
   font-size: clamp(30px, 2.6vw, 48px);
@@ -4031,20 +4031,7 @@ html body { background: #F5F5F7; }
   line-height: 1.4; letter-spacing: -.01em;
 }
 
-/* 早读倒计时胶囊：居中醒目，但不抢提醒句 */
-#checkinModal.force-lock .mb-lockbar {
-  width: fit-content; max-width: 100%;
-  margin: 0 auto clamp(18px, 1.8vw, 28px);
-  padding: clamp(8px, .8vw, 12px) clamp(16px, 1.6vw, 26px);
-  border-radius: 999px; justify-content: center; gap: 8px;
-  background: #fff6e3; border: 1.5px solid #f2c36e; color: #8a5209;
-  font-size: clamp(14px, 1.1vw, 20px); font-weight: 700;
-}
-#checkinModal.force-lock .mb-lock-ico { font-size: 1.15em; line-height: 1; }
-#checkinModal.force-lock .mb-lock-cd { white-space: nowrap; }
-#checkinModal.force-lock .mb-lock-cd b {
-  font-size: clamp(20px, 1.7vw, 30px); color: #c2410c; font-variant-numeric: tabular-nums; margin: 0 2px;
-}
+/* v293：不再显示任何倒计时（弹窗内无倒计时条，提醒句直接接三张卡） */
 
 /* 三张卡：一行三等分，大图标 + 大标题 + 做什么 + 奖励 */
 #checkinModal.force-lock .ci-grid {
@@ -4092,8 +4079,6 @@ html body { background: #F5F5F7; }
   #checkinModal.force-lock .detail-avatar { width: 52px; height: 52px; font-size: 28px; }
   #checkinModal.force-lock .detail-who h3 { font-size: 24px; margin-bottom: 2px; }
   #checkinModal.force-lock #ciSub { font-size: 15px; padding: 6px 12px; border-radius: 12px; }
-  #checkinModal.force-lock .mb-lockbar { margin-bottom: 14px; padding: 8px 14px; font-size: 14px; }
-  #checkinModal.force-lock .mb-lock-cd b { font-size: 19px; }
   #checkinModal.force-lock .ci-grid { grid-template-columns: 1fr; gap: 10px; }
   #checkinModal.force-lock .ci-item { flex-direction: row; text-align: left; gap: 14px; padding: 14px 16px; border-radius: 20px; }
   #checkinModal.force-lock .ci-item .ci-ico { width: 54px; height: 54px; flex: 0 0 54px; border-radius: 17px; font-size: 28px; }

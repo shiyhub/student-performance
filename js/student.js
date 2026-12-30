@@ -6427,7 +6427,7 @@ function mbFmtLeft(sec) {
   return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
 }
 
-function mbAttachLockBar(modalSel, text, mode) {
+function mbAttachLockBar(modalSel, text) {
   const modal = document.querySelector(modalSel);
   if (!modal) return;
   const head = modal.querySelector('.detail-head');
@@ -6439,16 +6439,11 @@ function mbAttachLockBar(modalSel, text, mode) {
     bar.hidden = true;
     head.insertAdjacentElement('afterend', bar);
   }
-  // v292：不再出现「强制打卡」字样；三件小事弹窗只留温和的早读倒计时，座位点名留一句操作提示
-  const m = mode || '';
-  if (bar.dataset.mode !== m) {
-    bar.dataset.mode = m;
-    if (m === 'checkin') {
-      bar.innerHTML = '<span class="mb-lock-ico" aria-hidden="true">⏰</span>' +
-        '<span class="mb-lock-cd">离 8:25 早读还有 <b data-mb-unlock>--:--</b></span>';
-    } else {
-      bar.innerHTML = '<span class="mb-lock-txt">' + esc(text) + '</span>';
-    }
+  // v293：不再出现「强制打卡」与任何倒计时；座位点名只留一句温和的操作提示
+  const html = '<span class="mb-lock-txt">' + esc(text) + '</span>';
+  if (bar.dataset.mode !== 'tip' || bar.innerHTML !== html) {
+    bar.dataset.mode = 'tip';
+    bar.innerHTML = html;
   }
 }
 function mbEnsureDom() {
@@ -6458,15 +6453,14 @@ function mbEnsureDom() {
     cd.className = 'mb-countdown';
     cd.hidden = true;
     cd.setAttribute('role', 'status');
-    cd.innerHTML = '<span class="mb-cd-ico" aria-hidden="true">⏰</span>' +
-      '<span class="mb-cd-txt"><span class="mb-cd-line">距离 <b>7:43</b> 还有 <b class="mb-cd-sec" id="mbCdSec">60</b> 秒</span>' +
+    cd.innerHTML = '<span class="mb-cd-ico" aria-hidden="true">🌅</span>' +
+      '<span class="mb-cd-txt"><span class="mb-cd-line">到校三件小事马上开始啦</span>' +
       '<span class="mb-cd-tip">先检查一下作业，再一起打扫卫生吧～</span></span>';
     document.body.appendChild(cd);
     MB.elCd = cd;
     MB.elSec = cd.querySelector('#mbCdSec');
   }
-  mbAttachLockBar('#checkinModal .modal', '', 'checkin');
-  mbAttachLockBar('#checkinSeatModal .modal', '选好同学，点「提交」就完成啦～', 'seat');
+  mbAttachLockBar('#checkinSeatModal .modal', '选好同学，点「提交」就完成啦～');
 }
 
 /* 名单 / 座位表兜底：清早刚开页就被拉起时，可能班级墙还没加载完 */
@@ -6591,8 +6585,6 @@ function mbPaint() {
   if (phase === 'locked') {
     if (!mbIsLocked()) mbLock();
     else mbReassert();
-    const txt = mbFmtLeft(MB_WIN.lockEnd - secDay);
-    document.querySelectorAll('[data-mb-unlock]').forEach(b => { b.textContent = txt; });
     return;
   }
   if (mbIsLocked()) mbUnlock();
