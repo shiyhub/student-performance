@@ -1,14 +1,16 @@
 /* ============================================================================
- * 星宠元旦词会 · js/newyear.js（v216 · 2026-12-31 限时一天）
+ * 星宠元旦词会 · js/newyear.js（v218 · 2026-12-31 ～ 2027-01-05）
  * ----------------------------------------------------------------------------
  * 宠物乐园顶栏「公告」旁边的「元旦词会」入口 → 全屏活动层：
  *   · 词库：直接复用 js/challenge.js 暴露的 window.EN_WORDS（u1~u9 全库）
  *   · 10 道题：全库随机抽 10 个不重复的词，5 题英译中 + 5 题中译英，顺序打乱；
  *     每题 4 个选项（1 正确 + 3 干扰，干扰项优先同单元，不够再从全库补），选项打乱
  *   · 两只宠物：左侧主问宠物（出题 / 鼓励 / 讲解），右侧宠物抛选项、加油、欢呼
- *   · 每题 15 秒；选完立即判对错并高亮正确答案；超时算错、显示正确答案后进入下一题
+ *   · 10 题共用 150 秒总时长（每题不限时）；选完立即判对错并高亮正确答案；时间用完自动结算
+ *   · 开始前先弹规则提示；全对额外按「剩余秒数」发速度奖励（只舍不入，多次只补差额）；排行榜
  *   · 结算由服务端说了算（database/216-newyear-word-party.sql）：
  *       答对 >=3 题 +9 星光；>=6 题 +18 星光；全对 10 题「三选二」（30 星光 / 66 星晶 / 金桂年糕）
+ *       全对另发速度奖励：剩余秒数 = 星光值（服务端只补历史最高差额）
  *       每档只发一次；全对当场选满 2 项确认后到账；每局结束（含中途退出）3 分钟冷却
  *   · 本文件只负责界面与出题；不直接碰 supabase，rpc 由 js/pet.js 传入
  *
@@ -19,8 +21,9 @@
 (function () {
   'use strict';
 
-  var Q_TIME = 15;              // 每题秒数
-  var TOTAL = 10;               // 每题数
+  var TOTAL_TIME = 150;         // 总时长（秒）：10 题共用，不再限制每题
+  var TOTAL_MS = TOTAL_TIME * 1000;
+  var TOTAL = 10;               // 题目数
   var THEMES = ['lantern', 'storybook', 'glass', 'paper'];
   var DEFAULT_THEME = 'lantern';
   var KEY_STORE = 'sp_ny_theme';
@@ -187,9 +190,9 @@
           '<div class="ny-hud">' +
             '<div class="ny-prog"><span id="nyProgTxt">1 / 10</span><div class="ny-dots" id="nyDots"></div></div>' +
             '<div class="ny-score"><span>答对</span><b id="nyScore">0</b></div>' +
-            '<div class="ny-clock" id="nyClock" title="每题 15 秒">' +
+            '<div class="ny-clock" id="nyClock" title="总时长 150 秒">' +
               '<span class="ny-clock-ic" aria-hidden="true">' + icon('clock') + '</span>' +
-              '<b id="nyTimeNum">15</b><i>秒</i>' +
+              '<b id="nyTimeNum">02:30</b>' +
               '<span class="ny-timebar"><span id="nyTimeFill"></span></span>' +
             '</div>' +
             '<button type="button" class="ny-exit" id="nyExit">退出</button>' +
@@ -210,6 +213,7 @@
       exit: byId('nyExit'), confirm: byId('nyConfirm'), hint: byId('nyHint')
     };
     el.progBox = el.progTxt ? el.progTxt.parentNode : null;
+    el.scoreBox = el.score ? el.score.parentNode : null;
     el.exit.addEventListener('click', function () { askExit(); });
     el.stage.addEventListener('click', onStageClick);
     el.stage.addEventListener('keydown', function (e) {
@@ -217,6 +221,15 @@
       var say = e.target.closest ? e.target.closest('.ny-say') : null;
       if (say) { e.preventDefault(); speakEn(say.getAttribute('data-say')); }
     });
+  }
+
+  /* 顶栏几块 HUD 的统一显隐：规则/排行榜页全隐藏，结算页只留得分 */
+  function hudShow(o) {
+    o = o || {};
+    if (el.progBox) el.progBox.hidden = !o.prog;
+    if (el.scoreBox) el.scoreBox.hidden = !o.score;
+    if (el.clock) el.clock.hidden = !o.clock;
+    if (el.exit) el.exit.hidden = !o.exit;
   }
 
   function hint(text) {
@@ -246,20 +259,15 @@
 
   /* ---------- 出题界面 ---------- */
   function renderQuestion() {
-    clearTimers();
     NY.mode = 'quiz';
     NY.locked = false;
-    NY.left = Q_TIME;
     var q = NY.qs[NY.idx];
     var qp = NY.pets[0], pp = NY.pets[1];
-    el.clock.hidden = false;
+    hudShow({ prog: true, score: true, clock: true, exit: true });
     el.clock.classList.remove('is-urgent');
-    el.exit.hidden = false;
+    el.exit.textContent = '退出';
     el.score.textContent = String(NY.correct);
-    if (el.progBox) el.progBox.hidden = false;
     el.progTxt.textContent = (NY.idx + 1) + ' / ' + TOTAL;
-    el.timeNum.textContent = String(Q_TIME);
-    el.timeFill.style.width = '100%';
     renderDots();
 
     var promptHtml = q.promptLang === 'en'
@@ -311,40 +319,60 @@
     el.cheer = byId('nyCheer');
     el.petQ = byId('nyPetQ');
     el.petP = byId('nyPetP');
-    startTimer();
   }
 
-  function updateClock(left) {
-    var secs = Math.max(0, Math.ceil(left - 0.0001));
-    if (el.timeNum) el.timeNum.textContent = String(secs);
-    if (el.timeFill) el.timeFill.style.width = Math.max(0, Math.min(100, left / Q_TIME * 100)).toFixed(1) + '%';
-    if (el.clock) el.clock.classList.toggle('is-urgent', left <= 5 && left > 0);
+  /* ---------- 总计时（150 秒）：从点「开始答题」起连续计时，答最后一题即定格 ---------- */
+  function fmtLeftMs(ms) {
+    var sec = Math.max(0, Math.ceil(ms / 1000 - 0.0001));
+    return two(Math.floor(sec / 60)) + ':' + two(sec % 60);
   }
-
+  function leftMsNow() {
+    if (!NY) return 0;
+    if (NY.finishedAtMs != null) return Math.max(0, TOTAL_MS - NY.finishedAtMs);
+    if (!NY.startedAt) return TOTAL_MS;
+    return Math.max(0, TOTAL_MS - (Date.now() - NY.startedAt));
+  }
+  function updateClock(leftMs) {
+    var ms = Math.max(0, Math.min(TOTAL_MS, Number(leftMs) || 0));
+    if (el.timeNum) el.timeNum.textContent = fmtLeftMs(ms);
+    if (el.timeFill) el.timeFill.style.width = (ms / TOTAL_MS * 100).toFixed(1) + '%';
+    if (el.clock) el.clock.classList.toggle('is-urgent', ms <= 15000 && ms > 0);
+  }
   function startTimer() {
-    NY.startedAt = Date.now();
     clearInterval(NY.tick);
+    updateClock(leftMsNow());
     NY.tick = setInterval(function () {
-      if (!NY || NY.locked || NY.mode !== 'quiz') return;
-      var left = Q_TIME - (Date.now() - NY.startedAt) / 1000;
-      NY.left = left;
+      if (!NY || NY.mode !== 'quiz') return;
+      var left = leftMsNow();
       updateClock(left);
-      if (left <= 0) {
+      if (NY.finishedAtMs == null && left <= 0) {
         clearInterval(NY.tick); NY.tick = 0;
-        pickAnswer(-1, true);
+        onTimeUp();
       }
     }, 100);
-    updateClock(Q_TIME);
+  }
+  function onTimeUp() {
+    if (!NY || NY.mode !== 'quiz') return;
+    NY.timedOut = true;
+    NY.elapsedMs = TOTAL_MS;
+    clearTimeout(NY.autoNext); NY.autoNext = 0;
+    finishRun();
   }
 
   function pickAnswer(i, isTimeout) {
     if (!NY || NY.locked || NY.mode !== 'quiz') return;
     NY.locked = true;
-    clearInterval(NY.tick); NY.tick = 0;
     var q = NY.qs[NY.idx];
     var ok = !isTimeout && i === q.answer;
     if (ok) NY.correct++; else NY.wrong++;
     NY.answers.push(ok);
+    /* 最后一题点下选项即定格用时：剩余秒数按这一刻算，后续看反馈/点「查看成绩」不再走表 */
+    if (NY.idx === TOTAL - 1) {
+      NY.finishedAtMs = Math.min(TOTAL_MS, Math.max(0, Date.now() - (NY.startedAt || Date.now())));
+      NY.elapsedMs = NY.finishedAtMs;
+      clearInterval(NY.tick); NY.tick = 0;
+      updateClock(leftMsNow());
+    }
 
     var optEls = Array.prototype.slice.call(el.stage.querySelectorAll('.ny-opt'));
     optEls.forEach(function (b, k) {
@@ -392,7 +420,7 @@
     }
     renderDots();
 
-    var delay = ok ? 2300 : (isTimeout ? 2600 : 2900);
+    var delay = ok ? 1300 : 1700;
     clearTimeout(NY.autoNext);
     NY.autoNext = setTimeout(function () {
       if (NY && NY.locked && NY.mode === 'quiz' && !NY.confirmOpen) nextQuestion();
@@ -408,6 +436,19 @@
     renderQuestion();
   }
 
+  function startGame() {
+    if (!NY || NY.mode !== 'rules') return;
+    clearTimers();
+    sfx('pick');
+    NY.idx = 0; NY.correct = 0; NY.wrong = 0; NY.answers = [];
+    NY.choice = []; NY.submitting = false; NY.lastChoice = null;
+    NY.locked = false; NY.confirmOpen = false;
+    NY.startedAt = Date.now();
+    NY.elapsedMs = null; NY.finishedAtMs = null; NY.timedOut = false;
+    renderQuestion();
+    startTimer();
+  }
+
   function clearTimers() {
     if (!NY) return;
     clearInterval(NY.tick); NY.tick = 0;
@@ -419,6 +460,16 @@
   /* ---------- 点击代理 ---------- */
   function onStageClick(e) {
     if (!NY) return;
+    var start = e.target.closest ? e.target.closest('#nyStartBtn') : null;
+    if (start) { startGame(); return; }
+    var ruleBoard = e.target.closest ? e.target.closest('#nyRuleBoard') : null;
+    if (ruleBoard) { sfx('tap'); openBoard('rules'); return; }
+    var ruleBack = e.target.closest ? e.target.closest('#nyRuleBack') : null;
+    if (ruleBack) { sfx('back'); close(); return; }
+    var resBoard = e.target.closest ? e.target.closest('#nyResBoard') : null;
+    if (resBoard) { sfx('tap'); openBoard('result'); return; }
+    var boardBack = e.target.closest ? e.target.closest('#nyBoardBack') : null;
+    if (boardBack) { sfx('back'); closeBoard(); return; }
     var say = e.target.closest ? e.target.closest('.ny-say') : null;
     if (say) {
       e.preventDefault();
@@ -448,24 +499,28 @@
   function finishRun() {
     if (!NY || NY.mode !== 'quiz') return;
     clearTimers();
+    closeConfirm();
+    if (NY.elapsedMs == null) {
+      NY.elapsedMs = NY.timedOut ? TOTAL_MS : Math.min(TOTAL_MS, Date.now() - (NY.startedAt || Date.now()));
+    }
+    NY.elapsedMs = Math.max(0, Math.min(TOTAL_MS, Math.round(Number(NY.elapsedMs) || 0)));
     var stt = NY.status || {};
     var claimed = stt.claimed || {};
-    if (NY.correct >= TOTAL && !claimed.t3) { showChoice(); return; }
+    if (!NY.timedOut && NY.correct >= TOTAL && !claimed.t3) { showChoice(); return; }
     submitFinish(null);
   }
 
   function renderEnding(text) {
     NY.mode = 'ending';
-    if (el.clock) el.clock.hidden = true;
-    if (el.exit) el.exit.hidden = true;
+    hudShow({});
     el.stage.innerHTML = '<div class="ny-ending"><span class="ny-spin" aria-hidden="true"></span><p>' + esc(text || '正在结算…') + '</p></div>';
   }
 
   function showSubmitError(res) {
     if (!NY) return;
     NY.mode = 'error';
-    if (el.clock) el.clock.hidden = true;
-    if (el.exit) el.exit.hidden = false;
+    hudShow({ exit: true });
+    el.exit.textContent = '退出';
     var msg = res && res.reason === 'not_started' ? '活动还没开始哦～'
       : res && res.reason === 'ended' ? '活动已经结束啦，明年再来玩哦～'
       : '成绩还没交上去，可能是网络开小差了';
@@ -477,6 +532,99 @@
         '<div class="ny-end-btns"><button type="button" class="ny-back" id="nyBack">回到乐园</button>' +
         '<button type="button" class="ny-retry" id="nyRetry">重新提交成绩</button></div>' +
       '</div>';
+  }
+
+  /* ---------- 开始前规则提示 ---------- */
+  function renderRules() {
+    clearTimers();
+    NY.mode = 'rules';
+    hudShow({});
+    el.stage.innerHTML =
+      '<div class="ny-rules">' +
+        '<div class="ny-rule-card">' +
+          '<span class="ny-rule-badge">' + icon('sparkle') + ' 玩法规则</span>' +
+          '<h3>星宠元旦词会</h3>' +
+          '<ul class="ny-rule-list">' +
+            '<li>' + icon('book-open') + '<span>共 <b>10 题</b>（5 英译中 + 5 中译英），总时长 <b>150 秒</b>，每题不再单独限时</span></li>' +
+            '<li>' + icon('trophy') + '<span>基础奖励：答对 3 题 <b>+9 星光值</b>；答对 6 题 <b>+18 星光值</b></span></li>' +
+            '<li>' + icon('gift') + '<span>全部答对：从 <b>30 星光值 / 66 星晶 / 金桂年糕</b> 中任选两样</span></li>' +
+            '<li class="is-hl">' + icon('clock') + '<span>额外速度奖励：全部答对时，<b>剩余多少秒就送多少星光值</b>（只舍不入）</span></li>' +
+            '<li>' + icon('refresh') + '<span>基础奖励每档只发一次；速度奖励多次挑战只补差额</span></li>' +
+            '<li>' + icon('hourglass') + '<span>每局结束休息 3 分钟；中途退出本局作废</span></li>' +
+          '</ul>' +
+          '<p class="ny-rule-time">活动时间：12 月 31 日 — 1 月 5 日</p>' +
+          '<div class="ny-rule-actions">' +
+            '<button type="button" class="ny-boardbtn" id="nyRuleBoard">' + icon('trophy') + ' 排行榜</button>' +
+            '<button type="button" class="ny-startbtn" id="nyStartBtn">开始答题</button>' +
+          '</div>' +
+          '<button type="button" class="ny-rule-back" id="nyRuleBack">返回乐园</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  /* ---------- 排行榜（星光速度榜） ---------- */
+  function bdRow(x) {
+    var rank = Number(x.rank) || 0;
+    return '<div class="ny-bd-row' + (x.is_me ? ' is-me' : '') + '">' +
+      '<span class="ny-bd-rank r' + rank + '">' + (rank || '-') + '</span>' +
+      '<span class="ny-bd-who"><b>' + esc(x.student_name || '') + '</b><em>' + esc(x.class || '') + '</em></span>' +
+      '<span class="ny-bd-correct"><b>' + (Number(x.correct) || 0) + '</b>/10</span>' +
+      '<span class="ny-bd-rem">' + (Number(x.remaining_sec) || 0) + '<em>秒</em></span>' +
+      '<span class="ny-bd-bonus">' + ((Number(x.bonus_total) || 0) > 0 ? '+' + Number(x.bonus_total) + ' 星光' : '—') + '</span>' +
+    '</div>';
+  }
+  function openBoard(from) {
+    if (!NY) return;
+    NY.boardFrom = from || 'rules';
+    NY.mode = 'board';
+    clearTimers();
+    hudShow({});
+    el.stage.innerHTML =
+      '<div class="ny-boardwrap">' +
+        '<div class="ny-bd-card">' +
+          '<div class="ny-bd-top">' +
+            '<span class="ny-bd-badge">' + icon('trophy') + ' 排行榜</span>' +
+            '<h3>星光速度榜</h3>' +
+            '<p>先比答对题数，同题数比剩余时间</p>' +
+          '</div>' +
+          '<div class="ny-bd-bodybox" id="nyBoardBody"><div class="ny-bd-loading"><span class="ny-spin" aria-hidden="true"></span><p>正在读取排行榜…</p></div></div>' +
+          '<div class="ny-bd-foot"><button type="button" class="ny-back ny-bd-back" id="nyBoardBack">返回</button></div>' +
+        '</div>' +
+      '</div>';
+    var who = ctx.who || {};
+    Promise.resolve().then(function () {
+      return ctx.rpc('newyear_event_leaderboard', { p_class: who.cls, p_student: who.name, p_limit: 30 });
+    }).then(function (res) {
+      if (!NY || NY.mode !== 'board') return;
+      renderBoard(res);
+    }).catch(function () {
+      if (!NY || NY.mode !== 'board') return;
+      var body = byId('nyBoardBody');
+      if (body) body.innerHTML = '<div class="ny-bd-empty">' + icon('wifi-off') + '<b>排行榜加载失败</b><p>请稍后再试</p></div>';
+    });
+  }
+  function renderBoard(res) {
+    var body = byId('nyBoardBody');
+    if (!body) return;
+    var list = (res && Array.isArray(res.rows)) ? res.rows : [];
+    var total = Number(res && res.total) || list.length;
+    if (!list.length) {
+      body.innerHTML = '<div class="ny-bd-empty">' + icon('trophy') + '<b>还没有人上榜</b><p>完成一局就会出现在这里</p></div>';
+      return;
+    }
+    var me = res && res.me;
+    var meIn = list.some(function (x) { return x && x.is_me; });
+    var html = '<div class="ny-bd-meta">共 ' + total + ' 人参与</div>' +
+      '<div class="ny-bd-head"><span>排名</span><span>同学</span><span>答对</span><span>剩余</span><span>速度奖励</span></div>' +
+      '<div class="ny-bd-list">' + list.map(bdRow).join('') +
+      (me && !meIn ? '<div class="ny-bd-sep">我的排名</div>' + bdRow(me) : '') +
+      '</div>';
+    body.innerHTML = html;
+  }
+  function closeBoard() {
+    if (!NY) return;
+    if (NY.boardFrom === 'result' && NY.result) showResult(NY.result);
+    else renderRules();
   }
 
   function choiceLabel(arr) {
@@ -492,9 +640,7 @@
     NY.mode = 'choice';
     NY.choice = [];
     NY.submitting = false;
-    if (el.clock) el.clock.hidden = true;
-    if (el.exit) el.exit.hidden = true;
-    if (el.progBox) el.progBox.hidden = true;
+    hudShow({ score: true });
     renderDots();
     var owns = !!(NY.status && NY.status.owns_niangao);
     var cards = PICKS.map(function (p) {
@@ -561,14 +707,14 @@
     if (!NY || NY.submitting) return;
     NY.submitting = true;
     NY.lastChoice = choice || null;
-    if (el.clock) el.clock.hidden = true;
-    if (el.exit) el.exit.hidden = true;
     renderEnding('正在发放奖励…');
     var who = ctx.who || {};
     var correct = NY.correct;
+    var elapsedMs = Math.max(0, Math.min(TOTAL_MS, Math.round(Number(NY.elapsedMs != null ? NY.elapsedMs : TOTAL_MS) || 0)));
+    NY.elapsedMs = elapsedMs;
     Promise.resolve().then(function () {
       return ctx.rpc('newyear_event_finish', {
-        p_class: who.cls, p_student: who.name, p_correct: correct, p_choice: NY.lastChoice
+        p_class: who.cls, p_student: who.name, p_correct: correct, p_choice: NY.lastChoice, p_elapsed_ms: elapsedMs
       });
     }).then(function (res) {
       if (!NY) return;
@@ -580,6 +726,9 @@
         NY.status.cooldown_left = Number(res.cooldown_left) || 0;
         NY.status.xp = res.xp;
         NY.status.food = res.food;
+        if (res.best_correct != null) NY.status.best_correct = Number(res.best_correct) || 0;
+        if (res.best_remaining != null) NY.status.best_remaining = Number(res.best_remaining) || 0;
+        if (res.bonus_total != null) NY.status.bonus_paid = Number(res.bonus_total) || 0;
         NY.result = res;
         showResult(res);
         if (Array.isArray(res.granted) && res.granted.length) sfx('star'); else sfx('success');
@@ -590,7 +739,9 @@
       if (reason === 'cooldown') {
         // 上一局已结算成功（如弱网重试 / 重复提交）：不重复发奖，按已领取展示
         NY.status.cooldown_left = Number(res.cooldown_left) || NY.status.cooldown_left || 180;
-        NY.result = { ok: true, correct: correct, granted: [], already: true, cooldown_left: NY.status.cooldown_left };
+        var remAlready = Math.max(0, Math.min(TOTAL_TIME, Math.floor((TOTAL_MS - elapsedMs) / 1000)));
+        NY.result = { ok: true, correct: correct, granted: [], already: true, cooldown_left: NY.status.cooldown_left,
+          remaining_sec: remAlready, bonus_granted: 0, bonus_total: Number(NY.status.bonus_paid) || 0 };
         showResult(NY.result);
         if (typeof ctx.refresh === 'function') { try { ctx.refresh(); } catch (e) {} }
         return;
@@ -613,8 +764,9 @@
   function gainHTML(g) {
     if (!g) return '';
     if (g.type === 'star') {
-      return '<div class="ny-gain is-star"><span class="ny-gain-ic" aria-hidden="true">' + icon('star-fill') + '</span>' +
-        '<b>+' + Number(g.amount) + ' 星光值</b></div>';
+      var spd = !!(g.speed || Number(g.tier) === 4);
+      return '<div class="ny-gain is-star' + (spd ? ' is-speed' : '') + '"><span class="ny-gain-ic" aria-hidden="true">' + icon(spd ? 'clock' : 'star-fill') + '</span>' +
+        '<b>+' + Number(g.amount) + ' 星光值</b>' + (spd ? '<em>速度奖励</em>' : '') + '</div>';
     }
     if (g.type === 'food') {
       return '<div class="ny-gain is-food"><span class="ny-gain-ic" aria-hidden="true">' + icon('paw') + '</span>' +
@@ -630,14 +782,19 @@
   function showResult(res) {
     clearTimers();
     NY.mode = 'result';
-    if (el.clock) el.clock.hidden = true;
-    if (el.exit) el.exit.hidden = true;
-    if (el.progBox) el.progBox.hidden = true;
+    hudShow({ score: true });
     renderDots();
     var granted = Array.isArray(res.granted) ? res.granted : [];
     var stt = NY.status || {};
     var claimed = stt.claimed || {};
     var n = Number(res.correct != null ? res.correct : NY.correct) || 0;
+    var rem = res.remaining_sec != null
+      ? Math.max(0, Math.min(TOTAL_TIME, Math.floor(Number(res.remaining_sec) || 0)))
+      : Math.max(0, Math.min(TOTAL_TIME, Math.floor((TOTAL_MS - (NY.elapsedMs != null ? NY.elapsedMs : TOTAL_MS)) / 1000)));
+    var bonusGot = Number(res.bonus_granted != null ? res.bonus_granted : 0) || 0;
+    if (res.bonus_granted == null) {
+      granted.forEach(function (g) { if (g && (g.speed || Number(g.tier) === 4)) bonusGot += Number(g.amount) || 0; });
+    }
     var tiers = [
       { k: 't1', label: '3 题 · 9 星光', got: !!claimed.t1 },
       { k: 't2', label: '6 题 · 18 星光', got: !!claimed.t2 },
@@ -655,6 +812,12 @@
     var gainsHtml = granted.length
       ? '<div class="ny-gains">' + granted.map(gainHTML).join('') + '</div>'
       : '';
+    var speedHtml = '';
+    if (n >= 10 && bonusGot <= 0) {
+      var bt = Number(res.bonus_total != null ? res.bonus_total : (stt.bonus_paid || 0)) || 0;
+      speedHtml = '<div class="ny-speed" id="nySpeedNote">' +
+        (bt > 0 ? '速度奖励已按最高记录计过，本次不补发' : '本局剩余 0 秒，未获得速度奖励') + '</div>';
+    }
     var tierHtml = tiers.map(function (t) {
       return '<li class="' + (t.got ? 'is-got' : 'is-todo') + '">' +
         '<span class="ny-tier-ic" aria-hidden="true">' + icon(t.got ? 'check-circle' : 'circle-dot') + '</span>' +
@@ -665,16 +828,20 @@
       '<div class="ny-result">' +
         '<div class="ny-res-head">' +
           '<div class="ny-res-score"><span>本局答对</span><b>' + n + '</b><i>/ 10</i></div>' +
-          '<div class="ny-res-say"><b>' + esc(cheer) + '</b></div>' +
+          '<div class="ny-res-say"><b>' + esc(cheer) + '</b><span>剩余 ' + rem + ' 秒</span></div>' +
         '</div>' +
         gainsHtml +
+        speedHtml +
         '<ul class="ny-tiers">' + tierHtml + '</ul>' +
         '<div class="ny-cd" id="nyCd"><span class="ny-cd-ic" aria-hidden="true">' + icon('hourglass') + '</span>' +
           '<span id="nyCdTxt">休息一下，<b id="nyCdNum">03:00</b> 后可以再来挑战</span></div>' +
-        '<div class="ny-res-foot"><button type="button" class="ny-back" id="nyBack">回到乐园</button></div>' +
+        '<div class="ny-res-foot"><button type="button" class="ny-boardbtn" id="nyResBoard">' + icon('trophy') + ' 排行榜</button>' +
+          '<button type="button" class="ny-back" id="nyBack">回到乐园</button></div>' +
       '</div>';
 
-    startCooldown(Number(stt.cooldown_left || res.cooldown_left || 0));
+    var cdLeft = Number(stt.cooldown_left || res.cooldown_left || 0);
+    if (NY.cdEnd && NY.cdEnd > Date.now()) cdLeft = Math.max(0, Math.ceil((NY.cdEnd - Date.now()) / 1000));
+    startCooldown(cdLeft);
   }
 
   function startCooldown(left) {
@@ -710,6 +877,8 @@
   function askExit() {
     if (!NY) return false;
     if (NY.confirmOpen) return true;
+    if (NY.mode === 'rules') { close(); return true; }
+    if (NY.mode === 'board') { closeBoard(); return true; }
     if (NY.mode === 'choice') { hint('先把两样奖励选好再走哦～'); sfx('oops'); return true; }
     if (NY.mode === 'result' || NY.mode === 'fatal') { close(); return true; }
     if (NY.mode === 'ending') return true;
@@ -769,14 +938,14 @@
       pets: pets,
       qs: qs,
       idx: 0, correct: 0, wrong: 0, answers: [],
-      mode: 'quiz', locked: false, timer: 0, tick: 0, autoNext: 0, cdTick: 0, hintTimer: 0,
-      left: Q_TIME, startedAt: 0,
-      choice: [], submitting: false, result: null, confirmOpen: false, lastChoice: null
+      mode: 'rules', locked: false, timer: 0, tick: 0, autoNext: 0, cdTick: 0, hintTimer: 0,
+      startedAt: 0, elapsedMs: null, finishedAtMs: null, timedOut: false,
+      boardFrom: 'rules', result: null,
+      choice: [], submitting: false, confirmOpen: false, lastChoice: null
     };
     if (!NY.status.claimed) NY.status.claimed = { t1: false, t2: false, t3: false };
     buildRoot();
-    renderQuestion();
-    sfx('pick');
+    renderRules();
     return true;
   }
 
@@ -795,6 +964,8 @@
   function handleBack() {
     if (!NY) return false;
     if (NY.confirmOpen) { closeConfirm(); return true; }
+    if (NY.mode === 'board') { closeBoard(); return true; }
+    if (NY.mode === 'rules') { close(); return true; }
     return askExit();
   }
 
@@ -808,7 +979,8 @@
       return {
         mode: NY.mode, idx: NY.idx, correct: NY.correct, wrong: NY.wrong,
         answers: NY.answers.slice(), choice: NY.choice.slice(), theme: NY.theme,
-        confirmOpen: NY.confirmOpen, qs: NY.qs
+        confirmOpen: NY.confirmOpen, qs: NY.qs,
+        elapsedMs: NY.elapsedMs, leftMs: leftMsNow()
       };
     },
     _buildQuestions: buildQuestions

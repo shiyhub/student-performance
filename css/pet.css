@@ -2684,6 +2684,125 @@
 .ny-spin { width: 46px; height: 46px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .22); border-top-color: var(--ny-accent); animation: nySpin .8s linear infinite; }
 @keyframes nySpin { to { transform: rotate(360deg); } }
 
+/* ---------- v297b：规则提示 / 排行榜 / 速度奖励 ---------- */
+.ny-rules {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: flex; align-items: center; justify-content: center; padding: 8px 0;
+}
+.ny-rule-card {
+  width: min(720px, 100%); padding: clamp(20px, 2.3vw, 34px) clamp(20px, 2.6vw, 40px);
+  background: var(--ny-card-bg); color: var(--ny-card-ink);
+  border: 2px solid var(--ny-card-brd); border-radius: 28px; box-shadow: var(--ny-card-shadow);
+  text-align: center;
+}
+.ny-rule-badge {
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 16px; border-radius: 999px;
+  background: var(--ny-tag-bg); color: var(--ny-tag-ink);
+  font-size: clamp(12px, .95vw, 15px); font-weight: 800; letter-spacing: .06em;
+}
+.ny-rule-badge .ico { width: 17px; height: 17px; }
+.ny-rule-card h3 {
+  margin: 10px 0 0; font-family: var(--ny-font-title);
+  font-size: clamp(24px, 2.2vw, 36px); font-weight: 800; letter-spacing: .04em; color: var(--ny-card-ink);
+}
+.ny-rule-list { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.ny-rule-list li {
+  display: flex; align-items: flex-start; gap: 10px; padding: 9px 14px; border-radius: 14px;
+  background: rgba(255, 196, 84, .16); border: 1px solid rgba(190, 140, 70, .26); color: var(--ny-card-ink);
+  font-size: clamp(14px, 1.05vw, 17px); font-weight: 600; line-height: 1.5;
+}
+.ny-rule-list li.is-hl { background: rgba(255, 170, 70, .32); border-color: rgba(220, 130, 50, .55); }
+.ny-rule-list li .ico { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; color: #c2571f; }
+.ny-rule-list li b { font-weight: 900; color: var(--ny-card-ink); }
+.ny-rule-time { margin: 14px 0 0; font-size: clamp(12px, .95vw, 14.5px); font-weight: 600; letter-spacing: .04em; color: var(--ny-card-ink2); }
+.ny-rule-actions { margin-top: 18px; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.ny-startbtn {
+  min-height: 48px; padding: 11px 44px; border: 0; border-radius: 999px;
+  background: linear-gradient(135deg, #ffe08a, #ffb04a); color: #5a2407;
+  font-size: clamp(16px, 1.25vw, 19px); font-weight: 800; letter-spacing: .05em; cursor: pointer;
+  box-shadow: 0 12px 26px rgba(255, 150, 60, .36), inset 0 1px 0 rgba(255, 255, 255, .55);
+  transition: transform .14s ease, filter .14s ease;
+}
+.ny-startbtn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.ny-startbtn:active { transform: scale(.97); }
+.ny-boardbtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 46px; padding: 10px 26px; border-radius: 999px;
+  border: 1.5px solid var(--ny-hud-brd); background: var(--ny-hud-bg); color: var(--ny-ink);
+  font-size: clamp(14px, 1.1vw, 17px); font-weight: 800; letter-spacing: .03em; cursor: pointer;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  transition: transform .14s ease, filter .14s ease, background .15s ease;
+}
+.ny-boardbtn .ico { width: 18px; height: 18px; }
+.ny-boardbtn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.ny-boardbtn:active { transform: scale(.97); }
+.ny-rule-card .ny-boardbtn { border-color: var(--ny-card-brd); background: transparent; color: var(--ny-card-ink); }
+.ny-rule-back { margin-top: 12px; padding: 6px 12px; border: 0; background: none; color: var(--ny-card-ink2); font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ny-rule-back:hover { color: var(--ny-card-ink); }
+
+.ny-boardwrap {
+  flex: 1 1 auto; min-height: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; padding: 8px 0;
+}
+.ny-bd-card {
+  width: min(860px, 100%); max-height: 100%; display: flex; flex-direction: column; min-height: 0;
+  padding: clamp(16px, 1.8vw, 26px) clamp(16px, 2vw, 30px);
+  background: var(--ny-card-bg); color: var(--ny-card-ink);
+  border: 2px solid var(--ny-card-brd); border-radius: 26px; box-shadow: var(--ny-card-shadow);
+}
+.ny-bd-top { text-align: center; flex: 0 0 auto; }
+.ny-bd-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 15px; border-radius: 999px;
+  background: var(--ny-tag-bg); color: var(--ny-tag-ink); font-size: clamp(12px, .9vw, 14px); font-weight: 800; letter-spacing: .06em;
+}
+.ny-bd-badge .ico { width: 16px; height: 16px; }
+.ny-bd-top h3 { margin: 8px 0 2px; font-family: var(--ny-font-title); font-size: clamp(22px, 2vw, 32px); font-weight: 800; letter-spacing: .04em; color: var(--ny-card-ink); }
+.ny-bd-top p { margin: 0; font-size: clamp(12px, .9vw, 13.5px); color: var(--ny-card-ink2); }
+.ny-bd-bodybox { margin-top: 10px; min-height: 0; flex: 1 1 auto; overflow-y: auto; padding-right: 2px; }
+.ny-bd-meta { text-align: right; font-size: 12px; font-weight: 700; color: var(--ny-card-ink2); margin-bottom: 4px; }
+.ny-bd-head, .ny-bd-row {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr) 78px 92px 108px; align-items: center; gap: 8px;
+}
+.ny-bd-head { padding: 6px 14px 7px; font-size: 12px; font-weight: 800; color: var(--ny-card-ink2); border-bottom: 1px solid var(--ny-card-brd); }
+.ny-bd-row {
+  margin-top: 6px; padding: 8px 14px; border-radius: 12px; background: rgba(255, 196, 84, .16);
+  border: 1px solid rgba(190, 140, 70, .22);
+  font-size: clamp(14px, 1.05vw, 17px); font-weight: 700;
+}
+.ny-bd-row.is-me { outline: 2px solid #e08a2e; outline-offset: -2px; background: rgba(255, 180, 70, .28); }
+.ny-bd-rank {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255, 255, 255, .75); color: var(--ny-card-ink); font-size: 14px; font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.ny-bd-rank.r1 { background: #ffd166; color: #5a2407; }
+.ny-bd-rank.r2 { background: #d9dee8; color: #3b4354; }
+.ny-bd-rank.r3 { background: #f0b27a; color: #5a2c0a; }
+.ny-bd-who { display: flex; flex-direction: column; min-width: 0; }
+.ny-bd-who b { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ny-bd-who em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--ny-card-ink2); }
+.ny-bd-correct b { font-family: "Georgia", "Times New Roman", serif; font-size: 1.25em; font-weight: 800; }
+.ny-bd-rem em { font-style: normal; font-size: .82em; margin-left: 2px; color: var(--ny-card-ink2); }
+.ny-bd-bonus { color: #b45309; font-weight: 800; white-space: nowrap; }
+.ny-bd-sep { margin: 10px 4px 0; font-size: 12px; font-weight: 800; color: var(--ny-card-ink2); }
+.ny-bd-loading, .ny-bd-empty {
+  padding: 36px 10px; text-align: center; color: var(--ny-card-ink2);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 14px;
+}
+.ny-bd-loading p, .ny-bd-empty p { margin: 0; }
+.ny-bd-empty .ico { width: 38px; height: 38px; opacity: .5; }
+.ny-bd-empty b { font-size: 16px; color: var(--ny-card-ink); }
+.ny-bd-loading .ny-spin { width: 34px; height: 34px; border-width: 3px; border-color: rgba(90, 60, 30, .16); border-top-color: var(--ny-accent); }
+.ny-bd-foot { flex: 0 0 auto; display: flex; justify-content: center; padding-top: 12px; }
+.ny-bd-back { min-height: 42px; padding: 9px 36px; font-size: 15px; }
+.ny-speed {
+  display: inline-flex; align-items: center; justify-content: center; padding: 7px 18px; border-radius: 999px;
+  background: var(--ny-hud-bg); border: 1px solid var(--ny-hud-brd); color: var(--ny-ink);
+  font-size: clamp(12.5px, .95vw, 15px); font-weight: 700;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.ny-gain.is-speed .ny-gain-ic { background: rgba(255, 209, 102, .42); color: #9a4a06; }
+
 /* ---------- 退出确认 / 轻提示 ---------- */
 .ny-confirm {
   position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px;
