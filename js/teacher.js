@@ -3606,7 +3606,7 @@ async function injectXpLog() {
 }
 
 // v152.7：星光记录查询
-const XP_LOG_SRC = { daily: '日常表现', task: '每日任务', personal: '个人任务', challenge: '挑战任务', manual: '手动任务', exam: '考试成绩', adjust: '教师调整', checkin: '班级打卡', star_game: '星光挑战', auto: '自动奖励', english_match: '英语消消乐', english_dict: '英语默写', duty: '值日', challenge_task: '挑战任务' };
+const XP_LOG_SRC = { daily: '日常表现', task: '每日任务', personal: '个人任务', challenge: '挑战任务', manual: '手动任务', exam: '考试成绩', adjust: '教师调整', checkin: '班级打卡', star_game: '星光挑战', auto: '自动奖励', english_match: '英语消消乐', english_dict: '英语默写', duty: '值日', challenge_task: '挑战任务', newyear: '元旦词会' };
 const XP_LOG_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
 async function fillXpLogClasses() {
   if (!els.xpLogClass) return;
@@ -3679,7 +3679,7 @@ async function queryXpLog() {
 
 /* ---------------- v286：计分记录器（回溯依据 + 教师回退；不做审核/确认） ---------------- */
 const SCORE_SRC_LABEL = {
-  star_game: '星光挑战', english_match: '英语消消乐', english_dict: '英语默写',
+  star_game: '星光挑战', english_match: '英语消消乐', english_dict: '英语默写', newyear: '元旦词会',
   challenge_task: '挑战任务', duty: '值日'
 };
 function ledgerReasonText(reason) {

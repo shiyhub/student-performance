@@ -182,10 +182,14 @@
     { key: 'forest', name: '森林空地', src: 'assets/pets/scene/forest.webp',    thumb: 'assets/pets/scene/forest-s.webp', pos: 'center 20%', shadow: '40,70,30' },
     { key: 'autumn', name: '金秋枫林', src: 'assets/pets/scene/autumn.webp',    thumb: 'assets/pets/scene/autumn-s.webp', pos: 'center 20%', shadow: '110,74,24' },
     { key: 'snow',   name: '冬日雪原', src: 'assets/pets/scene/snow.webp',      thumb: 'assets/pets/scene/snow-s.webp',   pos: 'center 20%', shadow: '70,90,130' },
-    { key: 'sky',    name: '云端浮岛', src: 'assets/pets/scene/sky.webp',       thumb: 'assets/pets/scene/sky-s.webp',    pos: 'center 20%', shadow: '44,92,62' }
+    { key: 'sky',    name: '云端浮岛', src: 'assets/pets/scene/sky.webp',       thumb: 'assets/pets/scene/sky-s.webp',    pos: 'center 20%', shadow: '44,92,62' },
+    /* v296：元旦灯会（12-31 当天默认选中；不进「每天换一个」随机池；1-1 后仍可在场景面板手动选） */
+    { key: 'newyear', name: '元旦灯会', src: 'assets/pets/scene/newyear.webp',  thumb: 'assets/pets/scene/newyear-s.webp', pos: 'center 20%', shadow: '70,90,130', festival: true }
   ];
   var SCENE_AUTO = 'auto';        // 「每天换一个」：按 日期 + 同学 算哈希，同一天同一位同学不变
   var SCENE_STORE = 'sp-pet-scene';
+  var SCENE_DAY = 'sp-pet-scene-day';   // v296：记录某位同学今天手动选过场景（北京日期），12-31 据此让「默认元旦」让位于手动选择
+  var SCENE_FESTIVAL = 'newyear';
 
   /* 抚摸次数用完后的台词：先讨要食物；讨要不成 → 撒娇 + 夸主人（多套，轮着来不连重） */
   var BEG_LINES = [
@@ -247,6 +251,12 @@
     bagTabShown: '',   // 上一次 renderBag 画出的页签；换页签才把滚动条归零
     tickTimer: 0,      // 孵化倒计时
     shopSeq: 0,
+    /* v296：星宠元旦词会 —— 入口状态（newyear_event_status）、归属学生、冷却截止（本地毫秒）与轮询句柄 */
+    nyStatus: null,
+    nyFor: '',
+    nySeq: 0,
+    nyTick: 0,
+    nyCdUntil: 0,
     resetSel: [],      // 重置弹窗里已选中的 pet_key（最多 2）
     pendingEgg: null,  // 正在确认回收的蛋 id
     catalog: null,     // pet_shop_catalog：能量价目录
@@ -363,12 +373,45 @@
       all[sceneWho()] = v;
       window.localStorage.setItem(SCENE_STORE, JSON.stringify(all));
     } catch (e) {}
+    /* v296：同时记下「今天手动选过」，12-31 当天手动选其他场景就不再被默认元旦盖回去 */
+    try {
+      var day = sceneDayStore();
+      day[sceneWho()] = nyBjDate(nyNow());
+      window.localStorage.setItem(SCENE_DAY, JSON.stringify(day));
+    } catch (e) {}
   }
+  function sceneDayStore() {
+    try { return JSON.parse(window.localStorage.getItem(SCENE_DAY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  /* 元旦活动 / 默认场景共用的「现在」：可用 window.__nyNow（测试打桩）覆盖，未设置就用真实时间 */
+  function nyNow() { return (typeof window.__nyNow === 'number') ? window.__nyNow : Date.now(); }
+  function nyBjDate(ts) {
+    var d = new Date((typeof ts === 'number' ? ts : Date.now()) + 8 * 3600 * 1000);
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate());
+  }
+  function isNewYearDay() { return nyBjDate(nyNow()) === '2026-12-31'; }
   function sceneToday() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
   function sceneHash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
-  /* 手动选定的场景优先；「每天换一个」按 日期|同学 的哈希取模，今天内不会跳来跳去 */
+  function autoScenes() {
+    var out = [];
+    for (var i = 0; i < SCENES.length; i++) if (!SCENES[i].festival) out.push(SCENES[i]);
+    return out;
+  }
+  /* 手动选定的场景优先；「每天换一个」按 日期|同学 的哈希取模（只在非节日场景里轮换），今天内不会跳来跳去。
+     v296：12-31 当天还没手动选择过的同学，默认显示「元旦灯会」。 */
   function currentScene() {
-    return sceneByKey(scenePref()) || SCENES[sceneHash(sceneToday() + '|' + sceneWho()) % SCENES.length];
+    var pref = scenePref();
+    if (isNewYearDay()) {
+      var day = sceneDayStore();
+      if (day[sceneWho()] !== nyBjDate(nyNow())) {
+        var fest = sceneByKey(SCENE_FESTIVAL);
+        if (fest) return fest;
+      }
+    }
+    if (pref !== SCENE_AUTO && sceneByKey(pref)) return sceneByKey(pref);
+    var pool = autoScenes();
+    return pool[sceneHash(sceneToday() + '|' + sceneWho()) % pool.length];
   }
 
   /* ---------- v279：防狂点（警告 + 晕乎乎惩罚） ---------- */
@@ -890,7 +933,12 @@
     });
     var cur = speciesOf(st.pick);
     var who = D.getWho();
+    /* v296：还没领养、一只宠物都没有的学生也要能进「星宠元旦词会」（用元旦嘉宾出题） */
     var html = shellHTML() +
+      '<div class="pet-adopt-nybar">' +
+        '<button type="button" id="petNewYearBtn" class="pet-ny-btn" aria-haspopup="dialog" title="星宠元旦词会" hidden>' +
+          ico('lantern') + '<span class="pet-ny-tx" id="petNewYearTxt">元旦词会</span></button>' +
+      '</div>' +
       '<section class="card pet-adopt">' +
         '<div class="pet-card-title">选一只伙伴<span class="pet-card-sub">' + esc(who.name) + ' 的第一只伙伴</span></div>' +
         '<div class="pet-adopt-tip">' +
@@ -928,6 +976,9 @@
     });
     var go = $('petAdoptGo');
     if (go) go.addEventListener('click', adopt);
+    var nyBtn = $('petNewYearBtn');
+    if (nyBtn) nyBtn.addEventListener('click', onNewYearClick);
+    nyAfterRender();
   }
 
   function adopt() {
@@ -973,6 +1024,7 @@
     if (st.tab === 'shop') renderShop($('petShopBox'), { petPage: true });
     fitCrowd();
     layoutAllSmiles();
+    nyAfterRender();
   }
 
   /* 三只必须挤在同一行：按舞台实际可用宽度把 --figw 收一收。
@@ -1011,6 +1063,9 @@
           '<button type="button" data-tab="grow"' + (st.tab === 'grow' ? ' class="on"' : '') + '>培养</button>' +
           '<button type="button" data-tab="shop"' + (st.tab === 'shop' ? ' class="on"' : '') + '>商店</button>' +
           '<button type="button" id="petNoticeBtn" class="pet-notice-btn" aria-haspopup="dialog" title="查看本期公告">公告</button>' +
+          /* v296：星宠元旦词会入口，紧挨在「公告」右侧；显示状态 / 冷却倒计时由 nyPaintBtn() 统一维护 */
+          '<button type="button" id="petNewYearBtn" class="pet-ny-btn" aria-haspopup="dialog" title="星宠元旦词会" hidden>' +
+            ico('lantern') + '<span class="pet-ny-tx" id="petNewYearTxt">元旦词会</span></button>' +
         '</nav>' +
         '<div class="pet-chips">' +
           '<span class="pet-chip x-energy">星宠能量 <b id="petEnergyNum"' +
@@ -1260,6 +1315,8 @@
 
     var noticeBtn = $('petNoticeBtn');
     if (noticeBtn) noticeBtn.addEventListener('click', openNotice);
+    var nyBtn = $('petNewYearBtn');
+    if (nyBtn) nyBtn.addEventListener('click', onNewYearClick);
 
     var sceneBtn = $('petSceneBtn');
     if (sceneBtn) sceneBtn.addEventListener('click', openScenePicker);
@@ -3102,14 +3159,213 @@
     '</div>';
   }
 
+  /* ==========================================================================
+   * v296：星宠元旦词会（2026-12-31 限时一天）
+   *   · 入口：顶栏「公告」右侧的 #petNewYearBtn；状态来自 newyear_event_status（216 SQL）
+   *   · 显示规则：未开始时（36 小时内）显示「明天开始 / 即将开始」；开放时显示「元旦词会」；
+   *     冷却中显示「休息中 mm:ss」；活动结束后隐藏
+   *   · 出题宠物：优先乐园里已摆放的（随机 2 只）；不足从背包（未摆放）随机补；
+   *     一只都没有就用元旦嘉宾「金桂年糕 + 月华白泽」补位
+   *   · 界面与答题全部在 js/newyear.js（window.NewYearParty）；本文件只负责入口与上下文
+   * ========================================================================== */
+  function nyWhoKey() { var w = D.getWho() || {}; return (w.cls || '') + '\u0001' + (w.name || ''); }
+  function nyFmtCd(sec) {
+    var s = Math.max(0, Math.ceil(Number(sec) || 0));
+    var mm = Math.floor(s / 60), ss = s % 60;
+    return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+  function nyCdLeft() {
+    if (!st.nyCdUntil) return 0;
+    var ms = st.nyCdUntil - Date.now();
+    return ms > 0 ? Math.ceil(ms / 1000) : 0;
+  }
+  function nyStopTick() { if (st.nyTick) { clearInterval(st.nyTick); st.nyTick = 0; } }
+  function nyStartTick() {
+    if (st.nyTick) return;
+    st.nyTick = setInterval(function () {
+      if (!st.open || !st.nyStatus) { nyStopTick(); return; }
+      if (nyCdLeft() <= 0) {
+        st.nyCdUntil = 0;
+        st.nyStatus.cooldown_left = 0;
+        nyStopTick();
+        nyPaintBtn();
+        return;
+      }
+      nyPaintBtn();
+    }, 1000);
+  }
+  function nyAfterRender() {
+    nyPaintBtn();
+    if (!st.home) return;
+    if (st.nyStatus && st.nyFor === nyWhoKey()) return;
+    loadNyStatus();
+  }
+  function nyPaintBtn() {
+    var btn = $('petNewYearBtn');
+    if (!btn) return;
+    var tx = $('petNewYearTxt');
+    var s = st.nyStatus;
+    if (!s || s.ok === false || s.ended) { btn.hidden = true; nyStopTick(); return; }
+    var now = nyNow();
+    if (s.before) {
+      var startMs = Date.parse(s.start_at) || 0;
+      if (startMs - now > 36 * 3600 * 1000) { btn.hidden = true; nyStopTick(); return; }
+      btn.hidden = false;
+      btn.disabled = false;
+      btn.classList.add('is-soon'); btn.classList.remove('is-live', 'is-cool');
+      if (tx) tx.textContent = (startMs - now <= 24 * 3600 * 1000) ? '元旦词会 · 明天开始' : '元旦词会 · 即将开始';
+      btn.title = '星宠元旦词会 12 月 31 日开放';
+      nyStopTick();
+      return;
+    }
+    btn.hidden = false;
+    btn.classList.remove('is-soon');
+    var left = nyCdLeft();
+    if (left > 0) {
+      btn.classList.add('is-cool'); btn.classList.remove('is-live');
+      if (tx) tx.textContent = '休息中 ' + nyFmtCd(left);
+      btn.title = '每局结束休息 3 分钟，之后还能再挑战';
+      nyStartTick();
+    } else {
+      btn.classList.remove('is-cool'); btn.classList.add('is-live');
+      if (tx) tx.textContent = '元旦词会';
+      btn.title = '星宠元旦词会：答对越多奖励越多';
+      nyStopTick();
+    }
+  }
+  function loadNyStatus() {
+    var who = D.getWho() || {};
+    var k = nyWhoKey();
+    var seq = ++st.nySeq;
+    if (!who.cls || !who.name || !D.online()) {
+      st.nyStatus = null; st.nyFor = ''; st.nyCdUntil = 0;
+      nyPaintBtn();
+      return Promise.resolve(null);
+    }
+    return D.rpc('newyear_event_status', { p_class: who.cls, p_student: who.name })
+      .then(function (d) {
+        if (seq !== st.nySeq) return null;
+        if (d && d.ok !== false) {
+          st.nyStatus = d;
+          st.nyFor = k;
+          var lf = Number(d.cooldown_left) || 0;
+          st.nyCdUntil = lf > 0 ? Date.now() + lf * 1000 : 0;
+        } else {
+          st.nyStatus = null; st.nyFor = ''; st.nyCdUntil = 0;
+        }
+        nyPaintBtn();
+        return st.nyStatus;
+      })
+      .catch(function () {
+        if (seq === st.nySeq) nyPaintBtn();
+        return null;
+      });
+  }
+  /* 元旦嘉宾（没有宠物的学生兜底）与自家宠物的立绘信息 */
+  function nyActOf(o) {
+    var sp = speciesOf(o.pet_key) || {};
+    return {
+      key: o.pet_key,
+      name: sp.name || o.name || o.pet_key,
+      img: imgOf(sp, o.form || 1, false, o.outfit) || ''
+    };
+  }
+  function nyGuestOf(key, name, fallbackImg) {
+    var sp = speciesOf(key);
+    var img = '';
+    try { if (sp) img = imgOf(sp, 1, false); } catch (e) {}
+    return { key: key, name: name, img: img || fallbackImg, guest: true };
+  }
+  function nyPickPets() {
+    var h = st.home || {};
+    var shuf = function (arr) {
+      for (var i = arr.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+      }
+      return arr;
+    };
+    // 第一优先：乐园里已摆放的（随机取 2）；不足从背包（未摆放）随机补
+    var park = shuf(placedPets(h).map(nyActOf));
+    var bag = shuf((h.pets || []).filter(function (o) { return o.placed === false; }).map(nyActOf));
+    var out = park.slice(0, 2);
+    for (var i = 0; out.length < 2 && i < bag.length; i++) out.push(bag[i]);
+    // 一只都没有（或不够）：元旦嘉宾补位
+    var guests = shuf([
+      nyGuestOf('niangao', '金桂年糕', 'assets/pets/niangao.webp'),
+      nyGuestOf('baize', '月华白泽', 'assets/pets/baize-baby.webp')
+    ]);
+    for (var k = 0; out.length < 2 && k < guests.length; k++) out.push(guests[k]);
+    return out.slice(0, 2);
+  }
+  function onNewYearClick() {
+    if (!D.online()) { say('需要联网才能参加元旦词会哦'); return; }
+    var s = st.nyStatus;
+    if (!s) {
+      loadNyStatus().then(function () { if (st.nyStatus) onNewYearClick(); });
+      return;
+    }
+    if (s.ended) { say('元旦词会已经结束啦，明年再来玩哦～'); return; }
+    if (s.before) {
+      var hrs = ((Date.parse(s.start_at) || 0) - nyNow()) / 3600000;
+      say(hrs <= 24 ? '元旦词会明天（12 月 31 日）才开始哦，明天再来吧～' : '元旦词会 12 月 31 日开放，敬请期待～');
+      return;
+    }
+    var left = nyCdLeft();
+    if (left > 0) { sound('oops'); say('先休息一下，' + nyFmtCd(left) + ' 后再来挑战吧～'); return; }
+    if (!st.home || st.homeWho !== nyWhoKey()) { say('伙伴们还在赶来的路上，稍等一下再试～'); return; }
+    if (!window.NewYearParty || typeof window.NewYearParty.open !== 'function') { say('元旦词会还没准备好，刷新页面再试试吧'); return; }
+    sound('tap');
+    var who = D.getWho() || {};
+    window.NewYearParty.open({
+      who: { cls: who.cls, name: who.name },
+      status: s,
+      pets: nyPickPets(),
+      rpc: D.rpc,
+      sfx: D.sfx,
+      esc: esc,
+      toast: D.toast,
+      refresh: function () { if (st.open) load().then(afterHome); },
+      onClosed: function (info) {
+        if (!st.open) return;
+        if (info && info.quit) {
+          var lf = Number(info.cooldown_left) || 0;
+          if (st.nyStatus) st.nyStatus.cooldown_left = lf;
+          st.nyCdUntil = lf > 0 ? Date.now() + lf * 1000 : 0;
+          if (lf > 0) say('已退出，本次成绩不保留，先休息 ' + nyFmtCd(lf) + ' 吧～');
+          nyPaintBtn();
+        }
+        // 关闭后以服务端状态为准刷新（奖励到账、冷却剩余）
+        loadNyStatus();
+      }
+    });
+  }
+
   /* ---------- 公告：顶栏「公告」按钮 → 本期公告弹窗 ---------- */
-  var NOTICE = {
+  var NOTICE_BASE = {
     tag: '本期公告',
     title: '星宠乐园公告',
     body: '修改部分神话和天灾的各阶段图，优化视觉效果。'
   };
+  /* v296：北京时间 12-30 00:00 ～ 1-1 00:00 期间，本期公告换成「星宠元旦词会」；活动结束后恢复原文 */
+  function noticeNow() {
+    var t = nyNow();
+    var start = Date.parse('2026-12-30T00:00:00+08:00');
+    var end = Date.parse('2027-01-01T00:00:00+08:00');
+    if (!(t >= start && t < end)) return NOTICE_BASE;
+    var when = t < Date.parse('2026-12-31T00:00:00+08:00') ? '明天（12 月 31 日）' : '今天（12 月 31 日）';
+    return {
+      tag: '元旦活动',
+      title: '星宠元旦词会 · 12 月 31 日限时一天',
+      body: when + '全天开放「星宠元旦词会」！\n' +
+        '点乐园顶栏的「元旦词会」就能参加：10 道中英选择题，每题 15 秒，由你的两只宠物出题。\n' +
+        '答对 3 题得 9 星光，答对 6 题得 18 星光，全部答对可从 30 星光、66 粮食、金桂年糕里任选两样！\n' +
+        '每档奖励只发一次；每局结束要休息 3 分钟，可以反复挑战哦～'
+    };
+  }
   function openNotice() {
     sound('tap');
+    var NOTICE = noticeNow();
     openModal({
       kind: 'notice',
       noImg: true,
@@ -3127,11 +3383,14 @@
   function openScenePicker() {
     sound('tap');
     var pref = scenePref();
+    /* v296：高亮按「实际正在显示的场景」走——12-31 未手动选择时高亮元旦灯会而不是「每天换一个」 */
+    var curScene = currentScene();
+    var curKey = curScene ? curScene.key : '';
     var html = '<div class="pet-scene-grid" id="petSceneGrid">';
-    html += '<button type="button" class="pet-scene-opt is-auto' + (pref === SCENE_AUTO ? ' on' : '') + '" data-scene="' + SCENE_AUTO + '">' +
+    html += '<button type="button" class="pet-scene-opt is-auto' + (pref === SCENE_AUTO && curKey !== SCENE_FESTIVAL && curKey !== '' ? ' on' : '') + '" data-scene="' + SCENE_AUTO + '">' +
       '<span class="pet-scene-auto">' + ico('refresh') + '</span><b>每天换一个</b></button>';
     SCENES.forEach(function (s) {
-      html += '<button type="button" class="pet-scene-opt' + (pref === s.key ? ' on' : '') + '" data-scene="' + s.key + '">' +
+      html += '<button type="button" class="pet-scene-opt' + (curKey === s.key ? ' on' : '') + (s.festival ? ' is-festival' : '') + '" data-scene="' + s.key + '">' +
         '<img src="' + s.thumb + '" alt="" loading="lazy"><b>' + esc(s.name) + '</b></button>';
     });
     html += '</div>';
@@ -3243,6 +3502,11 @@
   function open() {
     st.open = true;
     resetFastTap();
+    nyStopTick();
+    st.nyStatus = null;
+    st.nyFor = '';
+    st.nyCdUntil = 0;
+    st.nySeq++;
     st.pick = '';
     st.busy = false;
     st.tab = 'grow';
@@ -3287,6 +3551,12 @@
   function close() {
     resetFastTap();
     st.open = false;
+    try { if (window.NewYearParty && window.NewYearParty.isOpen && window.NewYearParty.isOpen()) window.NewYearParty.close(); } catch (e) {}
+    nyStopTick();
+    st.nyStatus = null;
+    st.nyFor = '';
+    st.nyCdUntil = 0;
+    st.nySeq++;
     st.busy = false;
     st.whoOpen = false;
     st.smileKey = '';
@@ -3308,6 +3578,11 @@
 
   /* 浏览器返回键：先收弹窗 / 背包 / 下拉 / 商店页。返回 true 表示已处理 */
   function handleBack() {
+    /* v296：元旦词会全屏层优先（答题中会弹退出确认；三选二未选完不可离开；结果页直接关闭） */
+    if (window.NewYearParty && window.NewYearParty.isOpen && window.NewYearParty.isOpen()) {
+      window.NewYearParty.handleBack();
+      return true;
+    }
     if (el.modal && el.modal.classList.contains('show')) { closeModal(); return true; }
     if (st.bagOpen) { closeBag(); return true; }
     if (typeof D.isSeatPickerOpen === 'function' && D.isSeatPickerOpen()) {

@@ -28,6 +28,14 @@ const NOTICE_BOARD = [
     date: '2026-12-21',
     title: '期末复习期间 班级转盘暂停开放',
     body: '期末复习阶段，班级升级转盘暂时停用，请同学们把时间和精力放在复习上。复习结束后恢复开放，具体时间听老师通知。'
+  },
+  /* v296：星宠元旦词会（宠物乐园顶栏「公告」旁入口）；until 过了当天自动撤下，上面的复习公告保留 */
+  {
+    tag: '元旦活动',
+    date: '2026-12-30',
+    until: '2026-12-31',
+    title: '12 月 31 日「星宠元旦词会」限时一天',
+    body: '明天全天开放！点宠物乐园「公告」旁的「元旦词会」就能参加：10 道中英选择题，每题 15 秒，由你的宠物出题；答对 3 题得 9 星光、答对 6 题得 18 星光，全部答对从 30 星光、66 粮食、金桂年糕里任选两样，每档只发一次，每局结束休息 3 分钟。'
   }
 ];
 
@@ -2190,7 +2198,7 @@ const SB_SRC = {
   manual: '教师任务', exam: '考试成绩', star_game: '星光挑战', checkin: '打卡',
   auto: '自动奖励', duty: '值日任务', praise: '夸夸表扬', praise_revoke: '夸夸撤回',
   adjust: '教师调整', spend: '星光兑换', exchange: '星宠能量', draw: '抽奖奖励',
-  refund: '星光退回', earn: '获得', archive: '归档'
+  refund: '星光退回', earn: '获得', archive: '归档', newyear: '元旦词会'
 };
 const SB_TAB_LABEL = { all: '全部记录', plus: '加分记录', spend: '消费记录', minus: '扣分记录' };
 const SB_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
@@ -4183,8 +4191,11 @@ function closePet() {
 /* ---------------- v279/v185：班级宣传栏公告（并入值日播报轮流滚动）+ 转盘停用 ---------------- */
 /* 公告段：每条公告输出「宣传栏」标签 + 标题 + 正文；与值日段（今天 / 下一次）拼在同一滚动条里轮流滚动 */
 function noticeBcSegs() {
+  const today = todayStr();
   return (Array.isArray(NOTICE_BOARD) ? NOTICE_BOARD : [])
     .filter(x => x && (String(x.title || '').trim() || String(x.body || '').trim()))
+    /* v296：带 until 的限时公告（元旦活动）过了当天自动撤下；没有 until 的长期公告照常显示 */
+    .filter(x => !x.until || today <= String(x.until))
     .map(x => {
       const title = String(x.title || '').trim();
       const body = String(x.body || '').trim();
