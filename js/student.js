@@ -4554,6 +4554,40 @@ function ciIcon(it) {
   return '✅';
 }
 
+/* v294：晨间「三件小事」定制图标（内联 SVG；线条取 currentColor，底色由卡片 --ci-c 决定） */
+function mbSunriseSVG() {
+  return '<svg class="mb-sun-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">' +
+    '<circle cx="32" cy="35" r="11" fill="#FFB43A"/>' +
+    '<path d="M32 12v-5M15 21l-4-4M49 21l4-4M8 35H3M61 35h-5" stroke="#E08A1E" stroke-width="3.2" stroke-linecap="round"/>' +
+    '<path d="M11 44h42" stroke="#B45309" stroke-width="3.4" stroke-linecap="round"/>' +
+    '<path d="M17 51.5c4-3.4 9-3.4 13 0M34 51.5c4-3.4 9-3.4 13 0" stroke="#F0A63A" stroke-width="3" stroke-linecap="round"/>' +
+    '</svg>';
+}
+function mbMorningIconSVG(name) {
+  const n = String(name || '');
+  if (/班务/.test(n)) return '<svg class="mb-task-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">' +
+    '<rect x="10" y="9" width="28" height="33" rx="6.5" fill="currentColor" fill-opacity=".10" stroke="currentColor" stroke-width="2.6"/>' +
+    '<rect x="18" y="4" width="12" height="8" rx="4" fill="#fff" stroke="currentColor" stroke-width="2.6"/>' +
+    '<path d="M16.5 21.5l3.2 3.2 5.8-6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M29 22.5h6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M16.5 32l3.2 3.2 5.8-6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M29 33h6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>' +
+    '</svg>';
+  if (/劳动/.test(n)) return '<svg class="mb-task-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">' +
+    '<path d="M34.5 7.5L24 25" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>' +
+    '<path d="M15.2 24.6c5.4-2.4 11.7-1.1 15.8 3.1l3.3 5.3c-5.8 4.6-13.8 5.5-19.8 1.8l-2.2-1.6c-.4-3 .9-6.3 2.9-8.6z" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>' +
+    '<path d="M20.4 31.4l-1.6 7.6M26.2 31.8l-.9 7.8M32 31.2l1.2 7.3" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" opacity=".72"/>' +
+    '<path d="M36.5 12.5l1.8-1.8M37.5 19l2.4-.5M33 8.5l.5-2.4" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" opacity=".8"/>' +
+    '</svg>';
+  if (/作业/.test(n)) return '<svg class="mb-task-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">' +
+    '<rect x="8" y="7" width="26" height="34" rx="6" fill="currentColor" fill-opacity=".10" stroke="currentColor" stroke-width="2.6"/>' +
+    '<path d="M15 16h12M15 23h8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M30 32.5l8.6-8.6 4.2 4.2-8.6 8.6-5.4 1.2 1.2-5.4z" fill="#fff" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>' +
+    '<path d="M37.2 25.3l4.2 4.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
+    '</svg>';
+  return '';
+}
+
 const checkinState = { items: [], item: null, picked: new Set(), done: new Set(), dayMap: {} };
 // v277：班级事务（值日排班）
 const dutyState = { cls: '', date: '', days: [], loaded: false, tab: 'duty', busy: false, view: 'today' };
@@ -4584,7 +4618,7 @@ function switchCiTab(name) {
     els.ciSub.textContent = dutySubText();
   } else if (lockedNow) {
     // v292：早上三件小事 —— 温柔提醒（标题+提醒句在头部放大，不再显示强制类字样）
-    els.ciHeadIcon.textContent = '🌅';
+    els.ciHeadIcon.innerHTML = mbSunriseSVG();
     els.ciSub.textContent = '先检查一下作业，再和同学一起把卫生打扫干净吧～';
     if (!checkinState.items.length) loadCheckinItems();
   } else {
@@ -5242,8 +5276,10 @@ function renderCheckinItems() {
     const hint = /班务/.test(it.name) ? '整理讲台 · 擦净黑板'
       : /劳动/.test(it.name) ? '打扫卫生 · 摆好桌椅'
       : /作业/.test(it.name) ? '检查作业 · 备好课本' : '';
+    // v294：晨间模式换成定制线性图标（平时仍用 emoji 图标）
+    const svgIco = locked ? mbMorningIconSVG(it.name) : '';
     return `<button class="ci-item" type="button" data-id="${esc(it.id)}" data-dim="${esc(it.dim)}">
-      <span class="ci-ico">${ciIcon(it)}</span>
+      <span class="ci-ico${svgIco ? ' ci-ico-svg' : ''}">${svgIco || ciIcon(it)}</span>
       <span class="ci-txt">
         <span class="ci-name">${esc(it.name)}</span>
         ${hint ? `<span class="ci-hint">${hint}</span>` : ''}
@@ -5273,7 +5309,8 @@ function openCheckinSeat(itemId) {
   els.csSub.textContent = mbIsLocked()
     ? `每人 +${Number(it.xp) || 0} 星光`
     : `计入${CI_DIM_LABEL[it.dim] || '劳'}育 · 每人 +${Number(it.xp) || 0} 星光`;
-  els.csHeadIcon.textContent = ciIcon(it);
+  const csSvg = mbIsLocked() ? mbMorningIconSVG(it.name) : '';
+  els.csHeadIcon.innerHTML = csSvg || esc(ciIcon(it));
   renderCsBoard();
   if (mbIsLocked()) els.checkinSeatModal.classList.add('force-lock');
   else els.checkinSeatModal.classList.remove('force-lock');
@@ -6514,7 +6551,7 @@ function mbLock() {
   try { history.pushState({ mbLock: 1 }, ''); } catch (e) {}
   dutyState.tab = 'checkin';
   const h3 = els.checkinModal.querySelector('.detail-who h3');
-  if (h3) { if (!h3.dataset.orig) h3.dataset.orig = h3.textContent; h3.textContent = '早上好呀～'; }
+  if (h3) { if (!h3.dataset.orig) h3.dataset.orig = h3.textContent; h3.textContent = '早上好呀！'; }
   const cb = document.getElementById('btnCsClose');
   if (cb) cb.title = '返回三项任务';
   switchCiTab('checkin');

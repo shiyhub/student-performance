@@ -4090,3 +4090,46 @@ html body { background: #F5F5F7; }
 @media (prefers-reduced-motion: reduce) {
   #checkinModal.force-lock .checkin-modal { animation: none; }
 }
+
+/* ==========================================================================
+   v294：晨间三件小事 —— 图标与字体重设计
+   图标：内联 SVG 线性图标（班务＝清单打勾 / 劳动＝扫帚星芒 / 作业＝本子铅笔），
+         颜色取卡片主题色 --ci-c；头部改为日出 SVG。
+   字体：标题与任务名用圆体（YouYuan / Yuanti SC），提醒句用楷体（STKaiti / KaiTi），
+         提示与星光用系统 UI 字体；全部走本机系统字体，不依赖外链网络。
+   ========================================================================== */
+.mb-sun-svg { width: 74%; height: 74%; display: block; }
+.mb-task-svg { width: 66%; height: 66%; display: block; }
+#checkinModal.force-lock .ci-item .ci-ico { color: var(--ci-c); }
+
+#checkinModal.force-lock .detail-who h3 {
+  font-family: "YouYuan", "Yuanti SC", "幼圆", "圆体-简", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-weight: 700; font-size: clamp(30px, 2.5vw, 46px); letter-spacing: .02em;
+  color: #7a3f05;
+}
+#checkinModal.force-lock #ciSub {
+  font-family: "STKaiti", "KaiTi", "楷体", "Kaiti SC", "KaiTi_GB2312", "PingFang SC", serif;
+  font-weight: 700; font-size: clamp(18px, 1.55vw, 30px); letter-spacing: .015em;
+  padding: 6px 20px 8px; border-radius: 16px; border: 1.5px solid #f4cf8b;
+  background: linear-gradient(180deg, #fff8e6 0%, #ffefcd 100%);
+  color: #9a4a06; box-shadow: 0 6px 16px rgba(200, 140, 40, .14);
+}
+#checkinModal.force-lock .ci-item .ci-name {
+  font-family: "YouYuan", "Yuanti SC", "幼圆", "圆体-简", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-weight: 700; font-size: clamp(23px, 2vw, 34px); letter-spacing: .04em; color: #2a2f2c;
+}
+#checkinModal.force-lock .ci-item .ci-hint {
+  font-family: "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  font-weight: 600; font-size: clamp(13px, 1.02vw, 18px); letter-spacing: .03em; color: #75807b;
+}
+#checkinModal.force-lock .ci-item .ci-meta,
+#checkinModal.force-lock .ci-item .ci-item-xp {
+  font-family: "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+}
+#checkinModal.force-lock .ci-item .ci-item-xp { letter-spacing: .02em; }
+
+@media (max-width: 760px) {
+  #checkinModal.force-lock .detail-who h3 { font-size: 26px; }
+  #checkinModal.force-lock #ciSub { font-size: 15px; padding: 5px 12px 6px; border-radius: 12px; }
+  #checkinModal.force-lock .ci-item .ci-name { font-size: 21px; }
+}
