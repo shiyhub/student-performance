@@ -495,7 +495,7 @@
   };
 
   // v304：光效后处理参数（亮部降采样 → 轻模糊 → 加色叠回）
-  const BLOOM = { strength: 0.82, blur: 3.0, down: 4 };   // v306：0.9 → 0.82，减轻加色叠回后的泛白
+  const BLOOM = { strength: 0.74, blur: 1.8, down: 4 };   // v308：0.82/3px → 0.70/1.8px（1/4 分辨率下的模糊等于全屏 12px→7px 晕），火星不再被糊成棉球
 
   /* =====================================================================
      2. 工具函数
@@ -528,6 +528,48 @@
     else if (h < 300) { r = x; b = c; }
     else { r = c; b = x; }
     return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
+  // v307（借鉴真实摄影烟花规格）：本轮可调参数集中在常量区
+  const FX_TUNE = {
+    hueJitter: 0.030,        // 同色系色相微扰 ±0.03（HSV 0..1 单位，约 ±10.8°）
+    satMin: 0.92, satMax: 1.05,   // 饱和度倍率以 1.0 为中的对称微扰（若只降不升会整体掉 5% 饱和）
+    valMin: 0.96, valMax: 1.04,
+    dudMin: 3, dudMax: 5,    // 每朵球形花额外 3~5 颗“哑星”（卡药、几乎不动只闪）
+    dudSpeed: 0.10,          // 哑星速度上限（占该弹初始爆开速度的比例）
+    sphereDirJitter: 0.15,   // 球壳方向抖动 ±0.15 rad（打破完美球面的等角网格）
+    smokePeak: 0.26,         // 烟团贴图中心 alpha（原 0.30）
+    smokeAlpha: 0.56,        // drawSmokes 里的整体强度（原 0.62）→ 有效中心峰值 ≈ 0.146
+    smokeTint: 'rgba(98,106,124,',   // 冷灰蓝且更暗（原 150,164,186）——烟吃光、不发光
+    coreFadeFrom: 0.76, coreFadeSpan: 0.18,   // v307：冷却段白核线性熄灭（0.76 → 0.94 归零）
+  };
+
+  // v307：同色系焰色微扰——每粒火星在本色附近做极小 HSV 抖动，模拟同批药柱/不同燃烧阶段的不均匀；
+  // 近白 / 近灰（色度 < 28）不扰动，避免白花被染成杂色。返回新数组，绝不改动调色板原值。
+  function jitterHue(c) {
+    const r = c[0], g = c[1], b = c[2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (d < 28 || mx < 40) return c;
+    let h;
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    let hh = (h / 6 + (Math.random() * 2 - 1) * FX_TUNE.hueJitter) % 1;
+    if (hh < 0) hh += 1;
+    const ss = Math.min(1, (d / mx) * (FX_TUNE.satMin + Math.random() * (FX_TUNE.satMax - FX_TUNE.satMin)));
+    const vv = Math.min(1, (mx / 255) * (FX_TUNE.valMin + Math.random() * (FX_TUNE.valMax - FX_TUNE.valMin)));
+    const hp = hh * 6;
+    const c2 = vv * ss;
+    const x2 = c2 * (1 - Math.abs((hp % 2) - 1));
+    let rr = 0, gg = 0, bb = 0;
+    if (hp < 1) { rr = c2; gg = x2; }
+    else if (hp < 2) { rr = x2; gg = c2; }
+    else if (hp < 3) { gg = c2; bb = x2; }
+    else if (hp < 4) { gg = x2; bb = c2; }
+    else if (hp < 5) { rr = x2; bb = c2; }
+    else { rr = c2; bb = x2; }
+    const m = vv - c2;
+    return [Math.round((rr + m) * 255), Math.round((gg + m) * 255), Math.round((bb + m) * 255)];
   }
 
   // 可复现的伪随机数，用于背景与采样
@@ -592,7 +634,8 @@
   const smokes = [];      // v304：爆炸残留的薄烟（缓慢上升扩散，增加空气感）
   const shockwaves = [];  // v304：大爆炸瞬间的环形冲击波
   const streams = [];     // 光流：升空的光带与倾泻而下的光瀑
-  let winLayer = null;    // v304：只含城市窗灯的透明层，爆炸时整体提亮（前景受光）
+  let winLayer = null;    // v304：只含岸线灯带/灯斑的透明层，爆炸时整体提亮（前景受光）
+  let waterLayer = null;  // v308：湖面倒影层（透明），drawWater() 每帧按横条错位重绘成波纹
   let bloomA = null, bloomB = null, bCtxA = null, bCtxB = null;   // v304：泛光后处理（1/4 降采样 + 模糊）
   let textState = null;   // 终章粒子文字“元旦快乐”
   let digitState = null;  // v303：终章四个数字的粒子烟花描字（slots[0..3]，各自独立成形、保留到终章淡出）
@@ -646,11 +689,12 @@
     const c = sprite.getContext('2d');
     const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
     // v306 色彩：缩小白芯占比、提前交回本色——光晕主体由颜色主导，叠加变密时不再一片泛白
-    g.addColorStop(0, 'rgba(255,255,255,0.58)');
-    g.addColorStop(0.055, 'rgba(255,255,255,0.30)');
-    g.addColorStop(0.15, rgba(color, 0.94));
-    g.addColorStop(0.42, rgba(color, 0.36));
-    g.addColorStop(0.74, rgba(color, 0.09));
+    // v308 锐利化：光晕能量更集中在核心附近（0.15→0.20 才让出本色，0.34 已降到 0.30，0.62 仅剩 0.06），外缘不再拖一大圈雾
+    g.addColorStop(0, 'rgba(255,255,255,0.62)');
+    g.addColorStop(0.06, 'rgba(255,255,255,0.34)');
+    g.addColorStop(0.19, rgba(color, 0.97));
+    g.addColorStop(0.36, rgba(color, 0.42));
+    g.addColorStop(0.60, rgba(color, 0.10));
     g.addColorStop(1, rgba(color, 0));
     c.fillStyle = g;
     c.fillRect(0, 0, 64, 64);
@@ -695,10 +739,12 @@
     const c = spr.getContext('2d');
     const qc = [qr, qg, qb];
     const g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
-    g.addColorStop(0, 'rgba(255,255,255,0.92)');
-    g.addColorStop(0.26, rgba(qc, 0.92));
-    g.addColorStop(0.55, rgba(qc, 0.46));
-    g.addColorStop(0.82, rgba(qc, 0.07));
+    // v308 锐利化：白热小点 + 实体色核占到 0.42，0.62 之后迅速收尾（原来是 0.26→0.55→0.82 一大团渐变）
+    g.addColorStop(0, 'rgba(255,255,255,0.96)');
+    g.addColorStop(0.20, 'rgba(255,255,255,0.88)');
+    g.addColorStop(0.30, rgba(qc, 0.95));
+    g.addColorStop(0.44, rgba(qc, 0.78));
+    g.addColorStop(0.66, rgba(qc, 0.16));
     g.addColorStop(1, rgba(qc, 0));
     c.fillStyle = g;
     c.fillRect(0, 0, 32, 32);
@@ -921,7 +967,7 @@
     stage.style.setProperty('--cp-size', `${clamp(Math.min(W, H * 1.45) * 0.0158, 12, 26).toFixed(1)}px`);
   }
 
-  // 生成静态夜空：渐变、星点、月牙、分层远山、悬索桥、湖岸灯带、湖面、前景灯斑（镜头固定，画布与屏幕等高）
+  // 生成静态夜空：渐变、星点、月牙、分层远山、湖岸灯带、湖面（倒影另存 waterLayer）、前景灯斑（镜头固定，画布与屏幕等高）
   function rebuildBackdrop() {
     const rise = layout.camMax;
     const bg = document.createElement('canvas');
@@ -1107,27 +1153,14 @@
     g.fillStyle = mist;
     g.fillRect(0, horizon - 86 * S, W, 92 * S);
 
-    // 3) 湖面（先铺水，再画岸线灯与桥，让桥墩落进水里）
+    // 3) 湖面底色（倒影不画在这里，而是单独一层 waterLayer，渲染时按横条错位重绘 → 随时间起伏的波纹）
     const water = g.createLinearGradient(0, horizon, 0, H);
-    water.addColorStop(0, '#1a2238');
-    water.addColorStop(0.22, '#0d1629');
-    water.addColorStop(0.6, '#060b16');
-    water.addColorStop(1, '#02050b');
+    water.addColorStop(0, '#1b2338');
+    water.addColorStop(0.20, '#101a2e');
+    water.addColorStop(0.58, '#0a1220');
+    water.addColorStop(1, '#050a15');
     g.fillStyle = water;
     g.fillRect(0, horizon, W, H - horizon);
-
-    // 余晖在湖面上的倒影光带（居左，对应更亮的晚霞）
-    const glowRef = g.createLinearGradient(0, horizon, 0, horizon + 210 * S);
-    glowRef.addColorStop(0, 'rgba(255, 150, 92, 0.30)');
-    glowRef.addColorStop(0.35, 'rgba(214, 92, 96, 0.12)');
-    glowRef.addColorStop(1, 'rgba(120, 80, 130, 0)');
-    g.fillStyle = glowRef;
-    g.fillRect(0, horizon, W, 210 * S);
-    const glowCore = g.createRadialGradient(W * 0.38, horizon + 2, 0, W * 0.38, horizon + 2, W * 0.30);
-    glowCore.addColorStop(0, 'rgba(255, 176, 112, 0.22)');
-    glowCore.addColorStop(1, 'rgba(255, 176, 112, 0)');
-    g.fillStyle = glowCore;
-    g.fillRect(0, horizon, W, 200 * S);
 
     // 地平线亮线
     const horizonGlow = g.createLinearGradient(0, 0, W, 0);
@@ -1138,7 +1171,7 @@
     g.fillStyle = horizonGlow;
     g.fillRect(0, horizon - 0.6, W, 1.3);
 
-    // 4) 受光层（v305：原来的窗灯层 → 灯光层：岸线灯带 + 桥灯 + 灯斑，爆炸时整体提亮）
+    // 4) 受光层（v305：岸线灯带 + 前景灯斑，爆炸时整体提亮；v308 起不再有桥灯）
     const wc = document.createElement('canvas');
     wc.width = bg.width;
     wc.height = bg.height;
@@ -1150,7 +1183,7 @@
     const shoreN = Math.round(150 * clamp(W / 1440, 0.6, 1.15));
     let shoreLights = 0;
     for (let i = 0; i < shoreN; i++) {
-      const u = (i + R() * 0.8) / shoreN;
+      const u = (i + R() * 1.7 - 0.35) / shoreN;   // v308：间距抖动加大，灯点不再等距成珠链
       const x = u * W;
       const density = 0.35 + 0.65 * Math.exp(-Math.pow((u - 0.42) / 0.30, 2));
       if (R() > density) continue;
@@ -1173,179 +1206,169 @@
       wg.beginPath();
       wg.arc(x, horizon - 0.5 * S, r * 1.15, 0, TAU);
       wg.fill();
-      lightList.push({ x, y: horizon, warm, r, a });
+      lightList.push({ x, y: horizon + 1, warm, r, a });
       shoreLights++;
     }
 
-    // 6) 跨湖悬索桥（左 1/3）：双塔 + 主缆 + 吊索 + 桥面珠灯
-    const bridge = {
-      x0: W * 0.035, x1: W * 0.455,
-      txA: W * 0.158, txB: W * 0.332,
-      deckY: horizon - 7 * S,
-      towerH: 96 * S,
-    };
-    {
-      const b = bridge;
-      const bcol = '#04070f';
-      const yTop = b.deckY - b.towerH;
-      g.strokeStyle = bcol;
-      g.fillStyle = bcol;
-      g.lineWidth = Math.max(2, 3.4 * S);
-      g.beginPath();
-      g.moveTo(b.x0, b.deckY + 4 * S);
-      g.quadraticCurveTo((b.x0 + b.x1) / 2, b.deckY - 5 * S, b.x1, b.deckY + 4 * S);
-      g.stroke();
-      for (const tx of [b.txA, b.txB]) {
-        g.fillRect(tx - 3.2 * S, yTop, 6.4 * S, b.towerH + 26 * S);
-        g.fillRect(tx - 6.4 * S, yTop + 2 * S, 12.8 * S, 3.2 * S);
-        g.fillRect(tx - 5.4 * S, yTop + b.towerH * 0.48, 10.8 * S, 2.6 * S);
-      }
-      g.fillRect(b.x0 - 4 * S, b.deckY, 10 * S, 12 * S);
-      g.fillRect(b.x1 - 6 * S, b.deckY, 10 * S, 12 * S);
-      // 主缆（抛物线）+ 边跨斜缆
-      g.strokeStyle = '#050912';
-      g.lineWidth = Math.max(1.1, 1.5 * S);
-      const midY = b.deckY - 12 * S;
-      g.beginPath();
-      g.moveTo(b.x0, b.deckY - 4 * S);
-      g.quadraticCurveTo((b.x0 + b.txA) / 2 + 6 * S, yTop - 2 * S, b.txA, yTop + 1 * S);
-      g.quadraticCurveTo((b.txA + b.txB) / 2, midY, b.txB, yTop + 1 * S);
-      g.quadraticCurveTo((b.txB + b.x1) / 2 - 6 * S, yTop - 2 * S, b.x1, b.deckY - 4 * S);
-      g.stroke();
-      // 吊索
-      g.lineWidth = Math.max(0.7, 0.9 * S);
-      g.strokeStyle = 'rgba(10,16,30,0.9)';
-      const nH = 22;
-      for (let i = 1; i < nH; i++) {
-        const u = i / nH;
-        let cx, cy;
-        const uA = (b.txA - b.x0) / (b.x1 - b.x0);
-        const uB = (b.txB - b.x0) / (b.x1 - b.x0);
-        if (u < uA) {
-          const f = u / uA;
-          cx = lerp(b.x0, b.txA, f);
-          cy = lerp(b.deckY - 4 * S, yTop + 1 * S, Math.pow(f, 0.62));
-        } else if (u > uB) {
-          const f = (u - uB) / (1 - uB);
-          cx = lerp(b.txB, b.x1, f);
-          cy = lerp(yTop + 1 * S, b.deckY - 4 * S, Math.pow(f, 0.62));
-        } else {
-          const f = (u - uA) / (uB - uA);
-          cx = lerp(b.txA, b.txB, f);
-          cy = lerp(yTop + 1 * S, midY, 4 * f * (1 - f));
-        }
-        const deckX = lerp(b.x0, b.x1, u);
-        const deckTopY = b.deckY + 4 * S - Math.sin(Math.PI * u) * 9 * S;
-        g.beginPath();
-        g.moveTo(cx, cy);
-        g.lineTo(deckX, deckTopY);
-        g.stroke();
-      }
-      // 桥面珠灯（暖白）+ 受光层
-      const nB = Math.max(8, Math.round((b.x1 - b.x0) / (10 * S)));
-      for (let i = 1; i < nB; i++) {
-        const u = i / nB;
-        const lx = lerp(b.x0, b.x1, u);
-        const ly = b.deckY + 1.6 * S - Math.sin(Math.PI * u) * 9 * S;
-        const a = 0.6 + R() * 0.3;
-        g.fillStyle = `rgba(255, 224, 168, ${a.toFixed(2)})`;
-        g.beginPath();
-        g.arc(lx, ly, Math.max(0.7, (0.75 + R() * 0.35) * S), 0, TAU);
-        g.fill();
-        wg.fillStyle = `rgba(255, 232, 180, ${Math.min(1, a + 0.3).toFixed(2)})`;
-        wg.beginPath();
-        wg.arc(lx, ly, Math.max(0.9, 1.05 * S), 0, TAU);
-        wg.fill();
-        lightList.push({ x: lx, y: ly + 1.5 * S, warm: true, r: 1.0 * S, a: 0.8, bridge: true });
-      }
-      // 塔顶红灯 + 塔身冷白灯
-      for (const tx of [b.txA, b.txB]) {
-        const by = yTop - 2 * S;
-        const beacon = g.createRadialGradient(tx, by, 0, tx, by, 7 * S);
-        beacon.addColorStop(0, 'rgba(255, 110, 90, 0.95)');
-        beacon.addColorStop(0.35, 'rgba(255, 90, 70, 0.5)');
-        beacon.addColorStop(1, 'rgba(255, 90, 70, 0)');
-        g.fillStyle = beacon;
-        g.beginPath();
-        g.arc(tx, by, 7 * S, 0, TAU);
-        g.fill();
-        wg.fillStyle = 'rgba(255, 150, 120, 0.98)';
-        wg.beginPath();
-        wg.arc(tx, by, Math.max(1.3, 1.9 * S), 0, TAU);
-        wg.fill();
-        for (let k = 1; k <= 4; k++) {
-          const ly = yTop + (b.towerH * 0.24) * k;
-          g.fillStyle = 'rgba(210, 232, 255, 0.72)';
-          g.beginPath();
-          g.arc(tx, ly, Math.max(0.7, 0.8 * S), 0, TAU);
-          g.fill();
-          wg.fillStyle = 'rgba(224, 240, 255, 0.95)';
-          wg.beginPath();
-          wg.arc(tx, ly, Math.max(0.9, 1.0 * S), 0, TAU);
-          wg.fill();
-          lightList.push({ x: tx, y: ly + 2 * S, warm: false, r: 0.8 * S, a: 0.6, bridge: true });
-        }
-        lightList.push({ x: tx, y: horizon + 2, warm: false, r: 1.2 * S, a: 0.5, bridge: true });
-      }
-      // 桥身与塔的水中倒影（竖条镜像 + 轻微错位）
-      g.save();
-      g.globalAlpha = 0.34;
-      const refY = horizon + 2;
-      for (const tx of [b.txA, b.txB]) {
-        g.fillStyle = '#03060d';
-        g.fillRect(tx - 2.6 * S, refY, 5.2 * S, b.towerH * 0.82);
-      }
-      g.fillStyle = '#03060d';
-      g.fillRect(b.x0, refY + 2 * S, b.x1 - b.x0, 3 * S);
-      g.restore();
-      // 桥灯的拉长倒影
-      for (const s2 of lightList) {
-        if (!s2.bridge) continue;
-        const len = (s2.y < horizon ? 18 + R() * 26 : 10 + R() * 14) * S;
-        const tone = s2.warm ? '255,206,132' : '190,224,255';
-        const grad = g.createLinearGradient(0, horizon + 2, 0, horizon + 2 + len);
-        grad.addColorStop(0, `rgba(${tone},0.26)`);
-        grad.addColorStop(1, `rgba(${tone},0)`);
-        g.fillStyle = grad;
-        g.fillRect(s2.x - Math.max(0.8, 1.4 * S), horizon + 2, Math.max(1.4, 2.2 * S), len);
-      }
+    // 6) 湖面倒影层（透明画布）：晚霞倒影光带 + 水平柔光带 + 月光碎光 + 岸灯倒影柱
+    //    渲染时 drawWater() 把这层按 4px 横条做水平错位重绘，倒影会被“水波”扭成一段段；不再有任何桥梁结构
+    const wr = document.createElement('canvas');
+    wr.width = bg.width;
+    wr.height = bg.height;
+    const wrg = wr.getContext('2d');
+    wrg.setTransform(dpr, 0, 0, dpr, 0, rise * dpr);
+
+    // 晚霞贴着地平线的倒影：暖橙 → 玫紫 → 消散
+    const glowRef = wrg.createLinearGradient(0, horizon, 0, horizon + 236 * S);
+    glowRef.addColorStop(0, 'rgba(255, 164, 98, 0.40)');
+    glowRef.addColorStop(0.20, 'rgba(236, 108, 96, 0.22)');
+    glowRef.addColorStop(0.52, 'rgba(150, 88, 150, 0.09)');
+    glowRef.addColorStop(1, 'rgba(96, 72, 136, 0)');
+    wrg.fillStyle = glowRef;
+    wrg.fillRect(0, horizon, W, 236 * S);
+    // 中心主光斑（对应晚霞最亮的左中区域）→ 压扁的椭圆
+    wrg.save();
+    wrg.translate(W * 0.38, horizon + 4 * S);
+    wrg.scale(1, 0.26);
+    const glowCore = wrg.createRadialGradient(0, 0, 0, 0, 0, W * 0.34);
+    glowCore.addColorStop(0, 'rgba(255, 190, 120, 0.40)');
+    glowCore.addColorStop(0.5, 'rgba(255, 146, 96, 0.14)');
+    glowCore.addColorStop(1, 'rgba(255, 146, 96, 0)');
+    wrg.fillStyle = glowCore;
+    wrg.beginPath();
+    wrg.arc(0, 0, W * 0.34, 0, TAU);
+    wrg.fill();
+    wrg.restore();
+    // 一条条横向柔光带（晚霞倒影的“水层”）：错位重绘后会在水面上左右游动
+    for (let i = 0; i < 30; i++) {
+      const u = R();
+      const y = horizon + (4 + u * 200) * S;
+      const wdt = (130 + R() * 420) * (0.55 + u * 0.95) * S;
+      const cx = W * (0.38 + (R() - 0.5) * 0.52 * (0.35 + u * 0.9));
+      const al = (0.05 + R() * 0.075) * (1 - u * 0.72);
+      const warmBand = R() < 0.72;
+      const br = warmBand ? '255,182,116' : '170,142,222';
+      const band = wrg.createLinearGradient(cx - wdt / 2, 0, cx + wdt / 2, 0);
+      band.addColorStop(0, `rgba(${br},0)`);
+      band.addColorStop(0.5, `rgba(${br},${al.toFixed(3)})`);
+      band.addColorStop(1, `rgba(${br},0)`);
+      wrg.fillStyle = band;
+      wrg.fillRect(cx - wdt / 2, y, wdt, Math.max(1.2, (1.5 + u * 2.8) * S));
+    }
+    // 月光碎光（右上角月牙在水里的冷色反光）：越往下越宽越淡
+    const mcx = W * 0.925;
+    for (let i = 0; i < 16; i++) {
+      const u = i / 15;
+      const y = horizon + (2 + u * 150) * S;
+      const wdt = (10 + u * 52) * S * (0.65 + R() * 0.7);
+      const cx = mcx + (R() - 0.5) * 16 * S * (0.35 + u);
+      const al = (0.22 - u * 0.185) * (0.6 + R() * 0.5);
+      const mg = wrg.createLinearGradient(cx - wdt / 2, 0, cx + wdt / 2, 0);
+      mg.addColorStop(0, 'rgba(214,228,255,0)');
+      mg.addColorStop(0.5, `rgba(214,228,255,${al.toFixed(3)})`);
+      mg.addColorStop(1, 'rgba(214,228,255,0)');
+      wrg.fillStyle = mg;
+      wrg.fillRect(cx - wdt / 2, y, wdt, Math.max(1, (1.2 + u * 1.2) * S));
     }
 
-    // 7) 对岸灯带的水中倒影（短竖线，从地平线向下渐隐）
+    // 7) 对岸灯带的水中倒影：每盏灯一根竖向倒影柱（亮芯 + 宽柔光），由波纹错位重绘扭成断续的光柱
     for (const s2 of lightList) {
-      if (s2.bridge) continue;
       if (s2.x < -4 || s2.x > W + 4) continue;
-      const len = (8 + R() * 26) * S;
+      // v308：长度改长尾分布（多数只有短短一截、少数拖长），亮度压低——原来每盏都一样长一样亮，像一排栅栏
+      const len = (4 + R() * R() * 40) * S;
       const tone = s2.warm ? '255,200,124' : '160,214,255';
-      const grad = g.createLinearGradient(0, horizon + 1, 0, horizon + 1 + len);
-      grad.addColorStop(0, `rgba(${tone},${(s2.a * 0.42).toFixed(2)})`);
+      const rw = Math.max(1.0, s2.r * 1.7);
+      // 宽柔光（先铺底）
+      const gh = wrg.createLinearGradient(0, horizon + 1, 0, horizon + 1 + len * 1.35);
+      gh.addColorStop(0, `rgba(${tone},${(s2.a * 0.085).toFixed(3)})`);
+      gh.addColorStop(1, `rgba(${tone},0)`);
+      wrg.fillStyle = gh;
+      wrg.fillRect(s2.x - rw * 2.2, horizon + 1, rw * 4.4, len * 1.35);
+      // 亮芯
+      const grad = wrg.createLinearGradient(0, horizon + 1, 0, horizon + 1 + len);
+      grad.addColorStop(0, `rgba(${tone},${(s2.a * 0.44).toFixed(2)})`);
+      grad.addColorStop(0.30, `rgba(${tone},${(s2.a * 0.17).toFixed(2)})`);
       grad.addColorStop(1, `rgba(${tone},0)`);
-      g.fillStyle = grad;
-      const rw = Math.max(1.0, s2.r * 1.9);
-      g.fillRect(s2.x - rw / 2, horizon + 1, rw, len);
+      wrg.fillStyle = grad;
+      wrg.fillRect(s2.x - rw / 2, horizon + 1, rw, len);
+      // 贴近地平线的近场反光：一小截亮点 + 一条极短碎光
+      wrg.fillStyle = `rgba(${tone},${(s2.a * 0.34).toFixed(2)})`;
+      wrg.fillRect(s2.x - rw * 0.8, horizon + 1, rw * 1.6, Math.max(1.2, 2.0 * S));
     }
 
-    // 8) 细碎水纹（横向短亮线，近大远小）
-    for (let i = 0; i < 46; i++) {
-      const u = Math.pow(R(), 0.7);
-      const y = horizon + 5 + u * (H - horizon - 14);
-      const cx = R() * W;
-      const len = (18 + R() * 70) * (0.6 + u) * S;
-      const a = (0.028 + R() * 0.05) * (1.1 - u * 0.5);
-      const grad = g.createLinearGradient(cx - len / 2, 0, cx + len / 2, 0);
-      const warmLine = R() < 0.35;
-      const rgb = warmLine ? '255,196,140' : '176,204,240';
-      grad.addColorStop(0, `rgba(${rgb},0)`);
-      grad.addColorStop(0.5, `rgba(${rgb},${a.toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${rgb},0)`);
-      g.fillStyle = grad;
-      g.fillRect(cx - len / 2, y, len, Math.max(1, 1.1 * S));
+    // 8) 动态水面碎光参数表（v309）：只放在“有光可反”的地方——岸灯正下方、月牙光路、晚霞倒影区
+    //    （v308 全湖面随机铺的短亮线像划痕，已废弃；改为光源驱动、透镜形柔光斑）
+    const glints = [];
+    const colWarm = 0, colCool = 1, colMoon = 2, colPale = 3;
+    for (const s2 of lightList) {
+      if (s2.x < -10 || s2.x > W + 10) continue;
+      // 每盏灯正下方 1~4 小段碎光：灯越亮拖得越长；每段是一枚横向透镜形光斑
+      const bright = clamp((s2.a - 0.3) / 0.55, 0, 1);
+      const nD = 1 + Math.floor(R() * 2.2) + (bright > 0.55 ? 1 : 0);
+      const span = (7 + R() * R() * 52) * S * (0.6 + bright * 0.8);
+      for (let k = 0; k < nD; k++) {
+        const u = nD === 1 ? 0.25 + R() * 0.3 : k / (nD - 1);
+        glints.push({
+          x: s2.x + (R() - 0.5) * s2.r * 1.4,
+          d: 1.6 + R() * 2.4 + u * span,
+          len: (4.5 + u * 15 + R() * 5) * S * (0.75 + s2.r * 0.5),
+          th: (1.15 + u * 1.5 + R() * 0.5) * S,
+          col: s2.warm ? colWarm : colCool,
+          a: (0.26 + s2.a * 0.42) * (1 - u * 0.34),
+          phase: R() * TAU,
+          freq: 1.4 + R() * 2.8,
+          sway: (0.5 + R() * 0.9) * S,
+          swayW: 1.1 + R() * 1.1,
+          bob: (0.5 + R() * 1.1) * S,
+          bobW: 0.7 + R() * 1.4,
+        });
+      }
     }
+    // 月牙光路：右上角月牙正下方一列冷白碎光，贴近地平线细密、往近处宽而疏（细长透镜形，不是圆点）
+    const moonGlints = Math.round(16 * clamp(W / 1440, 0.65, 1.2));
+    for (let i = 0; i < moonGlints; i++) {
+      const u = Math.pow((i + 0.5) / moonGlints, 0.85);
+      glints.push({
+        x: mcx + (R() - 0.5) * (2 + u * 10) * S,
+        d: 2.5 + u * 150 * S,
+        len: (8 + u * 46) * S * (0.7 + R() * 0.6),
+        th: (0.85 + u * 1.5) * S,
+        col: colMoon,
+        a: (0.42 - u * 0.30) * (0.65 + R() * 0.5),
+        phase: R() * TAU,
+        freq: 1.2 + R() * 2.2,
+        sway: (1.2 + u * 4.5) * S,
+        swayW: 0.9 + R() * 1.0,
+        bob: (0.5 + u * 1.6) * S,
+        bobW: 0.6 + R() * 1.2,
+      });
+    }
+    // 晚霞倒影区的细碎反光：只在左中暖光带里，亮度很低——暗部只留一点水的“呼吸”，不再满湖亮线
+    const glowGlints = Math.round(70 * clamp(W / 1440, 0.6, 1.2));
+    for (let i = 0; i < glowGlints; i++) {
+      const u = Math.pow(R(), 1.35);
+      const gx = W * (0.38 + (R() + R() + R() - 1.5) * 0.24 * (0.5 + u * 0.9));
+      glints.push({
+        x: gx,
+        d: 4 + u * 200 * S,
+        len: (16 + R() * 34) * (0.6 + u * 0.8) * S,
+        th: (2.4 + u * 3.2) * S,
+        col: R() < 0.72 ? colPale : colCool,
+        a: (0.035 + R() * 0.06) * (1 - u * 0.40),
+        phase: R() * TAU,
+        freq: 0.5 + R() * 1.2,
+        sway: (1.6 + u * 4.2) * S,
+        swayW: 0.5 + R() * 0.8,
+        bob: (0.5 + u * 1.4) * S,
+        bobW: 0.4 + R() * 0.8,
+      });
+    }
+    state.ripples = glints;
 
     // 9) 底部压暗（先压暗再画前景灯斑，让 bokeh 浮在暗角之上）
     const bottomFade = g.createLinearGradient(0, H - 110 * S, 0, H);
     bottomFade.addColorStop(0, 'rgba(1,3,8,0)');
-    bottomFade.addColorStop(1, 'rgba(1,3,8,0.42)');
+    bottomFade.addColorStop(1, 'rgba(1,3,8,0.34)');
     g.fillStyle = bottomFade;
     g.fillRect(0, H - 110 * S, W, 110 * S);
 
@@ -1388,11 +1411,16 @@
 
     bgCanvas = bg;
     winLayer = wc;
+    waterLayer = wr;
     sceneMeta.kind = 'mountains-lake';
     sceneMeta.ridges = 3;
-    sceneMeta.bridge = true;
+    sceneMeta.bridge = false;           // v308：撤销高架桥（无桥面/双塔/吊索/桥灯）
     sceneMeta.shoreLights = shoreLights;
     sceneMeta.bokeh = bokeh.length;
+    sceneMeta.waterRipples = glints.length;
+    sceneMeta.waterGlints = glints.length;
+    sceneMeta.waterModel = 'light-driven-v309';
+    sceneMeta.waterLayer = true;
 
     // 动态闪烁的星星
     const twinkles = [];
@@ -1442,6 +1470,7 @@
   function addSpark(o) {
     if (particles.length >= sparkCap()) return null;
     o.age = 0;
+    if (o.jitter !== false) o.color = jitterHue(o.color);   // v307：同色系微扰（可在单粒上显式关掉）
     o.css = rgbStr(o.color);
     if (o.alpha === undefined) o.alpha = 1;
     if (o.fadePow === undefined) o.fadePow = 1.35;
@@ -1477,20 +1506,17 @@
     flashes.push({ x, y, age: 0, life: 0.3, radius, color, alpha });
     if (!layout) return;
     const S = layout.S;
-    // v304：大爆炸同时放出一圈快速扩散的细亮冲击波
-    if (radius >= 96 * S) {
-      shockwaves.push({ x, y, age: 0, life: 0.36, radius, color, alpha });
-    }
     // v304：大爆炸残留薄烟，缓慢上升扩散，增加夜空与山脊之间的空气层次
     if (radius >= 80 * S && smokes.length < 64) {
-      const n = radius >= 140 * S ? 2 : 1;
+      // v307：2~3 团、半径更小（0.30~0.48，原 0.42~0.66）、位置更散——更像真实的一簇碎烟而不是一团奶雾
+      const n = radius >= 140 * S ? 3 : 2;
       for (let i = 0; i < n; i++) {
         smokes.push({
-          x: x + rand(-0.28, 0.28) * radius,
-          y: y + rand(-0.12, 0.26) * radius,
+          x: x + rand(-0.40, 0.40) * radius,
+          y: y + rand(-0.16, 0.30) * radius,
           vx: rand(-9, 9) * S,
           vy: -rand(6, 20) * S,
-          r: radius * rand(0.42, 0.66),
+          r: radius * rand(0.30, 0.48),
           age: 0,
           life: rand(2.4, 3.8),
           seed: Math.random(),
@@ -1555,18 +1581,6 @@
     }
   }
 
-  // v304：环形冲击波与爆炸薄烟
-  function updateShockwaves(dt) {
-    for (let i = shockwaves.length - 1; i >= 0; i--) {
-      const w = shockwaves[i];
-      w.age += dt;
-      if (w.age >= w.life) {
-        shockwaves[i] = shockwaves[shockwaves.length - 1];
-        shockwaves.pop();
-      }
-    }
-  }
-
   function updateSmokes(dt) {
     for (let i = smokes.length - 1; i >= 0; i--) {
       const s = smokes[i];
@@ -1617,8 +1631,10 @@
     if (p.trail && p.trail.length > 1) {
       strokeTrail(c, p.trail, p.x, p.y, p.css, p.trailWidth, a * 0.68);
     }
-    drawGlow(c, p.x, p.y, p.size * 4.0, col, a);
-    drawCore(c, p.x, p.y, p.size * 1.35, a * (ek > 0.3 ? 0.36 : 0.78), col);   // v306：带色星芯
+    drawGlow(c, p.x, p.y, p.size * 3.6, col, a);   // v308：4.0 → 3.6，光晕外缘收薄；颜色主体仍在，不再拖一大圈雾
+    // v307：冷却段白核线性熄灭（t 0.76→0.94 归零）——余烬只剩带色外焰与暗橙红，晚段不再被白芯洗淡
+    const coreK = t <= FX_TUNE.coreFadeFrom ? 1 : Math.max(0, 1 - (t - FX_TUNE.coreFadeFrom) / FX_TUNE.coreFadeSpan);
+    drawCore(c, p.x, p.y, p.size * 1.55, a * (ek > 0.3 ? 0.36 : 0.82) * coreK, col);   // v306：带色星芯；v308：1.35 → 1.55 让实体核更清晰
   }
 
   /* =====================================================================
@@ -1650,8 +1666,9 @@
         const dx = Math.cos(th) * rr, dy = yv, dz = Math.sin(th) * rr;
         const edge = shell + (1 - shell) * (0.55 + 0.45 * Math.abs(dz));
         const sp = R * drag * edge * (0.86 + Math.random() * 0.16) * (1 + dz * 0.16);
-        ang = Math.atan2(dy, dx);
-        vx = dx * sp; vy = dy * sp;
+        // v307：方向加 ±0.15 rad 抖动，Fibonacci 等角网格被打散，球壳不再“完美几何”
+        ang = Math.atan2(dy, dx) + (Math.random() * 2 - 1) * FX_TUNE.sphereDirJitter;
+        vx = Math.cos(ang) * sp; vy = Math.sin(ang) * sp;
         depth = 0.72 + 0.53 * ((dz + 1) / 2);   // 后方 0.72（更小更暗）→ 前方 1.25（更大更亮）
       } else {
         ang = Math.random() * TAU;
@@ -1677,6 +1694,26 @@
       });
     }
 
+    // v307：哑星——3~5 颗几乎不动、只闪烁的“卡药”火星，混在大花里打破规则感（内芯减半）
+    if (o.duds !== 0) {
+      const dk = o.duds === undefined ? 1 : o.duds;
+      const nd = Math.max(1, Math.round((FX_TUNE.dudMin + Math.random() * (FX_TUNE.dudMax - FX_TUNE.dudMin)) * dk));
+      const Rv = R * drag * FX_TUNE.dudSpeed;
+      for (let d = 0; d < nd; d++) {
+        const da = Math.random() * TAU;
+        const dv = Rv * (0.35 + Math.random() * 0.65);
+        addSpark({
+          x: x + rand(-0.10, 0.10) * R, y: y + rand(-0.10, 0.10) * R,
+          vx: Math.cos(da) * dv, vy: Math.sin(da) * dv,
+          drag: drag * 1.6, gravity: (o.gravity === undefined ? 34 : o.gravity) * 0.6 * S,
+          life: life * 0.5 + Math.random() * 0.35,
+          size: 1.25 * S * (0.85 + Math.random() * 0.3),
+          color: o.rainbow ? hslToRgb((da / TAU) * 360 + 170, 0.9, 0.62) : pick(cols),
+          alpha: 0.9, twinkle: 0.8, twSpeed: rand(11, 22), fadePow: 1.0, trailMax: 0, dud: true,
+        });
+      }
+    }
+
     addFlash(x, y, R * 1.25, o.rainbow ? COLORS.white : pick(cols), 0.55);
 
     if (o.inner) {
@@ -1690,6 +1727,7 @@
         size: (o.size === undefined ? 1.85 : o.size) * 0.86,
         drag: 2.3,
         gravity: o.gravity === undefined ? 34 : o.gravity,
+        duds: 0.5,
       });
     }
   }
@@ -3276,7 +3314,7 @@
     const generic = (typeof color === 'string' && VIVID_GENERIC[color]) || (Array.isArray(color) && color.length > 0 && color.every((c) => VIVID_GENERIC[c]));
     if (!generic) return color;
     const k = vividI++;
-    if (k % 3 === 0) return color;
+    if (k % 4 === 0) return color;   // v308：每 4 朵留 1 朵原色（原每 3 朵），光晕收紧后补回彩色占比
     return VIVID_SETS[(k * 5) % VIVID_SETS.length];
   }
   // 简写：落点 (x, y 为屏幕比例) + 造型 + 配色 + 半径 + 粒子数 + 可选参数
@@ -3758,7 +3796,6 @@
     updateStreams(dt, state.time);
     updateParticles(dt);
     updateFlashes(dt);
-    updateShockwaves(dt);
     updateSmokes(dt);
     updateText(dt);
     updateDigit(dt);
@@ -3767,25 +3804,7 @@
   /* =====================================================================
      13. 渲染
      ===================================================================== */
-  // v304：大爆炸的环形冲击波（细亮圆环迅速扩散、变细变淡）
-  function drawShockwaves(c) {
-    if (!shockwaves.length) return;
-    for (const w of shockwaves) {
-      const t = w.age / w.life;
-      if (t >= 1) continue;
-      const e = easeOutCubic(t);
-      const rr = w.radius * (0.22 + 1.28 * e);
-      const a = Math.min(0.85, w.alpha) * Math.pow(1 - t, 1.7) * 0.5;
-      if (a <= 0.01 || rr <= 0) continue;
-      c.globalAlpha = a;
-      c.strokeStyle = rgbStr(w.color);
-      c.lineWidth = Math.max(0.7, w.radius * 0.03 * (1 - t * 0.75));
-      c.beginPath();
-      c.arc(w.x, w.y, rr, 0, TAU);
-      c.stroke();
-    }
-    c.globalAlpha = 1;
-  }
+  // v309：环形冲击波已取消（原大爆炸时那圈细亮圆环扩散太突兀，直接去掉）
 
   function drawFxLayer(c) {
     // 爆点闪光
@@ -3795,8 +3814,6 @@
       const a = f.alpha * Math.pow(1 - t, 2.2);
       drawGlow(c, f.x, f.y, f.radius * (0.55 + 0.65 * easeOutCubic(t)), f.color, a);
     }
-    // v304：冲击波环
-    drawShockwaves(c);
     // 光流：升空的光带、倾泻而下的光瀑
     drawStreams(c);
     // 粒子
@@ -3809,39 +3826,135 @@
   }
 
   // 把烟花图层上下翻转、按水波错位后叠加到湖面，形成动态倒影
+  // v309：水面碎光贴图——横向透镜形柔光斑（中心亮、两头渐隐、上下柔边），不再用硬边长条
+  const glintSprites = {};
+  const GLINT_RGB = ['255,206,150', '176,210,255', '224,236,255', '255,226,180'];
+  function getGlintSprite(idx) {
+    if (glintSprites[idx]) return glintSprites[idx];
+    const rgb = GLINT_RGB[idx] || GLINT_RGB[0];
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 32;
+    const c = cv.getContext('2d');
+    c.translate(64, 16);
+    c.scale(1, 0.25);
+    const rg = c.createRadialGradient(0, 0, 0, 0, 0, 64);
+    rg.addColorStop(0, `rgba(${rgb},1)`);
+    rg.addColorStop(0.26, `rgba(${rgb},0.92)`);
+    rg.addColorStop(0.52, `rgba(${rgb},0.52)`);
+    rg.addColorStop(0.78, `rgba(${rgb},0.15)`);
+    rg.addColorStop(1, `rgba(${rgb},0)`);
+    c.fillStyle = rg;
+    c.beginPath();
+    c.arc(0, 0, 64, 0, TAU);
+    c.fill();
+    glintSprites[idx] = cv;
+    return cv;
+  }
+
+  // v309 湖面：① 静态倒影层按横条做小幅度错位（幅度压小、频率放缓，像缓流水面而不是梳齿）
+  //          ② 碎光只画在光源正下方（岸灯 / 月牙 / 晚霞带），缓慢闪烁、横向轻摆
+  function drawWater(t) {
+    const horizon = layout.horizon;
+    const waterH = H - horizon;
+    if (waterH <= 4 || !waterLayer) return;
+    const S = layout.S;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, horizon, W, waterH);
+    ctx.clip();
+    // ① 倒影层错位重绘（source-over，避免 lighter 在条带搭接处叠出规则横线）
+    ctx.globalCompositeOperation = 'source-over';
+    const strip = 3;
+    const pad = 14 * S;
+    for (let d = 0; d < waterH; d += strip) {
+      const u = d / waterH;
+      const amp = (0.7 + 4.4 * Math.pow(u, 1.35)) * S;
+      const dx = Math.sin(d * 0.075 + t * 1.15) * amp + Math.sin(d * 0.19 - t * 1.7 + 1.7) * amp * 0.36;
+      ctx.globalAlpha = 0.97 - 0.24 * u;
+      ctx.drawImage(
+        waterLayer,
+        0, (horizon + d) * dpr, waterLayer.width, (strip + 0.35) * dpr,
+        dx - pad, horizon + d, W + pad * 2, strip + 0.35
+      );
+    }
+    // ② 光源驱动的碎光（additive）
+    const glints = state.ripples;
+    if (glints && glints.length) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (const r of glints) {
+        const tw = 0.5 + 0.5 * Math.sin(t * r.freq + r.phase);
+        const tw2 = 0.5 + 0.5 * Math.sin(t * r.freq * 0.41 + r.phase * 2.3);
+        const a = r.a * (0.16 + 0.84 * tw * tw * (0.55 + 0.45 * tw2));
+        if (a <= 0.006) continue;
+        const x = r.x + Math.sin(t * r.swayW + r.d * 0.085 + r.x * 0.010) * r.sway;
+        const y = horizon + r.d + Math.sin(t * r.bobW + r.phase * 1.7) * r.bob;
+        const len = r.len * (0.86 + 0.22 * tw);
+        ctx.globalAlpha = Math.min(1, a);
+        ctx.drawImage(getGlintSprite(r.col), x - len / 2, y - r.th / 2, len, r.th);
+      }
+    }
+    ctx.restore();
+  }
+
+  // v309：烟花倒影——每条采样带取一段更高的源区域压缩进 3px（竖向拖影，亮点被拉成垂直光柱而不是倒立复制），
+  //       再按 4 列分段做横向错位 + 不可通约双频闪烁断面：相邻列相位不同，亮纹被打散成长短不一的碎光。
   function drawReflection(t) {
-    const horizon = layout.horizon + state.camY;   // 镜头固定，camY 恒为 0
+    const horizon = layout.horizon;
     const waterH = H - horizon;
     if (waterH <= 4) return;
-    const rise = layout.camMax;                    // 镜头固定，预留高度为 0
+    // 烟花层为空时整段跳过（没有可倒映的光，省下每帧数百次条带绘制）
+    if (!flashes.length && !particles.length && !rockets.length && !streams.length && !digitState && !textState && state.time < LONG_EXPOSURE_FROM) return;
+    const S = layout.S;
+    const reflectScale = 1.9;
+    const NSEG = 4;
+    const segW = W / NSEG;
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, horizon, W, waterH);
     ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
 
     const strip = 3;
-    const reflectScale = 1.9;
     for (let d = 0; d < waterH; d += strip) {
-      const srcBottom = layout.horizon - d * reflectScale;   // 源在“世界坐标”里关于地平线对称
+      const u = d / waterH;
+      const srcBottom = horizon - d * reflectScale;   // 镜像点（世界坐标）
       if (srcBottom <= 0) break;
-      const srcTop = Math.max(0, srcBottom - strip * reflectScale);
+      // 竖向拖影：源采样带高度随深度增大（远处窄、近处宽）
+      const smear = (12 + 40 * Math.pow(u, 0.8)) * S;
+      const srcTop = Math.max(0, srcBottom - smear);
       const srcH = srcBottom - srcTop;
-      if (srcH <= 0) continue;
+      if (srcH < 0.8) continue;
+      // 水面微波：横向错位 + 随时间推进（越靠下幅度越大）
+      const amp = (1.0 + 5.5 * Math.pow(u, 1.15)) * S;
+      // 亮度包络：贴近地平线起亮、中段最亮（烟花镜像集中区）、最底部渐隐出画
+      const env = Math.min(1, 0.22 + u * 4.6) * Math.pow(1 - u, 0.85);
+      if (env <= 0.004) continue;
 
-      const wobble =
-        Math.sin(d * 0.09 + t * 1.6) * (1.4 + d * 0.032) +
-        Math.sin(d * 0.23 - t * 2.4 + 1.3) * (0.5 + d * 0.012);
-      const fade = Math.pow(Math.max(0, 1 - d / waterH), 1.35);
-
-      ctx.globalAlpha = 0.4 * fade;
-      const x0 = Math.min(0, wobble);
-      const x1 = Math.max(W, W + wobble);
-      ctx.drawImage(
-        fx,
-        0, (rise + srcTop) * dpr, fx.width, srcH * dpr,
-        x0, horizon + d, x1 - x0, strip + 0.7
-      );
+      for (let j = 0; j < NSEG; j++) {
+        const v = (j + 0.5) / NSEG;
+        const ph = v * 3.4;
+        const wob =
+          (Math.sin(d * 0.075 + t * 1.45 + ph) + 0.45 * Math.sin(d * 0.17 - t * 2.0 + ph * 2.1 + 1.3)) * amp;
+        // 闪烁断面：两个不可通约的频率叠加，相邻列相位不同，避免规则横条纹
+        const sh =
+          0.62 + 0.20 * Math.sin(d * 0.40 + t * 2.3 + ph * 1.7 + Math.sin(d * 0.11 + ph) * 1.5) +
+          0.15 * Math.sin(d * 0.93 - t * 3.2 + ph * 3.4 + 0.4);
+        const a = 0.58 * env * Math.max(0.15, sh);
+        if (a <= 0.004) continue;
+        const xL = j * segW;
+        const sx0 = xL - wob;
+        // 源区间夹在 [0, W] 内，目标同步裁切
+        const sxA = Math.max(0, sx0);
+        const sxB = Math.min(W, sx0 + segW);
+        if (sxB - sxA <= 1) continue;
+        ctx.globalAlpha = Math.min(1, a);
+        ctx.drawImage(
+          fx,
+          sxA * dpr, srcTop * dpr, (sxB - sxA) * dpr, srcH * dpr,
+          xL + (sxA - sx0), horizon + d, sxB - sxA, strip + 0.6
+        );
+      }
     }
     ctx.restore();
   }
@@ -3885,10 +3998,11 @@
     s.width = s.height = 96;
     const c = s.getContext('2d');
     const g = c.createRadialGradient(48, 48, 0, 48, 48, 48);
-    g.addColorStop(0, 'rgba(150,164,186,0.30)');
-    g.addColorStop(0.45, 'rgba(128,142,168,0.15)');
-    g.addColorStop(0.8, 'rgba(110,124,150,0.04)');
-    g.addColorStop(1, 'rgba(110,124,150,0)');
+    // v307：冷灰蓝且更暗（原 150,164,186 / 0.30），烟“吃光不发光”，避免把夜空叠成牛奶色
+    g.addColorStop(0, FX_TUNE.smokeTint + FX_TUNE.smokePeak + ')');
+    g.addColorStop(0.45, 'rgba(86,94,112,0.13)');
+    g.addColorStop(0.8, 'rgba(76,84,102,0.035)');
+    g.addColorStop(1, 'rgba(76,84,102,0)');
     c.fillStyle = g;
     c.fillRect(0, 0, 96, 96);
     smokeSprite = s;
@@ -3902,7 +4016,7 @@
     ctx.globalCompositeOperation = 'source-over';
     for (const s of smokes) {
       const k = s.age / s.life;
-      const a = Math.sin(Math.min(1, k * 2.2) * Math.PI * 0.5) * Math.pow(1 - k, 1.5) * 0.62;
+      const a = Math.sin(Math.min(1, k * 2.2) * Math.PI * 0.5) * Math.pow(1 - k, 1.5) * FX_TUNE.smokeAlpha;   // v307：0.62 → 0.56
       if (a <= 0.008) continue;
       const r = s.r * (1 + k * 0.9);
       ctx.globalAlpha = a;
@@ -3911,7 +4025,7 @@
     ctx.restore();
   }
 
-  // v305 前景受光：爆炸时岸线/桥灯整体提亮、湖面浮起同色高光带、山脊与地平线被彩光扫亮
+  // v305 前景受光：爆炸时岸线灯带/灯斑整体提亮、湖面浮起同色高光带、山脊与地平线被彩光扫亮
   function drawForegroundLight() {
     if (!winLayer || !flashes.length) return;
     let bx = 0, bestA = 0, wsum = 0, wr = 0, wg = 0, wb = 0;
@@ -3930,7 +4044,7 @@
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
-    // 1) 灯光整体提亮（岸线灯带 + 桥灯 + 前景灯斑，离屏灯光层直接叠回）
+    // 1) 灯光整体提亮（岸线灯带 + 前景灯斑，离屏灯光层直接叠回）
     ctx.globalAlpha = Math.min(0.46, wsum * 0.2);
     ctx.drawImage(winLayer, 0, 0, W, H);
     // 2) 湖面：爆炸色在靠近地平线的水面浮起一条横向高光带（跟随最亮爆点的 x）
@@ -3986,6 +4100,7 @@
 
     // 夜空背景（镜头固定，整幅直接铺满屏幕）
     ctx.drawImage(bgCanvas, 0, (rise - camPx) * dpr, canvas.width, H * dpr, 0, 0, W, H);
+    drawWater(t);            // v308：湖面波纹（倒影错位重绘 + 动态亮线）
     drawTwinkles(t);
     drawSkyGlow(ctx);
     drawSmokes();   // v304：爆炸薄烟（压在烟花层下面）
@@ -4550,6 +4665,7 @@
       return {
         bloom: !!bloomA && perf.cap >= 0.95,
         strength: BLOOM.strength,
+        blur: BLOOM.blur,
         smokes: smokes.length,
         shockwaves: shockwaves.length,
         winLayer: !!winLayer,
@@ -4562,6 +4678,16 @@
     },
     // v306：调色板名字（测试 / 调试用）
     get palette() { return Object.keys(COLORS); },
+    // v307：本轮借鉴参数与粒子抽样（测试 / 排查用）
+    get fx() { return JSON.parse(JSON.stringify(FX_TUNE)); },
+    get sparks() {
+      const out = [];
+      for (let i = 0; i < particles.length && i < 700; i++) {
+        const p = particles[i];
+        out.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), vx: p.vx, vy: p.vy, life: p.life, age: p.age, color: p.color.slice(0), twinkle: p.twinkle, trailMax: p.trailMax || 0, dud: !!p.dud });
+      }
+      return out;
+    },
     // v306：齐射造型记录（布局 / 每发落点 / 色相 / 造型），供测试与排查
     get salvos() {
       return salvoLog.map((g) => ({ count: g.count, arc: g.arc, span: g.span, cy: g.cy, hue0: g.hue0, hueSpan: g.hueSpan, shells: g.shells.map((h) => ({ x: +h.x.toFixed(3), y: +h.y.toFixed(3), lx: +h.lx.toFixed(3), kind: h.kind, hue: Math.round(h.hue) })) }));
