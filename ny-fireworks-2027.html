@@ -63,50 +63,7 @@
       linear-gradient(180deg, transparent 70%, rgba(2, 4, 10, 0.52) 100%);
   }
 
-  /* ---------- 终章：2027 与副祝语 ---------- */
-  .wish {
-    position: absolute;
-    z-index: 4;
-    left: 50%;
-    top: var(--wish-top, 30%);
-    opacity: 0;
-    transform: translate(-50%, -100%);
-    pointer-events: none;
-    white-space: nowrap;
-    will-change: opacity, transform;
-  }
-
-  .wish-year {
-    display: flex;
-    align-items: center;
-    gap: clamp(10px, 1.5vw, 22px);
-  }
-
-  .wish-year::before,
-  .wish-year::after {
-    content: "";
-    width: clamp(26px, 5.2vw, 76px);
-    height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(244, 205, 146, 0.8));
-  }
-
-  .wish-year::after { transform: scaleX(-1); }
-
-  .wish-year b {
-    font-family: var(--font-num);
-    font-weight: 500;
-    font-style: normal;
-    line-height: 1;
-    letter-spacing: 0.2em;
-    padding-left: 0.2em;
-    background: linear-gradient(180deg, #fffaf0 0%, #ffe1ab 46%, #e4ae62 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 0 16px rgba(255, 190, 110, 0.35));
-  }
-
+  /* ---------- 终章：副祝语（“2027”已改为 Canvas 粒子烟花描字，不再使用 DOM 文字） ---------- */
   .wish-sub {
     position: absolute;
     z-index: 4;
@@ -404,9 +361,6 @@
 
   /* ---------- 响应式 ---------- */
   @media (max-width: 700px) {
-    .wish-year { gap: 10px; }
-    .wish-year::before, .wish-year::after { width: 24px; }
-    .wish-year b { letter-spacing: 0.16em; padding-left: 0.16em; }
     .wish-sub { letter-spacing: 0.34em; padding-left: 0.34em; }
 
     .dock { min-width: 190px; padding: 8px 11px 11px; border-radius: 24px; }
@@ -433,12 +387,9 @@
 </head>
 <body>
 <main class="stage" id="stage">
-  <canvas id="sky" role="img" aria-label="跨年烟花表演：深色夜空中多轮烟花次第绽放，终章光流升空聚合成“2027 元旦快乐”，再倾泻成光瀑落入湖面，两侧展开对联，烟花齐放"></canvas>
+  <canvas id="sky" role="img" aria-label="跨年烟花表演：深色夜空中多轮烟花次第绽放，终章四发烟花依次描出“2027”，随后齐射聚合成“元旦快乐”，再倾泻成光瀑落入湖面，两侧展开对联，烟花齐放"></canvas>
   <div class="veil" aria-hidden="true"></div>
 
-  <div class="wish" id="wish" aria-hidden="true">
-    <span class="wish-year"><b>2027</b></span>
-  </div>
   <div class="wish-sub" id="wishSub" aria-hidden="true">新岁序开 · 万事顺遂</div>
 
   <!-- 终章对联：上联在右、下联在左（面对屏幕），祝福同学们 -->
@@ -498,14 +449,18 @@
   const LOOP = 56;             // 一轮演出时长（秒）
   const HORIZON = 0.73;        // 地平线高度占比
   const TEXT = '元旦快乐';
+  const DIGITS = '2027';
   const FONT_STACK = '"Noto Serif SC", "Source Han Serif SC", "STZhongsong", "Songti SC", "STSong", "SimSun", "Microsoft YaHei", serif';
 
-  // 终章时间表（秒）：光流上升 → 聚合成“2027 元旦快乐” → 倾泻成光瀑 → 烟花齐放 + 对联
-  const T_RISE0 = 38.10;                 // 光流开始升空
-  const T_TEXT = 40.55;                  // 光流聚合成字样（礼花弹抵达）
-  const T_DESC0 = 42.35;                 // 光流自字样倾泻而下，化作光瀑
-  const T_DESC1 = 44.05;                 // 光瀑落尽
-  const T_CP = 43.15;                    // 对联展开
+  // 终章时间表（秒）：四发烟花描“2027” → 齐射聚合成“元旦快乐” → 倾泻成光瀑 → 烟花齐放 + 对联
+  const T_DIGIT0 = 38.20;                // v303：第一发数字烟花升空（2/0/2/7 依次，间隔 DIGIT_GAP）
+  const DIGIT_GAP = 0.62;                // 相邻两发数字烟花的升空间隔
+  const DIGIT_FLIGHT = 0.92;             // 数字烟花升空 → 炸开描字的飞行时长
+  const T_RISE0 = 41.35;                 // v303：齐射领航弹与上升光流开始升空（原 38.10）
+  const T_TEXT = 42.35;                  // 齐射汇聚 + 光流织成“元旦快乐”（原 40.55）
+  const T_DESC0 = 43.55;                 // 光流自字样倾泻而下，化作光瀑（原 42.35）
+  const T_DESC1 = 45.25;                 // 光瀑落尽（原 44.05）
+  const T_CP = 44.35;                    // 对联展开（原 43.15）
   const TEXT_DURATION = LOOP - T_TEXT;   // 文字从聚合到散场（秒）
   const LONG_EXPOSURE_FROM = LOOP - 3.6; // v302：终章最后 3.6 秒开启长曝光光绘（fx 层不再整屏清空）
 
@@ -591,7 +546,6 @@
   const fxCtx = fx.getContext('2d');
   let bgCanvas = document.createElement('canvas');
 
-  const wishEl = document.getElementById('wish');
   const wishSubEl = document.getElementById('wishSub');
   const coupletsEl = document.getElementById('couplets');
   const cpUpEl = document.getElementById('cpUp');
@@ -609,13 +563,14 @@
   let W = 0, H = 0, dpr = 1;
   let layout = null;
   let textGlyphs = { samples: [], pool: [], aspect: 0.22, ghost: null };
+  let digitGlyphs = [];   // v303：'2' '0' '2' '7' 四个数字各自的采样与柔焦光晕
 
   const particles = [];   // 爆炸与拖尾粒子
   const rockets = [];     // 升空中的礼花弹
   const flashes = [];     // 爆点闪光
   const streams = [];     // 光流：升空的光带与倾泻而下的光瀑
-  let textState = null;   // 终章粒子文字
-  let wishShown = -1;
+  let textState = null;   // 终章粒子文字“元旦快乐”
+  let digitState = null;  // v303：终章四个数字的粒子烟花描字（slots[0..3]，各自独立成形、保留到终章淡出）
   let subShown = -1;
   let cpShown = -1;
   let camShown = -1;
@@ -631,6 +586,24 @@
     twinkles: [],
     camY: 0,              // 镜头固定：始终为 0（保留字段，渲染仍按 camY 取景）
   };
+
+  // v303 帧率看门狗：最近若干帧偏慢时把粒子上限降到 70%，持续流畅后再升回，保证机房老旧电脑不掉帧
+  const perf = { avg: 16.7, slow: 0, fast: 0, cap: 1 };
+
+  function perfTick(ms) {
+    if (ms > 400 || ms <= 0) return;            // 切换标签页 / 首帧的大间隔不计入
+    perf.avg += (ms - perf.avg) * 0.08;         // EMA 平滑帧间隔
+    if (perf.avg > 22) { perf.slow++; perf.fast = 0; }
+    else if (perf.avg < 16.5) { perf.fast++; perf.slow = 0; }
+    else { perf.slow = 0; perf.fast = 0; }
+    if (perf.slow >= 24 && perf.cap > 0.7) { perf.cap = 0.7; perf.slow = 0; }
+    if (perf.fast >= 120 && perf.cap < 1) { perf.cap = 1; perf.fast = 0; }
+  }
+
+  // 当前允许的粒子上限（受帧率看门狗影响）
+  function sparkCap() {
+    return Math.round(layout.maxSparks * perf.cap);
+  }
 
   /* =====================================================================
      4. 发光贴图与拖尾绘制
@@ -700,9 +673,9 @@
   }
 
   /* =====================================================================
-     5. 文字采样：把“元旦快乐”转成粒子目标点
+     5. 文字采样：把“元旦快乐”/ 单个数字转成粒子目标点（v303 泛化：任意字符串）
      ===================================================================== */
-  function buildTextGlyphs() {
+  function buildGlyph(text) {
     const c = document.createElement('canvas');
     c.width = 1100;
     c.height = 360;
@@ -713,7 +686,7 @@
     g.textBaseline = 'middle';
     g.fillStyle = '#fff';
 
-    const chars = Array.from(TEXT);
+    const chars = Array.from(text);
     const gap = fontSize * 0.1;
     const widths = chars.map((ch) => g.measureText(ch).width);
     const total = widths.reduce((a, b) => a + b, 0) + gap * (chars.length - 1);
@@ -788,6 +761,14 @@
     };
   }
 
+  function buildTextGlyphs() {
+    return buildGlyph(TEXT);
+  }
+
+  function buildDigitGlyphs() {
+    return Array.from(DIGITS).map((ch) => buildGlyph(ch));
+  }
+
   /* =====================================================================
      6. 布局、离屏夜空背景与动态星光
      ===================================================================== */
@@ -800,34 +781,47 @@
     const cpSide = W < 1000 ? (narrow ? 46 : 40) : 0;   // 平板/手机给两侧竖幅对联让出的宽度
     const usableW = W - cpSide * 2;
 
-    // 终章匾额（2027 → 粒子“元旦快乐” → 题记）居中悬在夜空中，下方留给光瀑与烟花
+    // 终章匾额（粒子“2027” → 粒子“元旦快乐” → 题记）居中悬在夜空中，下方留给光瀑与烟花
     const fit = (tw) => {
       const th = tw * textGlyphs.aspect;
-      const yearSize = clamp(tw * 0.092, 17, 62);
-      const yearH = yearSize * 1.06;
+      // v303：四个数字与“元旦快乐”同为粒子烟花描字；同一字号（等高），宽度按各自字形比例
+      const digitH = clamp(tw * 0.135, 30, 180);
+      const dGap = digitH * 0.15;
+      const dw = digitGlyphs.map((g) => digitH / Math.max(0.9, g.aspect));
+      const digitRowW = dw.reduce((a, b) => a + b, 0) + dGap * (dw.length - 1);
       const subSize = clamp(tw * 0.031, 9, 20);
       const subH = subSize * 1.42;
-      const g0 = Math.max(3, tw * 0.012);   // 2027 → 元旦快乐
-      const g1 = Math.max(5, tw * 0.024);   // 元旦快乐 → 题记
-      return { tw, th, yearSize, yearH, subSize, subH, g0, g1, blockH: yearH + g0 + th + g1 + subH };
+      const g0 = Math.max(10, tw * 0.034);  // 2027 → 元旦快乐
+      const g1 = Math.max(5, tw * 0.022);   // 元旦快乐 → 题记
+      return { tw, th, digitH, dGap, dw, digitRowW, subSize, subH, g0, g1, blockH: digitH + g0 + th + g1 + subH };
     };
 
-    let tw = Math.min(usableW * (narrow ? 0.96 : 0.8), 1100);
+    let tw = Math.min(usableW * (narrow ? 0.96 : 0.82), 1100);
     let F = fit(tw);
-    const maxBlock = H * (short ? 0.40 : narrow ? 0.34 : 0.42);
+    const maxBlock = H * (short ? 0.42 : narrow ? 0.36 : 0.46);
     if (F.blockH > maxBlock) {
       tw *= maxBlock / F.blockH;
       F = fit(tw);
     }
 
-    const centerY = H * (short ? 0.36 : narrow ? 0.36 : 0.395);
+    const centerY = H * (short ? 0.36 : narrow ? 0.36 : 0.375);
     const blockTop = centerY - F.blockH / 2;
-    const textTop = blockTop + F.yearH + F.g0;
+    const digitTop = blockTop;
+    const digitY = digitTop + F.digitH / 2;
+    const textTop = digitTop + F.digitH + F.g0;
     const textH = F.th;
     const textW = F.tw;
     const textX = W * 0.5;
     const textY = textTop + textH / 2;
     const subTop = textTop + textH + F.g1;
+
+    // 四个数字槽位：等高、等距、整行居中，各自记录中心与宽度供粒子落位
+    let dx = textX - F.digitRowW / 2;
+    const digits = F.dw.map((w) => {
+      const cx = dx + w / 2;
+      dx += w + F.dGap;
+      return { cx, cy: digitY, w, h: F.digitH };
+    });
 
     layout = {
       S,
@@ -837,16 +831,18 @@
       textY,
       textW,
       textH,
+      digits,
+      digitY,
+      digitRowW: F.digitRowW,
       camMax: 0,
-      maxSparks: Math.round(5200 * clamp(Q, 0.55, 1)),
+      maxSparks: Math.round(6800 * clamp(Q, 0.55, 1)),   // v303：加密编排后上限 5200 → 6800（帧率看门狗可降档）
       textCount: narrow ? 1100 : 1900,
+      digitCount: narrow ? 240 : 320,                    // v303：每个数字的粒子数（4 个数字合计约 1280）
     };
 
-    // DOM：2027（底边对齐匾额顶）→ 粒子“元旦快乐” → 题记；对联竖直居中在字样两侧
+    // DOM：粒子“元旦快乐”下方是题记；对联竖直居中在字样两侧
     wishSubEl.style.fontSize = `${F.subSize.toFixed(1)}px`;
     wishSubEl.style.top = `${subTop.toFixed(1)}px`;
-    wishEl.style.fontSize = `${F.yearSize.toFixed(1)}px`;
-    wishEl.style.setProperty('--wish-top', `${(textTop - F.g0).toFixed(1)}px`);
     stage.style.setProperty('--cp-top', `${textY.toFixed(1)}px`);
     stage.style.setProperty('--cp-size', `${clamp(Math.min(W, H * 1.45) * 0.0158, 12, 26).toFixed(1)}px`);
   }
@@ -1258,7 +1254,7 @@
      7. 粒子、闪光与冲击波
      ===================================================================== */
   function addSpark(o) {
-    if (particles.length >= layout.maxSparks) return null;
+    if (particles.length >= sparkCap()) return null;
     o.age = 0;
     o.css = rgbStr(o.color);
     if (o.alpha === undefined) o.alpha = 1;
@@ -1364,7 +1360,7 @@
     const R = (o.radius === undefined ? 120 : o.radius) * S * 1.16;
     const drag = o.drag === undefined ? 2.05 : o.drag;
     const count = Math.round((o.count === undefined ? 105 : o.count) * Q * 1.08);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || 'gold');
     const life = o.life === undefined ? 1.9 : o.life;
@@ -1431,7 +1427,7 @@
     const R = (o.radius === undefined ? 95 : o.radius) * S * 1.14;
     const drag = o.drag === undefined ? 1.95 : o.drag;
     const count = Math.round((o.count === undefined ? 84 : o.count) * Q * 1.06);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || 'cyan');
     const squash = o.squash === undefined ? 1 : o.squash;
@@ -1463,7 +1459,7 @@
     const R = (o.radius === undefined ? 165 : o.radius) * S * 1.15;
     const drag = o.drag === undefined ? 1.12 : o.drag;
     const count = Math.round((o.count === undefined ? 92 : o.count) * Q * 1.06);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || 'gold');
 
@@ -1498,7 +1494,7 @@
     const R = (o.radius === undefined ? 100 : o.radius) * S * 1.14;
     const drag = o.drag === undefined ? 2.0 : o.drag;
     const count = Math.round((o.count === undefined ? 120 : o.count) * Q * 1.08);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || 'rose');
 
@@ -1539,7 +1535,7 @@
     const arms = o.arms === undefined ? 9 : o.arms;
     const per = Math.max(2, Math.round(8 * Q));
     const cols = colorList(o.color || 'gold');
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const allowed = Math.min(arms * per, Math.max(0, room));
     let added = 0;
 
@@ -1577,7 +1573,7 @@
     const R = (o.radius === undefined ? 100 : o.radius) * S * 1.12;
     const drag = o.drag === undefined ? 2.0 : o.drag;
     const count = Math.round((o.count === undefined ? 112 : o.count) * Q * 1.06);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || 'gold');
     const rot = -Math.PI / 2;
@@ -1639,7 +1635,7 @@
     const drag = o.drag === undefined ? 1.7 : o.drag;
     const arms = o.arms === undefined ? 3 : Math.max(2, o.arms);
     const count = Math.round((o.count === undefined ? 96 : o.count) * Q * 1.06);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || 'cyan');
     const spin = o.spin === undefined ? 2.4 : o.spin;
@@ -1681,7 +1677,7 @@
     const R = (o.radius === undefined ? 95 : o.radius) * S * 1.1;
     const drag = o.drag === undefined ? 2.6 : o.drag;
     const count = Math.round((o.count === undefined ? 130 : o.count) * Q * 1.05);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || ['white', 'champagne', 'gold']);
 
@@ -1714,7 +1710,7 @@
     const R = (o.radius === undefined ? 120 : o.radius) * S * 1.14;
     const drag = o.drag === undefined ? 1.55 : o.drag;
     const count = Math.round((o.count === undefined ? 11 : o.count) * Q * 1.05);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || 'gold');
     const cols2 = colorList(o.inner || o.color || 'champagne');
@@ -1761,7 +1757,7 @@
     const R = (o.radius === undefined ? 112 : o.radius) * S * 1.16;
     const drag = o.drag === undefined ? 1.9 : o.drag;
     const count = Math.round((o.count === undefined ? 96 : o.count) * Q * 1.06);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || ['ice', 'white', 'champagne']);
     const t0 = o.igniteAt === undefined ? 0.32 : o.igniteAt;   // 多久之后亮起（秒）
@@ -1799,7 +1795,7 @@
     const R = (o.radius === undefined ? 106 : o.radius) * S * 1.14;
     const drag = o.drag === undefined ? 1.85 : o.drag;
     const count = Math.round((o.count === undefined ? 76 : o.count) * Q * 1.06);
-    const room = layout.maxSparks - particles.length;
+    const room = sparkCap() - particles.length;
     const n = Math.min(count, Math.max(0, room));
     const cols = colorList(o.color || ['gold', 'champagne', 'amber']);
     const crackCols = colorList(o.crackColor || ['white', 'champagne']);
@@ -1851,7 +1847,13 @@
       this.x0 = spec.x * W;
       this.y0 = layout.horizon + 3;
       this.x1 = (spec.x + (spec.drift || 0)) * W;
-      this.y1 = spec.type === 'text' ? layout.textY : spec.y * H;
+      this.y1 = spec.y * H;
+      if (spec.type === 'text') this.y1 = layout.textY;
+      if (spec.type === 'digit') {
+        // v303：数字烟花的落点是该数字槽位的正中心
+        const d = layout.digits[spec.digitIndex];
+        if (d) { this.x1 = d.cx; this.y1 = d.cy; }
+      }
       this.duration = spec.duration || 1.2;
       this.t = 0;
       this.x = this.px = this.x0;
@@ -1941,6 +1943,7 @@
       case 'crossette': burstCrossette(x, y, spec); break;
       case 'ghost': burstGhost(x, y, spec); break;
       case 'crackle': burstCrackle(x, y, spec); break;
+      case 'digit': igniteDigit(spec.digitIndex, x, y); break;
       case 'text': igniteText(x, y); break;
     }
   }
@@ -2011,10 +2014,19 @@
 
   function igniteText(x, y) {
     const S = layout.S;
-    addFlash(x, y, 230 * S, COLORS.gold, 0.6);
-    // 光流聚合瞬间的礼花：金白为底，混入青、粉、紫
+    if (textState) {
+      // v303：齐射多枚领航弹同时抵达——第一枚铸字，其余只补闪光与小礼花，不重置字形
+      addFlash(x, y, 150 * S, COLORS.champagne, 0.5);
+      burstPeony(x + rand(-42, 42) * S, y + rand(-24, 24) * S, {
+        radius: 46, count: 38, color: ['gold', 'champagne', 'cyan', 'rose', 'violet'],
+        life: 0.9, twinkle: 0.55, size: 1.35, drag: 2.6, gravity: 16,
+      });
+      return;
+    }
+    addFlash(x, y, 260 * S, COLORS.gold, 0.65);
+    // 齐射汇聚瞬间的礼花：金白为底，混入青、粉、紫
     burstPeony(x, y, {
-      radius: 84, count: 62, color: ['gold', 'champagne', 'coral', 'cyan', 'rose', 'violet'],
+      radius: 92, count: 74, color: ['gold', 'champagne', 'coral', 'cyan', 'rose', 'violet'],
       life: 1.15, twinkle: 0.6, size: 1.5, shell: 0.74, drag: 2.4, gravity: 18,
     });
     textState = {
@@ -2025,6 +2037,145 @@
       landed: 0,
       alpha: 1,
     };
+  }
+
+  /* ---------- v303：终章“2027”四发烟花描字（每发只描一个数字，成形后保留到终章淡出） ---------- */
+  function createDigitParticles(idx, cx, cy, w, h) {
+    const S = layout.S;
+    const g = digitGlyphs[idx];
+    const n = Math.min(layout.digitCount, g.pool.length);
+    const TS = clamp(S, 0.8, 1.1);
+    const palettes = [
+      [COLORS.gold, COLORS.gold, COLORS.champagne, COLORS.white, COLORS.amber],
+      [COLORS.cyan, COLORS.cyan, COLORS.white, COLORS.champagne, COLORS.gold],
+      [COLORS.gold, COLORS.rose, COLORS.champagne, COLORS.white, COLORS.amber],
+      [COLORS.rose, COLORS.violet, COLORS.champagne, COLORS.white, COLORS.gold],
+    ];
+    const palette = palettes[idx % palettes.length];
+    const arr = [];
+
+    for (let i = 0; i < n; i++) {
+      const s = g.pool[i];
+      // 初始位置：从这一发烟花的爆点向四周散开，随后各自飞向数字的笔画采样点
+      arr.push({
+        nx: s.nx,
+        ny: s.ny,
+        jx: (Math.random() - 0.5) * 1.5,
+        jy: (Math.random() - 0.5) * 1.5,
+        x: cx + (Math.random() - 0.5) * w * 0.9,
+        y: cy + (Math.random() - 0.5) * h * 0.8,
+        vx: (Math.random() - 0.5) * 235 * S,
+        vy: (Math.random() - 0.5) * 165 * S - 36 * S,
+        drag: 2.4,
+        gravity: 22 * S,
+        age: 0,
+        seekStart: 0.05 + Math.random() * 0.11,
+        seekDur: 0.4 + Math.random() * 0.24,
+        ox: 0,
+        oy: 0,
+        seeking: false,
+        landed: false,
+        arcX: (Math.random() - 0.5) * 56 * S,
+        arcY: (Math.random() - 0.5) * 40 * S,
+        color: palette[(Math.random() * palette.length) | 0],
+        css: '',
+        size: (1.02 + Math.random() * 0.5) * TS,
+        phase: Math.random() * TAU,
+        twSpeed: 1.7 + Math.random() * 2.2,
+        twDepth: Math.random() < 0.3 ? 0.55 : 0.14,
+        trail: [],
+        trailMax: 5,
+        trailEvery: 0.022,
+        trailWidth: 1.0 * S,
+        trailClock: 0,
+      });
+    }
+    for (const p of arr) p.css = rgbStr(p.color);
+    return arr;
+  }
+
+  // 单发烟花抵达某个数字上方：先炸开一朵小礼花，再由爆点散出的粒子描出该数字的笔画
+  function igniteDigit(idx, x, y) {
+    const S = layout.S;
+    const slot = layout.digits[idx];
+    if (!slot) return;
+    addFlash(x, y, 150 * S, COLORS.gold, 0.5);
+    burstPeony(x, y, {
+      radius: 46, count: 38, color: ['gold', 'champagne', 'white', 'coral', 'cyan'],
+      life: 0.85, twinkle: 0.55, size: 1.3, shell: 0.7, drag: 2.6, gravity: 14,
+    });
+    if (!digitState) digitState = { slots: [null, null, null, null] };
+    digitState.slots[idx] = {
+      idx,
+      cx: slot.cx,
+      cy: slot.cy,
+      w: slot.w,
+      age: 0,
+      formed: 0,
+      landed: 0,
+      alpha: 1,
+      particles: createDigitParticles(idx, slot.cx, slot.cy, slot.w, slot.h),
+    };
+  }
+
+  function updateDigit(dt) {
+    if (!digitState) return;
+    // 与“元旦快乐”一起在终章末尾淡出
+    const a = 1 - smoothstep(state.time, LOOP - 1.75, LOOP - 0.45);
+    if (a <= 0.002) {
+      digitState = null;
+      return;
+    }
+    for (const sl of digitState.slots) {
+      if (!sl) continue;
+      sl.alpha = a;
+      sl.age += dt;
+      let landed = 0;
+      for (const p of sl.particles) {
+        p.age += dt;
+        const tx = sl.cx + p.nx * sl.w + p.jx;
+        const ty = sl.cy + p.ny * sl.w + p.jy;
+
+        if (p.landed) {
+          p.x = tx + Math.sin(p.age * 1.25 + p.phase) * 0.5;
+          p.y = ty + Math.cos(p.age * 1.05 + p.phase * 1.3) * 0.5;
+          landed++;
+          continue;
+        }
+
+        if (p.age < p.seekStart) {
+          const f = Math.exp(-p.drag * dt);
+          p.vx *= f;
+          p.vy = p.vy * f + p.gravity * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          pushTrail(p, dt);
+        } else {
+          if (!p.seeking) {
+            p.seeking = true;
+            p.ox = p.x;
+            p.oy = p.y;
+          }
+          const u = Math.min(1, (p.age - p.seekStart) / p.seekDur);
+          const e = easeInOutCubic(u);
+          const bend = Math.sin(Math.PI * e);
+          p.x = lerp(p.ox, tx, e) + p.arcX * bend;
+          p.y = lerp(p.oy, ty, e) + p.arcY * bend;
+          if (u < 0.94) pushTrail(p, dt);
+          else p.trail.length = 0;
+
+          if (u >= 1) {
+            p.landed = true;
+            p.seeking = false;
+            p.x = tx;
+            p.y = ty;
+            landed++;
+          }
+        }
+      }
+      sl.landed = landed;
+      sl.formed = sl.particles.length ? landed / sl.particles.length : 0;
+    }
   }
 
   function updateText(dt) {
@@ -2090,26 +2241,22 @@
     ts.formed = landed / ts.particles.length;
   }
 
-  function drawText(c) {
-    if (!textState) return;
-    const ts = textState;
-    const a0 = ts.alpha;
+  // 柔焦字形光晕垫底，让粒子笔画更连贯（“元旦快乐”与四个数字共用）
+  function drawGlyphGhost(c, ghost, cx, cy, sw, alpha) {
+    if (!ghost || alpha <= 0.004) return;
+    const sc = sw / ghost.w;
+    c.globalAlpha = Math.min(1, alpha);
+    c.drawImage(
+      ghost.canvas,
+      cx - (ghost.x0 + ghost.w / 2) * sc,
+      cy - (ghost.y0 + ghost.h / 2) * sc,
+      ghost.cw * sc, ghost.ch * sc
+    );
+  }
 
-    // 柔焦字形光晕垫底，让粒子笔画更连贯
-    const form = smoothstep(ts.formed, 0.45, 0.98);
-    if (form > 0.01 && textGlyphs.ghost) {
-      const g = textGlyphs.ghost;
-      const sc = layout.textW / g.w;
-      c.globalAlpha = 0.18 * form * a0;
-      c.drawImage(
-        g.canvas,
-        layout.textX - (g.x0 + g.w / 2) * sc,
-        layout.textY - (g.y0 + g.h / 2) * sc,
-        g.cw * sc, g.ch * sc
-      );
-    }
-
-    for (const p of ts.particles) {
+  // 粒子描字：已落位的做亮度波 + 随机闪烁，未落位的画拖尾与飞散光点（“元旦快乐”与四个数字共用）
+  function drawGlyphParticles(c, arr, a0) {
+    for (const p of arr) {
       if (p.landed) {
         // 亮度波从字的一侧扫向另一侧，配合随机闪烁
         const wave = 0.8 + 0.2 * Math.sin(p.age * p.twSpeed + p.phase - p.nx * 22);
@@ -2123,6 +2270,25 @@
         }
         drawGlow(c, p.x, p.y, p.size * 3.8, p.color, a0 * fadeIn * 0.7);
       }
+    }
+  }
+
+  function drawText(c) {
+    if (!textState) return;
+    const ts = textState;
+    const form = smoothstep(ts.formed, 0.45, 0.98);
+    if (form > 0.01) drawGlyphGhost(c, textGlyphs.ghost, layout.textX, layout.textY, layout.textW, 0.18 * form * ts.alpha);
+    drawGlyphParticles(c, ts.particles, ts.alpha);
+  }
+
+  // v303：四个数字各自成形、各自带柔焦光晕；压在“元旦快乐”下方的同一层绘制
+  function drawDigits(c) {
+    if (!digitState) return;
+    for (const sl of digitState.slots) {
+      if (!sl) continue;
+      const form = smoothstep(sl.formed, 0.45, 0.98);
+      if (form > 0.01) drawGlyphGhost(c, digitGlyphs[sl.idx].ghost, sl.cx, sl.cy, sl.w, 0.2 * form * sl.alpha);
+      drawGlyphParticles(c, sl.particles, sl.alpha);
     }
   }
 
@@ -2192,9 +2358,9 @@
   }
 
   function updateStreams(dt, t) {
-    // 发射器：上升阶段持续涌出光流；倾泻阶段洒下光瀑
+    // 发射器：上升阶段持续涌出光流（v303 齐射期加密 64 → 96）；倾泻阶段洒下光瀑
     if (t >= T_RISE0 && t <= T_TEXT + 0.35) {
-      riseEmit.clock += dt * 64;
+      riseEmit.clock += dt * 96;
       while (riseEmit.clock >= 1) { riseEmit.clock -= 1; spawnRiseStream(); }
     }
     if (t >= T_DESC0 && t <= T_DESC0 + 1.45) {
@@ -2311,6 +2477,15 @@
     A(5.75, .34, .33, 'palm', 'gold', 120, 66, { trail: 'gold', duration: 1.15 });
     A(5.80, .66, .32, 'palm', 'amber', 120, 66, { trail: 'amber', duration: 1.15 });
     A(6.30, .50, .27, 'chrys', ['white', 'champagne'], 96, 84, { duration: 1.05, twinkle: .4 });
+    // v303 加密：序章补对称双发与小花簇（+8）
+    A(0.92, .16, .42, 'peony', 'gold', 52, 44, { duration: .95 });
+    A(0.97, .84, .41, 'peony', 'cyan', 52, 44, { duration: .96 });
+    A(2.60, .14, .36, 'peony', 'rose', 50, 42, { duration: .95 });
+    A(2.66, .86, .35, 'peony', 'champagne', 50, 42, { duration: .96 });
+    A(4.55, .50, .30, 'ring', 'rose', 64, 56, { squash: .82, duration: 1.0 });
+    A(5.55, .16, .42, 'star', ['champagne', 'gold'], 52, 76, { duration: 1.0 });
+    A(5.60, .84, .41, 'star', ['gold', 'champagne'], 52, 76, { duration: 1.0 });
+    A(6.10, .50, .33, 'peony', 'violet', 72, 60, { duration: 1.0 });
 
     // 新样式初亮相：五角星与旋风
     A(3.48, .72, .26, 'star', ['gold', 'champagne'], 58, 88, { duration: 1.05 });
@@ -2346,6 +2521,11 @@
     A(12.50, .50, .26, 'crossette', ['gold', 'champagne'], 78, 10, { inner: ['rose', 'white'], duration: .98 });
     A(13.48, .30, .40, 'strobe', ['cyan', 'white'], 50, 86, { duration: .92 });
     A(13.58, .70, .39, 'strobe', ['rose', 'white'], 50, 86, { duration: .92 });
+    // v303 加密：第二幕补对称双发与居中金环（+4）
+    A(7.55, .14, .38, 'peony', 'gold', 50, 42, { duration: .95 });
+    A(7.60, .86, .37, 'peony', 'teal', 50, 42, { duration: .96 });
+    A(10.95, .50, .30, 'ring', 'gold', 66, 58, { squash: .8, duration: 1.0 });
+    A(13.92, .24, .35, 'peony', 'rose', 54, 46, { duration: .95 });
 
     // ---- 第三幕 · 流光（14.6–22.4s）：慢板，金色垂柳成对垂落 ----
     A(14.60, .50, .28, 'willow', 'gold', 178, 96, { duration: 1.35, twinkle: .38 });
@@ -2374,6 +2554,11 @@
     A(20.05, .50, .26, 'spiral', ['gold', 'champagne', 'amber'], 72, 84, { duration: 1.05, arms: 3, spin: 2.8 });
     A(21.35, .14, .33, 'crossette', ['gold', 'amber'], 58, 8, { inner: ['gold', 'rose'], duration: .95 });
     A(21.43, .86, .32, 'crossette', ['champagne', 'gold'], 58, 8, { inner: ['white', 'rose'], duration: .95 });
+    // v303 加密：第三幕补两侧低花、五角星与金菊（+4）
+    A(15.60, .12, .38, 'peony', 'gold', 52, 44, { duration: .95 });
+    A(15.66, .88, .37, 'peony', 'champagne', 52, 44, { duration: .96 });
+    A(18.95, .50, .27, 'star', ['champagne', 'gold'], 56, 82, { duration: 1.0 });
+    A(20.60, .50, .33, 'chrys', ['gold', 'champagne'], 88, 76, { duration: 1.0, twinkle: .4 });
 
     // v302 金字塔齐射：左右对称、自外向内逐排收拢抬升，引向第四幕花海
     for (let i = 0; i < 4; i++) {
@@ -2430,6 +2615,17 @@
     A(29.72, .50, .25, 'spiral', ['teal', 'gold', 'white'], 72, 88, { duration: 1.0, arms: 3 });
     A(30.25, .28, .42, 'crossette', ['rose', 'coral'], 60, 8, { inner: ['gold', 'white'], duration: .95 });
     A(30.33, .72, .41, 'crossette', ['cyan', 'teal'], 60, 8, { inner: ['white', 'champagne'], duration: .95 });
+    // v303 加密：第四幕花海补对称双发、金环、旋风、五角星与大花（+10）
+    A(22.98, .10, .40, 'peony', 'cyan', 52, 44, { duration: .95 });
+    A(23.04, .90, .39, 'peony', 'rose', 52, 44, { duration: .96 });
+    A(23.30, .50, .22, 'ring', 'gold', 68, 60, { squash: .8, duration: 1.0 });
+    A(26.62, .14, .36, 'peony', 'amber', 54, 46, { duration: .95 });
+    A(26.68, .86, .35, 'peony', 'teal', 54, 46, { duration: .96 });
+    A(27.70, .50, .24, 'spiral', ['rose', 'gold', 'violet'], 60, 72, { duration: .95, arms: 3 });
+    A(29.30, .50, .26, 'star', ['gold', 'white'], 58, 84, { duration: 1.0 });
+    A(30.65, .20, .36, 'peony', 'gold', 54, 46, { duration: .95 });
+    A(30.71, .80, .35, 'peony', 'rose', 54, 46, { duration: .96 });
+    A(30.95, .50, .32, 'peony', 'champagne', 76, 64, { duration: 1.0 });
 
     // ---- 第五幕 · 心弦（31.35–35.7s）：节奏放缓，玫瑰与金色的心形 ----
     A(31.35, .50, .34, 'heart', ['rose', 'magenta'], 104, 128, { duration: 1.20, twinkle: .35 });
@@ -2453,10 +2649,22 @@
     A(32.63, .86, .34, 'spiral', ['magenta', 'violet'], 56, 74, { duration: .96, arms: 3 });
     A(34.15, .50, .27, 'crossette', ['rose', 'magenta'], 78, 10, { inner: ['gold', 'champagne'], duration: .95 });
     A(34.95, .50, .25, 'strobe', ['champagne', 'white', 'rose'], 62, 118, { duration: .95 });
+    // v303 加密：第五幕心弦补对称双发、玫瑰环、五角星与大花（+6）
+    A(31.68, .14, .35, 'peony', 'rose', 54, 46, { duration: .95 });
+    A(31.74, .86, .34, 'peony', 'champagne', 54, 46, { duration: .96 });
+    A(32.45, .50, .28, 'ring', 'rose', 64, 58, { squash: .82, duration: 1.0 });
+    A(33.72, .16, .32, 'star', ['white', 'rose'], 54, 80, { duration: 1.0 });
+    A(33.78, .84, .31, 'star', ['gold', 'champagne'], 54, 80, { duration: 1.0 });
+    A(34.50, .50, .30, 'peony', ['rose', 'violet'], 84, 72, { duration: 1.0 });
 
     // ---- 第六幕 · 终章（35.95s 起）：先来一阵密集齐放，再由光流升空 ----
     A(35.95, .18, .36, 'palm', 'gold', 145, 76, { trail: 'gold', duration: 1.05 });
     A(36.00, .82, .34, 'palm', ['amber', 'gold'], 145, 76, { trail: 'amber', duration: 1.08 });
+    // v303 加密：终章密集齐放段再补 4 发（中心金白与低空小花）
+    A(36.10, .50, .42, 'peony', 'champagne', 60, 50, { duration: .9 });
+    A(36.90, .50, .22, 'ring', 'gold', 70, 62, { squash: .82, duration: .95 });
+    A(37.35, .50, .40, 'chrys', ['champagne', 'rose'], 76, 66, { duration: .92 });
+    A(37.72, .50, .24, 'peony', ['gold', 'cyan'], 82, 70, { duration: .95 });
     A(36.12, .50, .28, 'peony', ['gold', 'rose', 'champagne'], 118, 86, { twinkle: .40 });
     A(36.24, .28, .39, 'ring', 'cyan', 86, 76, { squash: .82, duration: .95 });
     A(36.27, .72, .38, 'ring', 'rose', 86, 76, { squash: .82, duration: .98 });
@@ -2484,35 +2692,59 @@
     A(37.80, .50, .30, 'chrys', ['champagne', 'gold'], 90, 82, { duration: .9, twinkle: .4 });
     A(37.90, .50, .34, 'ring', 'cyan', 96, 80, { duration: .9 });
 
-    // 领航光球：从城市升起，2.45 秒后在匾额中心聚合绽放（镜头固定不动）
-    at(T_RISE0, { x: .50, y: .50, type: 'text', duration: T_TEXT - T_RISE0, trail: 'gold', lead: true });
+    // ===== v303 终章 · 四发烟花描“2027”：依次升空，炸开后分别由粒子描出「2」「0」「2」「7」，成形后保留 =====
+    const digitAccent = [
+      ['gold', 'champagne'],
+      ['cyan', 'white'],
+      ['gold', 'rose'],
+      ['rose', 'violet'],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const td = T_DIGIT0 + i * DIGIT_GAP;
+      const d = layout.digits[i];
+      const dtx = d.cx / W;
+      const dty = d.cy / H;
+      at(td, { x: dtx, y: .5, type: 'digit', digitIndex: i, duration: DIGIT_FLIGHT, trail: 'gold', lead: true });
+      // 伴飞小牡丹：该数字炸开时左右各一朵，不抢字形
+      const boom = td + DIGIT_FLIGHT;
+      A(boom - 0.02, dtx - 0.125, dty - 0.015, 'peony', digitAccent[i][0], 42, 34, { duration: .92, twinkle: .32 });
+      A(boom + 0.01, dtx + 0.125, dty - 0.005, 'peony', digitAccent[i][1], 42, 34, { duration: .94, twinkle: .32 });
+    }
 
-    // ---- 升空与聚合期间：两侧零星礼花，不打扰光流 ----
-    A(38.70, .10, .40, 'peony', 'rose', 56, 48, { duration: .95 });
-    A(38.86, .90, .39, 'peony', 'gold', 56, 48, { duration: .95 });
-    A(39.40, .90, .44, 'ring', 'cyan', 54, 48, { squash: .8, duration: .95 });
-    A(39.55, .10, .43, 'ring', 'violet', 54, 48, { squash: .8, duration: .95 });
-    A(40.05, .08, .38, 'peony', 'champagne', 58, 50, { duration: 1.0 });
-    A(40.20, .92, .37, 'peony', 'rose', 58, 50, { duration: 1.0 });
-    A(41.10, .09, .42, 'peony', 'cyan', 62, 52, { duration: 1.0 });
-    A(41.24, .91, .41, 'peony', 'gold', 62, 52, { duration: 1.0 });
-    A(41.72, .09, .50, 'heart', 'rose', 52, 66, { duration: 1.05 });
-    A(41.86, .91, .49, 'heart', 'gold', 52, 66, { duration: 1.08 });
-    A(42.10, .10, .36, 'star', 'champagne', 54, 84, { duration: 1.0 });
-    A(42.24, .90, .35, 'star', 'gold', 54, 84, { duration: 1.0 });
+    // ---- 数字成形期间：两侧低空零星礼花，不打扰字形 ----
+    A(38.75, .08, .47, 'peony', 'rose', 52, 44, { duration: .95 });
+    A(38.95, .92, .46, 'peony', 'gold', 52, 44, { duration: .95 });
+    A(39.55, .09, .48, 'ring', 'cyan', 52, 46, { squash: .8, duration: .95 });
+    A(39.75, .91, .47, 'ring', 'violet', 52, 46, { squash: .8, duration: .95 });
+    A(40.20, .07, .45, 'peony', 'champagne', 54, 46, { duration: 1.0 });
+    A(40.40, .93, .44, 'peony', 'rose', 54, 46, { duration: 1.0 });
+    A(40.80, .10, .49, 'star', ['champagne', 'gold'], 50, 78, { duration: 1.0 });
+    A(40.98, .90, .48, 'star', ['gold', 'champagne'], 50, 78, { duration: 1.0 });
+
+    // ---- v303 终章 · 齐射：8 枚领航弹自两侧与下方同刻升空，向中央汇聚，一起织成“元旦快乐” ----
+    [.08, .19, .31, .42, .58, .69, .81, .92].forEach((xb, k) => {
+      at(T_RISE0, {
+        x: xb, drift: .5 - xb, y: .5, type: 'text',
+        duration: T_TEXT - T_RISE0, trail: k % 2 ? 'champagne' : 'gold', lead: k % 2 === 0,
+      });
+    });
+
+    // 齐射升空期间：两侧低空小花陪衬，不打扰光流汇聚
+    A(41.72, .07, .40, 'heart', 'rose', 48, 60, { duration: 1.05 });
+    A(41.92, .93, .39, 'heart', 'gold', 48, 60, { duration: 1.08 });
 
     // ---- 光瀑倾泻：字样下方洒下光帘落入湖面，两翼开始应和 ----
-    A(42.80, .09, .44, 'spiral', ['cyan', 'teal'], 64, 78, { duration: .95 });
-    A(42.96, .91, .43, 'spiral', ['rose', 'violet'], 64, 78, { duration: .95 });
-    A(43.35, .07, .33, 'crossette', ['gold', 'champagne'], 74, 10, { inner: ['gold', 'rose'], duration: .95 });
-    A(43.52, .93, .32, 'crossette', ['cyan', 'teal'], 74, 10, { inner: ['cyan', 'white'], duration: .95 });
+    A(43.95, .09, .44, 'spiral', ['cyan', 'teal'], 64, 78, { duration: .95 });
+    A(44.10, .91, .43, 'spiral', ['rose', 'violet'], 64, 78, { duration: .95 });
+    A(44.50, .07, .33, 'crossette', ['gold', 'champagne'], 74, 10, { inner: ['gold', 'rose'], duration: .95 });
+    A(44.66, .93, .32, 'crossette', ['cyan', 'teal'], 74, 10, { inner: ['cyan', 'white'], duration: .95 });
 
-    // ---- 庆祝时刻：对联展开，全天空彩花齐放（新样式轮番登场） ----
+    // ---- 庆祝时刻（v303：主拍 24 发 ×0.38s → 32 发 ×0.28s，并加同刻三连簇）：对联展开，全天空彩花齐放 ----
     const festive = ['gold', 'rose', 'cyan', 'violet', 'teal', 'amber', 'magenta', 'champagne'];
     const smallTypes = ['peony', 'chrys', 'strobe', 'crossette', 'spiral', 'star'];
-    // 主拍：每 0.38s 一发，在夜空不同高度与左右位置铺开
-    for (let i = 0; i < 24; i++) {
-      const t = 43.55 + i * 0.38;
+    // 主拍：每 0.28s 一发，在夜空不同高度与左右位置铺开
+    for (let i = 0; i < 32; i++) {
+      const t = 44.75 + i * 0.28;
       const col = festive[i % festive.length];
       const col2 = festive[(i + 3) % festive.length];
       const x = (i % 2 === 0) ? 0.10 + (i * 37 % 9) * 0.024 : 0.90 - (i * 53 % 9) * 0.024;
@@ -2524,14 +2756,20 @@
         } else {
           A(t, 0.5, 0.25 + (i % 3) * 0.03, 'willow', i % 16 === 7 ? 'gold' : 'champagne', 132, 82, { duration: 1.18, twinkle: .42 });
         }
-        A(t + 0.18, x, y, 'chrys', col2, 62, 58, { duration: .95 });
+        A(t + 0.14, x, y, 'chrys', col2, 62, 58, { duration: .95 });
       } else {
         const type = smallTypes[i % smallTypes.length];
         A(t, x, y, type, col, type === 'star' ? 58 : 62, type === 'crossette' ? 9 : 54, { duration: .95 + (i % 3) * .05, twinkle: .34, inner: type === 'crossette' ? col2 : undefined });
       }
+      // v303 加密：每 8 拍一簇同刻三连发（中心 + 左右对称低环），把节奏再推密一点
+      if (i % 8 === 6 && i < 30) {
+        A(t + 0.02, 0.50, 0.34, 'peony', festive[(i + 1) % festive.length], 70, 58, { duration: .95, twinkle: .34 });
+        A(t + 0.05, 0.30, 0.22, 'ring', festive[(i + 5) % festive.length], 52, 46, { squash: .8, duration: .95 });
+        A(t + 0.07, 0.70, 0.21, 'ring', festive[(i + 2) % festive.length], 52, 46, { squash: .8, duration: .95 });
+      }
     }
     // 成对呼应：同一时刻在左右对称位置放同款不同色（星、心、旋风）
-    const pairs = [44.4, 46.1, 47.8, 49.5, 51.2, 52.7];
+    const pairs = [45.35, 46.60, 47.85, 49.10, 50.35, 51.60, 52.85];
     pairs.forEach((t, k) => {
       A(t, .26, .26, k % 2 ? 'star' : 'heart', k % 2 ? ['gold', 'champagne'] : ['rose', 'coral'], 70, k % 2 ? 96 : 110, { duration: 1.0, twinkle: .36 });
       A(t + 0.02, .74, .26, k % 2 ? 'star' : 'heart', k % 2 ? ['champagne', 'white'] : ['magenta', 'rose'], 70, k % 2 ? 96 : 110, { duration: 1.02, twinkle: .36 });
@@ -2540,7 +2778,7 @@
       }
     });
     // 低空：贴近城市天际线的小花、十字与星尘，把画面下缘也点亮
-    const lows = [44.15, 45.25, 46.45, 47.65, 48.85, 50.05, 51.25, 52.35, 53.05];
+    const lows = [44.95, 46.10, 47.30, 48.50, 49.70, 50.90, 52.10, 53.00];
     lows.forEach((t, i) => {
       const x = i % 2 ? .93 : .07;
       if (i % 3 === 1) {
@@ -2550,19 +2788,20 @@
       }
     });
     // 星尘雨：庆祝中段四团星尘，闪闪烁烁
-    A(48.20, .14, .40, 'strobe', ['gold', 'champagne', 'white'], 74, 130, { duration: 1.0 });
-    A(49.65, .86, .38, 'strobe', ['cyan', 'white', 'teal'], 74, 130, { duration: 1.0 });
-    A(51.05, .20, .20, 'strobe', ['rose', 'white', 'champagne'], 70, 120, { duration: 1.0 });
-    A(52.25, .80, .19, 'strobe', ['violet', 'white', 'cyan'], 70, 120, { duration: 1.0 });
+    A(49.45, .14, .40, 'strobe', ['gold', 'champagne', 'white'], 74, 130, { duration: 1.0 });
+    A(50.85, .86, .38, 'strobe', ['cyan', 'white', 'teal'], 74, 130, { duration: 1.0 });
+    A(52.15, .20, .20, 'strobe', ['rose', 'white', 'champagne'], 70, 120, { duration: 1.0 });
+    A(53.35, .80, .19, 'strobe', ['violet', 'white', 'cyan'], 70, 120, { duration: 1.0 });
 
     // v302 庆祝中段：左右一对幽灵星凭空出现，中央一枚噼啪星收束
-    A(47.15, .16, .30, 'ghost', ['ice', 'white', 'cyan'], 74, 68, { duration: 1.05, igniteAt: .28 });
-    A(47.30, .84, .30, 'ghost', ['rose', 'white', 'violet'], 74, 68, { duration: 1.05, igniteAt: .28 });
-    A(50.65, .50, .27, 'crackle', ['gold', 'amber', 'champagne'], 96, 76, { duration: 1.05 });
+    A(48.35, .16, .30, 'ghost', ['ice', 'white', 'cyan'], 74, 68, { duration: 1.05, igniteAt: .28 });
+    A(48.50, .84, .30, 'ghost', ['rose', 'white', 'violet'], 74, 68, { duration: 1.05, igniteAt: .28 });
+    A(51.85, .50, .27, 'crackle', ['gold', 'amber', 'champagne'], 96, 76, { duration: 1.05 });
 
-    // 收束：两朵并蒂垂柳，为这一轮画上句号
-    A(53.20, .34, .28, 'willow', 'gold', 120, 78, { duration: 1.1, twinkle: .42 });
-    A(53.28, .66, .28, 'willow', 'champagne', 120, 78, { duration: 1.1, twinkle: .42 });
+    // 收束：两朵并蒂垂柳 + 一朵居中的金色大牡丹，为这一轮画上句号（长曝光下拖出光带）
+    A(53.62, .34, .28, 'willow', 'gold', 120, 78, { duration: 1.1, twinkle: .42 });
+    A(53.70, .66, .28, 'willow', 'champagne', 120, 78, { duration: 1.1, twinkle: .42 });
+    A(53.88, .50, .30, 'peony', ['gold', 'champagne'], 88, 76, { duration: 1.1, twinkle: .36 });
 
     schedule.sort((a, b) => a.t - b.t);
   }
@@ -2578,8 +2817,8 @@
     riseEmit.clock = 0;
     fallEmit.clock = 0;
     textState = null;
+    digitState = null;
     state.camY = 0;
-    applyWish(0);
     applySub(0);
     // v302：长曝光会在 fx 层留下拖影，重播 / 跳转 / 回到新一轮时一并清干净
     fxCtx.save();
@@ -2613,6 +2852,7 @@
     updateParticles(dt);
     updateFlashes(dt);
     updateText(dt);
+    updateDigit(dt);
   }
 
   /* =====================================================================
@@ -2632,7 +2872,8 @@
     for (const p of particles) drawSpark(c, p);
     // 升空中的礼花弹
     for (const r of rockets) r.draw(c);
-    // 终章粒子文字压在最上层
+    // 终章粒子文字压在最上层（“2027”四个数字在下、“元旦快乐”在上）
+    drawDigits(c);
     drawText(c);
   }
 
@@ -2747,16 +2988,6 @@
   /* =====================================================================
      14. 界面与播放控制
      ===================================================================== */
-  function applyWish(o) {
-    o = clamp(o, 0, 1);
-    const cam = Math.round(state.camY);
-    const key = o * 512 + cam;
-    if (Math.abs(key - wishShown) < 0.01 && wishShown >= 0) return;
-    wishShown = key;
-    wishEl.style.opacity = o.toFixed(3);
-    wishEl.style.transform = `translate(-50%, calc(-100% + ${(cam + (1 - o) * 12).toFixed(1)}px))`;
-  }
-
   function applySub(o) {
     o = clamp(o, 0, 1);
     const cam = Math.round(state.camY);
@@ -2784,7 +3015,6 @@
 
   function updateWish() {
     const ts = textState;
-    applyWish(ts ? smoothstep(ts.formed, 0.66, 0.96) * ts.alpha : 0);
     applySub(ts ? smoothstep(ts.formed, 0.86, 1.0) * ts.alpha : 0);
     applyCouplets(state.time);
   }
@@ -2971,8 +3201,10 @@
     state.raf = 0;
     if (!state.playing) return;
     if (!state.lastTs) state.lastTs = ts;
-    let dt = (ts - state.lastTs) / 1000;
+    const rawDt = (ts - state.lastTs) / 1000;
+    let dt = rawDt;
     state.lastTs = ts;
+    perfTick(rawDt * 1000);   // 用未截断的真实帧间隔判断性能，决定是否降档发射粒子
     if (dt > 0.05) dt = 0.05; // 切换标签页或卡顿后避免时间跳跃
     if (dt < 0) dt = 0;
 
@@ -3062,6 +3294,10 @@
       r.y0 = layout.horizon + 3;
       r.y1 *= ry;
       if (r.spec.type === 'text') r.y1 = layout.textY;
+      if (r.spec.type === 'digit') {
+        const d = layout.digits[r.spec.digitIndex];
+        if (d) { r.x1 = d.cx; r.y1 = d.cy; }
+      }
       r.x *= rx; r.y *= ry;
       r.px *= rx; r.py *= ry;
       r.vx *= rx; r.vy *= ry;
@@ -3088,6 +3324,28 @@
         } else {
           p.x *= rx; p.y *= ry;
           p.vx *= rx; p.vy *= ry;
+        }
+      }
+    }
+    // v303：四个数字的粒子同样对齐到新的数字槽位
+    if (digitState) {
+      for (const sl of digitState.slots) {
+        if (!sl) continue;
+        const slot = layout.digits[sl.idx];
+        if (slot) { sl.cx = slot.cx; sl.cy = slot.cy; sl.w = slot.w; }
+        for (const p of sl.particles) {
+          p.jx *= rx; p.jy *= ry;
+          if (p.trail) p.trail.length = 0;
+          if (p.landed) {
+            p.x = sl.cx + p.nx * sl.w + p.jx;
+            p.y = sl.cy + p.ny * sl.w + p.jy;
+          } else if (p.seeking) {
+            p.ox *= rx; p.oy *= ry;
+            p.x *= rx; p.y *= ry;
+          } else {
+            p.x *= rx; p.y *= ry;
+            p.vx *= rx; p.vy *= ry;
+          }
         }
       }
     }
@@ -3190,6 +3448,7 @@
      ===================================================================== */
   setupBgmSource();
   textGlyphs = buildTextGlyphs();
+  digitGlyphs = buildDigitGlyphs();
   resize(true);
   buildSchedule();
   updateMusicUI();
@@ -3219,11 +3478,28 @@
     get text() {
       return { x: layout.textX, y: layout.textY, w: layout.textW, h: layout.textH, aspect: textGlyphs.aspect };
     },
+    // v303：四个数字的槽位布局与各自成形进度（测试 / 排查用）
+    get digits() {
+      return {
+        row: layout.digits.map((d) => ({ cx: d.cx, cy: d.cy, w: d.w, h: d.h })),
+        aspect: digitGlyphs.map((g) => g.aspect),
+        state: digitState ? digitState.slots.map((s) => (s ? { idx: s.idx, formed: s.formed, landed: s.landed, n: s.particles.length, alpha: s.alpha } : null)) : null,
+      };
+    },
+    // v303：帧率看门狗状态
+    get perf() {
+      return { cap: perf.cap, avgMs: perf.avg, maxSparks: layout.maxSparks, sparkCap: sparkCap() };
+    },
+    // v303：“元旦快乐”成形进度与本轮编排总发数（测试 / 排查用）
+    get word() {
+      return textState ? { formed: textState.formed, landed: textState.landed, n: textState.particles.length, alpha: textState.alpha } : null;
+    },
+    get scheduled() { return schedule.length; },
     get camera() {
       return { y: state.camY, max: layout.camMax, rising: false };
     },
     get timeline() {
-      return { loop: LOOP, rise: T_RISE0, text: T_TEXT, descend: T_DESC0, landed: T_DESC1, couplets: T_CP };
+      return { loop: LOOP, digit0: T_DIGIT0, digitGap: DIGIT_GAP, digitFlight: DIGIT_FLIGHT, rise: T_RISE0, text: T_TEXT, descend: T_DESC0, landed: T_DESC1, couplets: T_CP };
     },
     get couplets() {
       return {
