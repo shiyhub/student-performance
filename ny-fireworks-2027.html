@@ -507,6 +507,7 @@
   const T_DESC1 = 44.05;                 // 光瀑落尽
   const T_CP = 43.15;                    // 对联展开
   const TEXT_DURATION = LOOP - T_TEXT;   // 文字从聚合到散场（秒）
+  const LONG_EXPOSURE_FROM = LOOP - 3.6; // v302：终章最后 3.6 秒开启长曝光光绘（fx 层不再整屏清空）
 
   const COLORS = {
     gold:      [255, 202, 105],
@@ -1268,6 +1269,9 @@
     if (o.trailMax === undefined) o.trailMax = 0;
     if (o.trailEvery === undefined) o.trailEvery = 0.04;
     if (o.trailWidth === undefined) o.trailWidth = o.size * 0.8;
+    if (o.igniteAt === undefined) o.igniteAt = 0;     // v302：幽灵星点亮时刻（之前完全隐形）
+    if (o.igniteDur === undefined) o.igniteDur = 0.09;
+    o.igniteFlashed = false;
     o.trailClock = 0;
     o.trail = o.trailMax > 0 ? [] : null;
     particles.push(o);
@@ -1305,14 +1309,19 @@
             vx: p.vx * 0.25 + Math.cos(a) * v,
             vy: p.vy * 0.25 + Math.sin(a) * v,
             drag: 2.1, gravity: sp.gravity,
-            life: sp.life + Math.random() * 0.35,
+            life: sp.life + Math.random() * (sp.lifeJitter === undefined ? 0.35 : sp.lifeJitter),
             size: sp.size * (0.85 + Math.random() * 0.3),
             color: pick(sp.cols), alpha: 0.92,
-            twinkle: 0.45, fadePow: 1.3,
-            trailMax: 4, trailEvery: 0.03, trailWidth: 1.2 * layout.S,
+            twinkle: sp.twinkle === undefined ? 0.45 : sp.twinkle, fadePow: 1.3,
+            trailMax: sp.trailMax === undefined ? 4 : sp.trailMax, trailEvery: 0.03, trailWidth: 1.2 * layout.S,
           });
         }
         addFlash(p.x, p.y, sp.flashR, pick(sp.cols), 0.4);
+      }
+      // 幽灵星：点亮的一瞬随机补一点细小闪光（只取一小部分粒子，避免闪成一片）
+      if (p.igniteAt > 0 && !p.igniteFlashed && p.age >= p.igniteAt) {
+        p.igniteFlashed = true;
+        if (Math.random() < 0.12) addFlash(p.x, p.y, 18 * layout.S, p.color, 0.22);
       }
     }
   }
@@ -1329,8 +1338,11 @@
   }
 
   function drawSpark(c, p) {
+    // v302 幽灵星：点亮时刻之前完全不画（连拖尾都没有），到点后用极短渐亮“现身”
+    if (p.igniteAt > 0 && p.age < p.igniteAt) return;
     const t = p.age / p.life;
     let a = p.alpha * Math.pow(Math.max(0, 1 - t), p.fadePow);
+    if (p.igniteAt > 0) a *= clamp((p.age - p.igniteAt) / p.igniteDur, 0, 1);
     if (p.twinkle > 0 && t > 0.22) {
       const tw = 0.5 + 0.5 * Math.sin(p.twPhase + p.age * p.twSpeed);
       a *= 1 - p.twinkle * (1 - tw * tw);
@@ -1743,6 +1755,93 @@
     addFlash(x, y, R * 1.1, pick(cols), 0.5);
   }
 
+  // v302 幽灵星：炸开时所有星体完全隐形地飞出去，飞到中途某一刻突然集体点亮（反差极强）
+  function burstGhost(x, y, o) {
+    const S = layout.S, Q = layout.Q;
+    const R = (o.radius === undefined ? 112 : o.radius) * S * 1.16;
+    const drag = o.drag === undefined ? 1.9 : o.drag;
+    const count = Math.round((o.count === undefined ? 96 : o.count) * Q * 1.06);
+    const room = layout.maxSparks - particles.length;
+    const n = Math.min(count, Math.max(0, room));
+    const cols = colorList(o.color || ['ice', 'white', 'champagne']);
+    const t0 = o.igniteAt === undefined ? 0.32 : o.igniteAt;   // 多久之后亮起（秒）
+    const spread = o.spread === undefined ? 0.10 : o.spread;
+    const hold = o.hold === undefined ? 1.25 : o.hold;          // 亮起后的燃放时长
+
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const edge = 0.42 + 0.58 * Math.sqrt(Math.random());
+      const sp = R * drag * edge * (0.88 + Math.random() * 0.16);
+      const at = t0 + Math.random() * spread;
+      addSpark({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        drag,
+        gravity: (o.gravity === undefined ? 24 : o.gravity) * S,
+        life: at + hold + Math.random() * 0.55,
+        igniteAt: at,
+        igniteDur: 0.055 + Math.random() * 0.055,
+        size: (o.size === undefined ? 1.95 : o.size) * S * (0.78 + Math.random() * 0.5),
+        color: pick(cols),
+        alpha: 0.96,
+        twinkle: Math.random() < 0.55 ? 0.55 : 0.22,
+        twSpeed: rand(14, 32),
+        fadePow: 1.15,
+        trailMax: 0,
+      });
+    }
+  }
+
+  // v302 噼啪星：母星燃尽前炸成 3~5 粒极短寿的白金小点（复用 split 二次分裂）
+  function burstCrackle(x, y, o) {
+    const S = layout.S, Q = layout.Q;
+    const R = (o.radius === undefined ? 106 : o.radius) * S * 1.14;
+    const drag = o.drag === undefined ? 1.85 : o.drag;
+    const count = Math.round((o.count === undefined ? 76 : o.count) * Q * 1.06);
+    const room = layout.maxSparks - particles.length;
+    const n = Math.min(count, Math.max(0, room));
+    const cols = colorList(o.color || ['gold', 'champagne', 'amber']);
+    const crackCols = colorList(o.crackColor || ['white', 'champagne']);
+    const baseLife = o.life === undefined ? 1.05 : o.life;
+
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const edge = 0.46 + 0.54 * Math.sqrt(Math.random());
+      const sp = R * drag * edge * (0.88 + Math.random() * 0.16);
+      const life = baseLife + Math.random() * 0.18;
+      addSpark({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        drag,
+        gravity: (o.gravity === undefined ? 34 : o.gravity) * S,
+        life,
+        size: (o.size === undefined ? 1.75 : o.size) * S * (0.8 + Math.random() * 0.4),
+        color: pick(cols),
+        alpha: 0.9,
+        twinkle: 0.2,
+        fadePow: 1.2,
+        split: {
+          at: life * (0.72 + Math.random() * 0.1),
+          k: 3 + Math.floor(Math.random() * 3),
+          rot: Math.random() * TAU,
+          speed: R * drag * 0.26,
+          cols: crackCols,
+          size: 1.02 * S,
+          life: 0.14,
+          lifeJitter: 0.10,
+          twinkle: 0.92,
+          trailMax: 0,
+          gravity: (o.gravity === undefined ? 34 : o.gravity) * S,
+          flashR: R * 0.05,
+        },
+      });
+    }
+
+    addFlash(x, y, R * 1.1, pick(cols), 0.5);
+  }
+
   /* =====================================================================
      9. 升空礼花弹与爆炸调度
      ===================================================================== */
@@ -1840,6 +1939,8 @@
       case 'spiral': burstSpiral(x, y, spec); break;
       case 'strobe': burstStrobe(x, y, spec); break;
       case 'crossette': burstCrossette(x, y, spec); break;
+      case 'ghost': burstGhost(x, y, spec); break;
+      case 'crackle': burstCrackle(x, y, spec); break;
       case 'text': igniteText(x, y); break;
     }
   }
@@ -2214,6 +2315,9 @@
     // 新样式初亮相：五角星与旋风
     A(3.48, .72, .26, 'star', ['gold', 'champagne'], 58, 88, { duration: 1.05 });
     A(5.42, .50, .24, 'spiral', ['gold', 'champagne', 'amber'], 66, 76, { duration: 1.0, arms: 3 });
+    // v302 新造型「噼啪星」初亮相：金色小花燃尽前噼啪裂成细碎白金小点
+    A(6.68, .38, .32, 'crackle', ['gold', 'champagne', 'amber'], 82, 66, { duration: 1.05 });
+    A(6.84, .62, .31, 'crackle', ['champagne', 'gold', 'white'], 82, 66, { duration: 1.05 });
 
     // ---- 第二幕 · 圆舞（7.0–14.3s）：三拍子节奏，圆环与椭圆环交叠 ----
     A(7.00, .50, .34, 'ring', 'cyan', 118, 88, { duration: 1.15 });
@@ -2262,10 +2366,28 @@
 
     // 流光里的星尘、五角星与十字
     A(15.80, .50, .28, 'strobe', ['gold', 'champagne', 'white'], 62, 118, { duration: 1.0 });
+    // v302 新造型「幽灵星」初亮相：先隐形飞散，约 0.32 秒后突然集体亮起
+    A(15.95, .50, .30, 'ghost', ['ice', 'white', 'champagne'], 104, 92, { duration: 1.25 });
+    A(19.05, .32, .36, 'ghost', ['cyan', 'white', 'ice'], 76, 70, { duration: 1.15, igniteAt: .26 });
+    A(19.19, .68, .35, 'ghost', ['rose', 'violet', 'white'], 76, 70, { duration: 1.15, igniteAt: .26 });
     A(18.20, .50, .27, 'star', ['gold', 'white'], 62, 94, { duration: 1.05 });
     A(20.05, .50, .26, 'spiral', ['gold', 'champagne', 'amber'], 72, 84, { duration: 1.05, arms: 3, spin: 2.8 });
     A(21.35, .14, .33, 'crossette', ['gold', 'amber'], 58, 8, { inner: ['gold', 'rose'], duration: .95 });
     A(21.43, .86, .32, 'crossette', ['champagne', 'gold'], 58, 8, { inner: ['white', 'rose'], duration: .95 });
+
+    // v302 金字塔齐射：左右对称、自外向内逐排收拢抬升，引向第四幕花海
+    for (let i = 0; i < 4; i++) {
+      const t = 21.92 + i * 0.16;
+      const dx = 0.36 - i * 0.09;
+      const y = 0.45 - i * 0.038;
+      const col = i % 2 ? ['champagne', 'gold'] : ['gold', 'champagne'];
+      if (i === 3) {
+        A(t + 0.02, .50, .30, 'chrys', ['white', 'champagne', 'gold'], 96, 90, { duration: .9, twinkle: .42 });
+      } else {
+        A(t, .50 - dx, y, 'peony', col, 74 - i * 5, 64 - i * 5, { duration: .88, twinkle: .34 });
+        A(t + 0.025, .50 + dx, y, 'peony', col, 74 - i * 5, 64 - i * 5, { duration: .88, twinkle: .34 });
+      }
+    }
 
     // ---- 第四幕 · 花海（22.7–31.0s）：节奏加快，牡丹、菊花与彩虹花铺满夜空 ----
     A(22.70, .24, .39, 'peony', 'rose', 102, 86, { duration: 1.10, twinkle: .30 });
@@ -2275,6 +2397,8 @@
     A(24.15, .31, .29, 'chrys', 'cyan', 108, 98, { duration: 1.05, twinkle: .38 });
     A(24.55, .69, .31, 'peony', 'magenta', 112, 94, { duration: 1.08, twinkle: .32 });
     A(25.05, .50, .29, 'peony', 'gold', 136, 112, { inner: 'coral', duration: 1.15, twinkle: .36 });
+    // v302 花海中央的噼啪星：金红母星炸开后噼里啪啦落一地碎钻
+    A(25.36, .50, .31, 'crackle', ['gold', 'rose', 'amber'], 100, 78, { duration: 1.05 });
     A(25.45, .13, .42, 'peony', 'teal', 58, 50, { duration: .95 });
     A(25.55, .87, .41, 'peony', 'rose', 58, 50, { duration: .96 });
     A(25.80, .20, .42, 'peony', 'teal', 74, 64, { duration: .95, twinkle: .30 });
@@ -2314,6 +2438,8 @@
     A(32.80, .50, .37, 'ring', 'cyan', 78, 68, { squash: .8, duration: 1.0 });
     A(33.15, .50, .32, 'heart', ['rose', 'coral'], 122, 150, { duration: 1.20, twinkle: .38 });
     A(33.27, .50, .32, 'heart', 'gold', 56, 72, { duration: 1.32, twinkle: .35 });
+    // v302 心弦上的一朵幽灵星
+    A(33.50, .50, .29, 'ghost', ['white', 'rose', 'violet'], 96, 84, { duration: 1.25, igniteAt: .34 });
     A(33.85, .14, .42, 'peony', 'champagne', 56, 48, { duration: .95 });
     A(33.95, .86, .41, 'peony', 'rose', 56, 48, { duration: .96 });
     A(34.35, .50, .36, 'heart', ['champagne', 'white'], 64, 82, { duration: 1.05, twinkle: .40 });
@@ -2429,6 +2555,11 @@
     A(51.05, .20, .20, 'strobe', ['rose', 'white', 'champagne'], 70, 120, { duration: 1.0 });
     A(52.25, .80, .19, 'strobe', ['violet', 'white', 'cyan'], 70, 120, { duration: 1.0 });
 
+    // v302 庆祝中段：左右一对幽灵星凭空出现，中央一枚噼啪星收束
+    A(47.15, .16, .30, 'ghost', ['ice', 'white', 'cyan'], 74, 68, { duration: 1.05, igniteAt: .28 });
+    A(47.30, .84, .30, 'ghost', ['rose', 'white', 'violet'], 74, 68, { duration: 1.05, igniteAt: .28 });
+    A(50.65, .50, .27, 'crackle', ['gold', 'amber', 'champagne'], 96, 76, { duration: 1.05 });
+
     // 收束：两朵并蒂垂柳，为这一轮画上句号
     A(53.20, .34, .28, 'willow', 'gold', 120, 78, { duration: 1.1, twinkle: .42 });
     A(53.28, .66, .28, 'willow', 'champagne', 120, 78, { duration: 1.1, twinkle: .42 });
@@ -2450,6 +2581,11 @@
     state.camY = 0;
     applyWish(0);
     applySub(0);
+    // v302：长曝光会在 fx 层留下拖影，重播 / 跳转 / 回到新一轮时一并清干净
+    fxCtx.save();
+    fxCtx.setTransform(1, 0, 0, 1, 0, 0);
+    fxCtx.clearRect(0, 0, fx.width, fx.height);
+    fxCtx.restore();
   }
 
   // 镜头固定：不再上升或回落，始终停在地面视角
@@ -2463,6 +2599,7 @@
       state.time %= LOOP;
       state.cursor = 0;
       resetTransients();
+      rewindMusicForLoop();   // v302：编排一轮 56 秒、内嵌音乐 205 秒，每轮把音乐带回开头重新对齐
     }
 
     while (state.cursor < schedule.length && schedule[state.cursor].t <= state.time) {
@@ -2537,6 +2674,34 @@
     ctx.restore();
   }
 
+  // v302 动态夜空泛光：按当前爆点闪光的亮度与色相，给整片夜空（含远山、城市剪影）叠一层大范围柔光
+  function drawSkyGlow(c) {
+    if (!flashes.length) return;
+    let bx = 0, by = 0, bestA = 0, wsum = 0, wr = 0, wg = 0, wb = 0;
+    for (const f of flashes) {
+      const t = f.age / f.life;
+      if (t >= 1) continue;
+      const a = f.alpha * Math.pow(1 - t, 2.0);
+      wsum += a;
+      wr += f.color[0] * a; wg += f.color[1] * a; wb += f.color[2] * a;
+      if (a > bestA) { bestA = a; bx = f.x; by = f.y; }
+    }
+    if (wsum <= 0.02) return;
+    const col = [Math.round(wr / wsum), Math.round(wg / wsum), Math.round(wb / wsum)];
+    const amt = Math.min(0.16, 0.05 + wsum * 0.035);
+    const rad = Math.hypot(W, H) * 0.92;
+    const g = c.createRadialGradient(bx, by, 0, bx, by, rad);
+    g.addColorStop(0, rgba(col, amt));
+    g.addColorStop(0.45, rgba(col, amt * 0.42));
+    g.addColorStop(1, rgba(col, 0));
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = 1;
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    c.restore();
+  }
+
   function render() {
     const t = state.time;
     const camPx = Math.round(state.camY);
@@ -2548,11 +2713,19 @@
     // 夜空背景（镜头固定，整幅直接铺满屏幕）
     ctx.drawImage(bgCanvas, 0, (rise - camPx) * dpr, canvas.width, H * dpr, 0, 0, W, H);
     drawTwinkles(t);
+    drawSkyGlow(ctx);
 
     // 清空并绘制烟花图层（fx 画布与屏幕等高）
     fxCtx.save();
     fxCtx.setTransform(1, 0, 0, 1, 0, 0);
-    fxCtx.clearRect(0, 0, fx.width, fx.height);
+    if (state.time >= LONG_EXPOSURE_FROM) {
+      // v302 长曝光：不清屏，每帧只把旧光按比例抹淡（destination-out），火星在夜空里拖出绵长光带
+      fxCtx.globalCompositeOperation = 'destination-out';
+      fxCtx.fillStyle = 'rgba(0,0,0,0.105)';
+      fxCtx.fillRect(0, 0, fx.width, fx.height);
+    } else {
+      fxCtx.clearRect(0, 0, fx.width, fx.height);
+    }
     fxCtx.restore();
     fxCtx.setTransform(dpr, 0, 0, dpr, 0, rise * dpr);
     fxCtx.globalCompositeOperation = 'lighter';
@@ -2635,6 +2808,30 @@
   /* ---------- 背景音乐：可开关；浏览器拦截自动播放时，首次交互后自动补播 ---------- */
   const music = { enabled: false, pending: false };
 
+  /* v302 音频主时钟：音乐开启且真的在播时，用 bgm.currentTime 的增量推进画面，
+     保证 56 秒编排与音乐严格对拍；静音 / 被浏览器拦截时自动退回墙钟（state.time += dt）。 */
+  let audioClockLast = -1;
+
+  function audioDriving() {
+    return !!(music.enabled && !music.pending && bgm.src && !bgm.paused && !bgm.seeking && bgm.readyState >= 2);
+  }
+
+  // 把音乐对齐到画面当前进度（秒），用于中途开音乐 / 暂停恢复 / 跳转
+  function seekBgmTo(t) {
+    audioClockLast = -1;
+    if (!bgm.src) return;
+    const target = clamp(Number(t) || 0, 0, Math.max(0, LOOP - 0.05));
+    try { bgm.currentTime = target; } catch (err) { /* 音频尚未就绪时忽略 */ }
+  }
+
+  // 画面每轮回绕到 0 秒时，音乐也回到开头（内嵌音乐整首 205 秒，编排一轮 56 秒）
+  function rewindMusicForLoop() {
+    audioClockLast = -1;
+    if (!music.enabled || !bgm.src) return;
+    try { bgm.currentTime = 0; } catch (err) {}
+    if (state.playing && bgm.paused && !music.pending) tryPlayMusic();
+  }
+
   function setupBgmSource() {
     bgm.volume = 0.72;
     const holder = document.getElementById('bgmData');
@@ -2666,6 +2863,9 @@
 
   function tryPlayMusic() {
     if (!music.enabled || !bgm.src) return;
+    // v302：从暂停 / 静音切过来时，先把音乐对齐到画面当前时刻再播，避免从 0 秒起播而画面已在半途
+    if (bgm.paused) seekBgmTo(state.time);
+    else audioClockLast = -1;
     let p;
     try {
       p = bgm.play();
@@ -2680,6 +2880,9 @@
           music.pending = false;
           updateMusicUI();
         }
+        // v302：起播瞬间若与画面差了小半拍，起播后再校正一次
+        if (Math.abs(bgm.currentTime - state.time) > 0.35) seekBgmTo(state.time);
+        else audioClockLast = -1;
       }).catch(() => {
         if (music.enabled && state.playing) {
           music.pending = true;
@@ -2693,6 +2896,7 @@
   }
 
   function pauseMusic() {
+    audioClockLast = -1;
     try {
       if (!bgm.paused) bgm.pause();
     } catch (err) { /* 忽略音频尚未就绪 */ }
@@ -2772,7 +2976,30 @@
     if (dt > 0.05) dt = 0.05; // 切换标签页或卡顿后避免时间跳跃
     if (dt < 0) dt = 0;
 
-    step(dt);
+    // v302：页面切到后台时暂停推进（与 visibilitychange 里暂停音乐配套），回来从原处继续
+    if (document.hidden) {
+      state.lastTs = 0;
+      state.raf = requestAnimationFrame(frame);
+      return;
+    }
+
+    // v302 音频主时钟：音乐正在播时改用音频真实步长推进，烟花与鼓点严格对齐
+    if (audioDriving()) {
+      const at = bgm.currentTime;
+      if (audioClockLast >= 0) {
+        let d = at - audioClockLast;
+        if (d < -0.2) d = at;             // 音频回绕（重播 / 新一轮）→ 按音频当前时刻走
+        if (d >= 0 && d <= 0.5) dt = d;   // 异常跳变（如卡顿）则退回墙钟步长
+      }
+      audioClockLast = at;
+    } else {
+      audioClockLast = -1;
+    }
+
+    // 一帧跨过多个 0.05 秒时拆成小步，粒子物理步长仍 ≤ 0.05
+    let steps = 1, each = dt;
+    if (dt > 0.05) { steps = Math.min(8, Math.ceil(dt / 0.05)); each = dt / steps; }
+    for (let s = 0; s < steps; s++) step(each);
     render();
     if (state.playing) state.raf = requestAnimationFrame(frame);
   }
@@ -2786,6 +3013,7 @@
     state.lastTs = 0;
     state.lastSecond = -1;
     state.lastProgress = -1;
+    audioClockLast = -1;
     try {
       if (bgm.src) bgm.currentTime = 0;   // 重播时音乐从头开始
     } catch (err) { /* 音频尚未就绪时忽略 */ }
@@ -2811,6 +3039,7 @@
     while (state.time < end) step(Math.min(dt, end - state.time + 1e-6));
 
     setPlaying(false);
+    if (music.enabled) seekBgmTo(state.time);   // v302：跳转时音乐同步到同一时刻
     updateHud(true);
     render();
   }
@@ -3005,6 +3234,19 @@
     },
     get streams() {
       return { flow: streams.length, sparks: particles.length, rockets: rockets.length };
+    },
+    // v302 调试：长曝光阶段与时钟状态（测试 / 排查对拍问题用）
+    get fxMode() { return state.time >= LONG_EXPOSURE_FROM ? 'long-exposure' : 'clean'; },
+    get clock() {
+      return {
+        audioDriving: audioDriving(),
+        audioLast: audioClockLast,
+        hidden: document.hidden,
+        bgmPaused: bgm.paused,
+        bgmTime: bgm.currentTime || 0,
+        time: state.time,
+        drift: (bgm.paused || !music.enabled) ? null : Math.abs((bgm.currentTime || 0) - state.time),
+      };
     },
     // 调试：在空场里单独放一枚指定造型的烟花，用于检查样式
     burst: (type, o) => {
