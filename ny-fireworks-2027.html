@@ -479,6 +479,12 @@
     ice:       [196, 232, 255],
     azure:     [96, 170, 255],
     sky:       [156, 208, 255],
+    // v306：补足中间色相——黄绿/翠绿/宝蓝/靛紫/品红，让“暖金+粉白”之外有真正的绿、蓝、紫
+    lime:      [176, 244, 96],
+    emerald:   [64, 226, 150],
+    sapphire:  [84, 132, 255],
+    indigo:    [134, 118, 255],
+    fuchsia:   [255, 92, 224],
   };
 
   // v304：弹径（寸）驱动的物理参数倍率——大口径星数更多、爆径更大、星体更粗、闪光更猛、尾迹更密
@@ -489,7 +495,7 @@
   };
 
   // v304：光效后处理参数（亮部降采样 → 轻模糊 → 加色叠回）
-  const BLOOM = { strength: 0.9, blur: 3.0, down: 4 };
+  const BLOOM = { strength: 0.82, blur: 3.0, down: 4 };   // v306：0.9 → 0.82，减轻加色叠回后的泛白
 
   /* =====================================================================
      2. 工具函数
@@ -546,7 +552,8 @@
 
   function colorList(c) {
     const names = Array.isArray(c) ? c : [c];
-    return names.map((n) => COLORS[n] || COLORS.gold);
+    // v306：除调色板名字外，也接受直接给出的 RGB 数组（如齐射的 hslToRgb 渐变色），此前数组会被当成名字而回落成金色
+    return names.map((n) => (Array.isArray(n) ? n : (COLORS[n] || COLORS.gold)));
   }
 
   /* =====================================================================
@@ -638,11 +645,12 @@
     sprite.width = sprite.height = 64;
     const c = sprite.getContext('2d');
     const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, 'rgba(255,255,255,0.92)');
-    g.addColorStop(0.07, 'rgba(255,255,255,0.82)');
-    g.addColorStop(0.17, rgba(color, 0.88));
-    g.addColorStop(0.40, rgba(color, 0.34));
-    g.addColorStop(0.72, rgba(color, 0.085));
+    // v306 色彩：缩小白芯占比、提前交回本色——光晕主体由颜色主导，叠加变密时不再一片泛白
+    g.addColorStop(0, 'rgba(255,255,255,0.58)');
+    g.addColorStop(0.055, 'rgba(255,255,255,0.30)');
+    g.addColorStop(0.15, rgba(color, 0.94));
+    g.addColorStop(0.42, rgba(color, 0.36));
+    g.addColorStop(0.74, rgba(color, 0.09));
     g.addColorStop(1, rgba(color, 0));
     c.fillStyle = g;
     c.fillRect(0, 0, 64, 64);
@@ -674,10 +682,34 @@
     coreSprite = s;
     return s;
   }
-  function drawCore(c, x, y, radius, alpha) {
+  // v306：带色星芯——中心仍是一点白热，但外圈迅速回到粒子本色（按 5bit 量化颜色缓存，彩虹星也最多 260 张）
+  const coreTintCache = new Map();
+  function getCoreTint(color) {
+    const qr = (color[0] >> 3) << 3, qg = (color[1] >> 3) << 3, qb = (color[2] >> 3) << 3;
+    const key = (qr << 16) | (qg << 8) | qb;
+    let spr = coreTintCache.get(key);
+    if (spr) return spr;
+    if (coreTintCache.size > 260) return null;
+    spr = document.createElement('canvas');
+    spr.width = spr.height = 32;
+    const c = spr.getContext('2d');
+    const qc = [qr, qg, qb];
+    const g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,255,255,0.92)');
+    g.addColorStop(0.26, rgba(qc, 0.92));
+    g.addColorStop(0.55, rgba(qc, 0.46));
+    g.addColorStop(0.82, rgba(qc, 0.07));
+    g.addColorStop(1, rgba(qc, 0));
+    c.fillStyle = g;
+    c.fillRect(0, 0, 32, 32);
+    coreTintCache.set(key, spr);
+    return spr;
+  }
+  function drawCore(c, x, y, radius, alpha, color) {
     if (alpha <= 0.004 || radius <= 0) return;
+    const spr = (color && getCoreTint(color)) || getCoreSprite();
     c.globalAlpha = Math.min(1, alpha);
-    c.drawImage(getCoreSprite(), x - radius, y - radius, radius * 2, radius * 2);
+    c.drawImage(spr, x - radius, y - radius, radius * 2, radius * 2);
   }
 
   // 用历史轨迹点画出由暗到亮的弧形拖尾
@@ -1572,13 +1604,21 @@
       a *= 1 - p.twinkle * (1 - tw * tw);
     }
     if (a <= 0.006) return;
-    const ember = t > 0.64;                       // v304：末段色温滑向余烬色
-    const col = ember ? (p.ember || p.color) : p.color;
+    // v306 色彩：余烬偏色推迟到生命最后 22% 且只混 50%——长寿命弹（蓝瀑/垂柳/蒲公英）大半程保持本色
+    const ek = t > 0.78 ? clamp((t - 0.78) / 0.22, 0, 1) * 0.5 : 0;
+    let col = p.color;
+    if (ek > 0 && p.ember) {
+      col = [
+        Math.round(lerp(p.color[0], p.ember[0], ek)),
+        Math.round(lerp(p.color[1], p.ember[1], ek)),
+        Math.round(lerp(p.color[2], p.ember[2], ek)),
+      ];
+    }
     if (p.trail && p.trail.length > 1) {
       strokeTrail(c, p.trail, p.x, p.y, p.css, p.trailWidth, a * 0.68);
     }
-    drawGlow(c, p.x, p.y, p.size * 4.2, col, a);
-    drawCore(c, p.x, p.y, p.size * 1.65, a * (ember ? 0.34 : 0.92));   // 白热星芯
+    drawGlow(c, p.x, p.y, p.size * 4.0, col, a);
+    drawCore(c, p.x, p.y, p.size * 1.35, a * (ek > 0.3 ? 0.36 : 0.78), col);   // v306：带色星芯
   }
 
   /* =====================================================================
@@ -2523,7 +2563,7 @@
       this.vx = 0;
       this.vy = 0;
       this.emitClock = 0;
-      this.color = COLORS[spec.trail || 'champagne'] || COLORS.champagne;
+      this.color = spec.trailColor || COLORS[spec.trail || 'champagne'] || COLORS.champagne;   // v306：齐射弹用本色尾焰
     }
 
     update(dt) {
@@ -2589,11 +2629,61 @@
     }
   }
 
+  // v306 齐射造型（salvo）：同一时刻 N 发礼花弹从岸线紧凑炮位扇形升空，落点排成拱弧（arc > 0：展翼）或 V 字（arc < 0）
+  //   · 色相自左向右渐变 hue → hue + hueSpan，弹道尾焰与星体同色（trailColor）
+  //   · kinds 指定每发造型（按 i 轮换），rainbowEvery 让每隔几发用七彩光环牡丹
+  const salvoLog = [];
+  function launchSalvo(spec) {
+    const n = Math.max(3, Math.round(spec.count === undefined ? 9 : spec.count));
+    const cx = spec.x === undefined ? 0.5 : spec.x;
+    const span = spec.span === undefined ? 0.86 : spec.span;
+    const cy = spec.y === undefined ? 0.36 : spec.y;
+    const arc = spec.arc === undefined ? 0.14 : spec.arc;
+    const hue0 = spec.hue === undefined ? 190 : spec.hue;
+    const hueSpan = spec.hueSpan === undefined ? 300 : spec.hueSpan;
+    const kinds = spec.kinds || ['peony', 'dahlia'];
+    const dur = spec.duration === undefined ? 1.15 : spec.duration;
+    const r0 = spec.radius === undefined ? 86 : spec.radius;
+    const c0 = spec.starCount === undefined ? 72 : spec.starCount;
+    const spread0 = spec.spread0 === undefined ? 0.55 : spec.spread0;
+    const pow = spec.pow === undefined ? 1.6 : spec.pow;
+    const log = { count: n, arc, span, cy, hue0, hueSpan, shells: [] };
+    for (let i = 0; i < n; i++) {
+      const u = n === 1 ? 0.5 : i / (n - 1);
+      const wing = Math.pow(Math.abs(u - 0.5) * 2, pow);        // 0 中央 → 1 两翼
+      const bx = clamp(cx + (u - 0.5) * span, 0.04, 0.96);
+      const by = clamp(cy + arc * wing, 0.10, 0.62);
+      const lx = cx + (u - 0.5) * span * spread0;               // 炮位收拢：外侧弹斜向外射，整排呈扇形弹道
+      const hue = hue0 + hueSpan * u;
+      const c1 = hslToRgb(hue % 360, 0.94, 0.62);
+      const c2 = hslToRgb((hue + 26) % 360, 0.92, 0.72);
+      const kind = kinds[i % kinds.length];
+      const scale = 0.82 + 0.30 * (1 - wing);                   // 中央略大、两翼略小
+      const opt = {
+        type: kind, x: bx, y: by, color: [c1, c2],
+        radius: r0 * scale, count: c0 * scale,
+        duration: dur, fromX: lx, trailColor: c1,
+        depth: 0.9 + 0.18 * (1 - wing),
+        inner: spec.inner === undefined ? ['white', 'gold'] : spec.inner,
+        twinkle: spec.twinkle === undefined ? 0.32 : spec.twinkle,
+      };
+      if (spec.size !== undefined) opt.size = spec.size;
+      if ((kind === 'peony' || kind === 'chrys') && spec.rainbowEvery && (i % spec.rainbowEvery) === 1) opt.rainbow = spec.rainbow === undefined ? true : spec.rainbow;
+      if ((kind === 'peony' || kind === 'chrys') && spec.sphere) opt.sphere = true;
+      rockets.push(new Rocket(opt));
+      log.shells.push({ x: bx, y: by, lx, kind, hue });
+    }
+    salvoLog.push(log);
+    if (salvoLog.length > 6) salvoLog.shift();
+  }
+
   function launch(spec) {
     // v304：地面喷泉不走升空段，到点直接从地平线多点喷出
     if (spec.type === 'fountain') { burstFountain(spec.x * W, layout.horizon + 2, spec); return; }
     // v305：垂直枪弹（comets）同样直接从水面/阵地发射，不走升空段
     if (spec.type === 'comets') { burstComets(spec.x * W, layout.horizon + 2, spec); return; }
+    // v306：齐射造型（salvo）一次放出一整排礼花弹
+    if (spec.type === 'salvo') { launchSalvo(spec); return; }
     rockets.push(new Rocket(spec));
   }
 
@@ -3141,7 +3231,7 @@
      ===================================================================== */
   const schedule = [];
   // v304：编排统计（新弹型 / 左右斜射 / 口径 / 球壳 / 喷泉），供测试与排查
-  const showStats = { types: {}, angles: { left: 0, right: 0 }, calibers: {}, spheres: 0, fountains: 0, total: 0, center: 0, zoneL: 0, zoneR: 0, low: 0 };
+  const showStats = { types: {}, angles: { left: 0, right: 0 }, calibers: {}, spheres: 0, fountains: 0, total: 0, center: 0, zoneL: 0, zoneR: 0, low: 0, salvoShells: 0 };
   function at(t, spec) {
     const ty = spec.type;
     showStats.types[ty] = (showStats.types[ty] || 0) + 1;
@@ -3149,6 +3239,7 @@
     if (spec.caliber) showStats.calibers[spec.caliber] = (showStats.calibers[spec.caliber] || 0) + 1;
     if (spec.sphere) showStats.spheres++;
     if (ty === 'fountain') showStats.fountains++;
+    if (ty === 'salvo') showStats.salvoShells += (spec.count || 9);   // v306：齐射造型的礼花弹总数
     // v305：去中心化统计——中心（|x-0.5|<0.07）/ 左右分区 / 低空沿岸带（不含地面喷泉）
     if (ty !== 'digit' && ty !== 'text') {
       const xx = spec.x === undefined ? 0.5 : spec.x;
@@ -3161,8 +3252,36 @@
     }
     schedule.push({ t, run: () => launch(spec) });
   }
+  // v306：色彩轮换——把一部分“暖金/粉白”的大朵花换成高饱和彩色组合（每 3 朵留 1 朵原色作主花），结果可复现；
+  //       只作用于半径 ≥ 70 的花型大弹；低空小花 / 喷泉 / 数字 / 文字 / 齐射 / 已写成冷色名字的弹都不动
+  const VIVID_GENERIC = { gold: 1, champagne: 1, white: 1, amber: 1, rose: 1, coral: 1, magenta: 1 };
+  const VIVID_TYPES = { peony: 1, chrys: 1, dahlia: 1, ring: 1, spiral: 1, crossette: 1, star: 1, leaves: 1 };
+  const VIVID_SETS = [
+    ['emerald', 'lime', 'teal'],
+    ['sapphire', 'azure', 'sky'],
+    ['cyan', 'teal', 'white'],
+    ['fuchsia', 'violet', 'indigo'],
+    ['lime', 'cyan', 'emerald'],
+    ['indigo', 'sapphire', 'violet'],
+    ['teal', 'cyan', 'lime'],
+    ['emerald', 'sky', 'white'],
+    ['magenta', 'fuchsia', 'sapphire'],
+    ['gold', 'fuchsia', 'cyan'],
+    ['violet', 'fuchsia', 'coral'],
+    ['lime', 'gold', 'emerald'],
+  ];
+  let vividI = 0;
+  function vividColor(type, color, radius) {
+    if (!VIVID_TYPES[type] || (radius || 0) < 70) return color;
+    const generic = (typeof color === 'string' && VIVID_GENERIC[color]) || (Array.isArray(color) && color.length > 0 && color.every((c) => VIVID_GENERIC[c]));
+    if (!generic) return color;
+    const k = vividI++;
+    if (k % 3 === 0) return color;
+    return VIVID_SETS[(k * 5) % VIVID_SETS.length];
+  }
   // 简写：落点 (x, y 为屏幕比例) + 造型 + 配色 + 半径 + 粒子数 + 可选参数
   function A(t, x, y, type, color, radius, count, extra) {
+    color = vividColor(type, color, radius);
     at(t, Object.assign({ x, y, type, color, radius, count, duration: 1.12 }, extra || {}));
   }
 
@@ -3231,19 +3350,15 @@
     A(7.95, .80, .40, 'ring', 'rose', 80, 76, { squash: .72, duration: 1.05 });
     A(8.07, .20, .38, 'ring', 'teal', 82, 76, { squash: .72, duration: 1.08 });
     A(8.50, .32, .28, 'spiral', ['cyan', 'teal'], 70, 82, { duration: 1.0, arms: 3 });
-    A(8.85, .08, .46, 'peony', 'cyan', 56, 48, { duration: .95 });
-    A(8.95, .92, .45, 'peony', 'rose', 56, 48, { duration: .96 });
-    A(9.15, .70, .31, 'ring', 'gold', 122, 92, { duration: 1.20 });
-    A(9.19, .66, .32, 'ring', 'crimson', 72, 66, { duration: 1.24 });
-    A(9.62, .34, .31, 'peony', 'rose', 62, 54, { duration: 1.0, angle: 20, depth: .9 });
-    A(9.70, .66, .30, 'peony', 'gold', 62, 54, { duration: 1.02, angle: -20, depth: 1.12 });
-    A(10.05, .22, .37, 'peony', ['gold', 'rose'], 90, 76, { inner: 'champagne', duration: 1.08 });
+    // v306 齐射造型①·彩虹展翼：9 发从收拢的岸线炮位扇形升空，同时炸成中央高、两翼低的拱弧，色相自左向右青→蓝→紫→玫→橙渐变
+    A(8.42, .50, .30, 'salvo', 'white', 86, 9, { count: 9, span: .86, arc: .15, hue: 188, hueSpan: 300, kinds: ['peony', 'chrys'], inner: ['white', 'gold'], rainbowEvery: 3, duration: 1.06, starCount: 76, spread0: .48 });
+    A(10.30, .13, .245, 'peony', ['gold', 'rose'], 76, 64, { inner: 'champagne', duration: 1.06 });
     // 金白王冠菊（主秀一）：略偏左的高空大花，两侧小菊与低空喷泉呼应
     A(10.45, .44, .27, 'crown', ['white', 'champagne', 'gold'], 150, 150, { duration: 1.30 });
-    A(10.45, .13, .40, 'peony', 'gold', 54, 46, { duration: .95 });
-    A(10.55, .88, .39, 'peony', 'champagne', 54, 46, { duration: .96 });
-    A(10.16, .82, .28, 'dahlia', ['gold', 'amber', 'champagne'], 104, 72, { duration: 1.08, sphere: true });
-    A(10.26, .17, .33, 'spiral', ['violet', 'rose'], 66, 76, { duration: 1.0, arms: 4 });
+    A(10.56, .10, .285, 'peony', 'gold', 52, 44, { duration: .95 });
+    A(10.68, .90, .225, 'peony', 'champagne', 52, 44, { duration: .95 });
+    A(10.34, .855, .205, 'dahlia', ['gold', 'amber', 'champagne'], 90, 64, { duration: 1.06, sphere: true });
+    A(10.10, .125, .30, 'spiral', ['violet', 'rose'], 58, 70, { duration: 1.0, arms: 4 });
     A(10.98, .18, .0, 'fountain', ['gold', 'champagne'], 0, 62, { spread: .14, lift: .85 });
     // 蓝色光瀑穹顶（主秀二，约 3 秒）：两侧粉白菊与低空花带陪衬（参考视频 11.2–14.4s）
     A(11.10, .47, .28, 'waterfall', ['azure', 'azure', 'sky', 'cyan', 'ice'], 212, 216, { inner: 'rose', duration: 1.22 });
@@ -3383,38 +3498,24 @@
     A(30.88, .90, .45, 'peony', 'violet', 52, 46, { duration: .92 });
     A(30.95, .30, .33, 'peony', 'champagne', 72, 62, { duration: 1.0 });
 
-    // ---- 第五幕 · 心弦（31.35–35.8s）：蝴蝶双飞、玫瑰与金色心形（参考视频 37.5s）----
+    // ---- 第五幕 · 心弦（31.35–35.8s）：蝴蝶双飞、玫瑰与金色心形 → 冷色 V 字齐射收束（参考视频 37.5s）----
     A(31.35, .26, .34, 'heart', ['rose', 'magenta'], 96, 112, { duration: 1.20, twinkle: .35 });
     A(31.40, .72, .31, 'butterfly', ['magenta', 'rose', 'violet'], 106, 124, { duration: 1.2, body: ['gold', 'champagne'] });
     A(31.68, .10, .35, 'peony', 'rose', 54, 46, { duration: .95 });
     A(31.74, .90, .34, 'peony', 'champagne', 54, 46, { duration: .96 });
     A(31.90, .42, .25, 'star', ['gold', 'champagne'], 62, 94, { duration: 1.02 });
     A(31.95, .18, .0, 'fountain', ['rose', 'champagne', 'white'], 0, 74, { spread: .18, lift: .9 });
-    A(32.05, .16, .41, 'heart', 'rose', 68, 88, { duration: 1.10, twinkle: .30 });
-    A(32.19, .84, .40, 'heart', ['gold', 'champagne'], 68, 88, { duration: 1.14, twinkle: .30 });
-    A(32.35, .32, .30, 'butterfly', ['rose', 'coral', 'gold'], 88, 100, { duration: 1.16, body: ['white', 'champagne'] });
+    A(31.92, .15, .42, 'heart', 'rose', 66, 86, { duration: 1.06, twinkle: .30 });
+    A(31.97, .85, .41, 'heart', ['gold', 'champagne'], 66, 86, { duration: 1.06, twinkle: .30 });
+    A(31.72, .33, .29, 'butterfly', ['rose', 'coral', 'gold'], 88, 100, { duration: 1.16, body: ['white', 'champagne'] });
     A(32.38, .86, .37, 'leaves', ['rose', 'coral', 'gold'], 84, 52, { duration: 1.2 });
     A(32.46, .14, .37, 'leaves', ['violet', 'rose', 'champagne'], 84, 52, { duration: 1.22 });
-    A(32.55, .24, .35, 'spiral', ['rose', 'gold'], 56, 74, { duration: .96, arms: 3 });
-    A(32.63, .76, .34, 'spiral', ['magenta', 'violet'], 56, 74, { duration: .96, arms: 3 });
-    A(32.80, .40, .36, 'ring', 'cyan', 76, 66, { squash: .8, duration: 1.0 });
-    A(33.02, .72, .27, 'horsetail', ['rose', 'magenta'], 128, 40, { duration: 1.24 });
-    A(33.15, .30, .33, 'heart', ['rose', 'coral'], 108, 130, { duration: 1.20, twinkle: .38 });
-    A(33.27, .30, .32, 'heart', 'gold', 50, 64, { duration: 1.32, twinkle: .35 });
-    A(33.50, .62, .29, 'ghost', ['white', 'rose', 'violet'], 94, 82, { duration: 1.25, igniteAt: .34 });
-    A(33.70, .38, .32, 'peony', 'rose', 66, 56, { duration: 1.0, angle: 24, depth: 1.12 });
-    A(33.80, .62, .31, 'peony', 'gold', 66, 56, { duration: 1.02, angle: -24, depth: 1.0 });
-    A(33.85, .10, .42, 'peony', 'champagne', 56, 48, { duration: .95 });
-    A(33.95, .90, .41, 'peony', 'rose', 56, 48, { duration: .96 });
-    A(34.15, .44, .27, 'crossette', ['rose', 'magenta'], 76, 10, { inner: ['gold', 'champagne'], duration: .95 });
-    A(34.35, .74, .36, 'heart', ['champagne', 'white'], 62, 80, { duration: 1.05, twinkle: .40 });
-    A(34.42, .24, .30, 'pistil', ['rose', 'gold'], 90, 82, { inner: 'champagne', duration: 1.12, sphere: true });
-    A(34.50, .54, .30, 'peony', ['rose', 'violet'], 82, 70, { duration: 1.0 });
-    A(34.72, .30, .44, 'peony', 'violet', 58, 50, { duration: .95 });
-    A(34.80, .70, .43, 'peony', 'rose', 58, 50, { duration: .96 });
-    A(34.95, .56, .25, 'strobe', ['champagne', 'white', 'rose'], 62, 112, { duration: .95 });
-    A(35.02, .34, .26, 'spider', ['white', 'ice', 'rose'], 116, 46, { duration: 1.05 });
-    A(35.15, .66, .33, 'heart', ['rose', 'gold'], 92, 110, { duration: 1.1, twinkle: .4 });
+    A(32.10, .24, .35, 'spiral', ['rose', 'gold'], 56, 74, { duration: .96, arms: 3 });
+    A(32.18, .76, .34, 'spiral', ['magenta', 'violet'], 56, 74, { duration: .96, arms: 3 });
+    A(33.85, .10, .52, 'peony', 'champagne', 54, 46, { duration: .95 });
+    A(33.95, .90, .53, 'peony', 'rose', 54, 46, { duration: .96 });
+    // v306 齐射造型②·冷色 V 字：7 发从中央炮位向两翼扇形升空，落点排成 V 字（两翼高、中间低），色相自左向右青绿→蓝→靛紫→玫红
+    A(33.86, .50, .40, 'salvo', 'white', 78, 7, { count: 7, span: .80, arc: -.12, hue: 168, hueSpan: 192, kinds: ['chrys', 'dahlia'], inner: ['white', 'ice'], rainbowEvery: 2, duration: 1.06, starCount: 68, spread0: .42 });
     lowFlower(31.20, .06, 'peony', 'rose', 44, 36);
     lowFlower(31.26, .94, 'peony', 'gold', 44, 36);
     lowFlower(33.20, .08, 'strobe', ['rose', 'white', 'champagne'], 40, 60);
@@ -4458,6 +4559,12 @@
     // v305：底图信息（山川湖泊前景 / 湖岸灯带 / 桥 / 灯斑）
     get scene() {
       return Object.assign({ horizon: Math.round(layout.horizon), horizonRatio: +(layout.horizon / H).toFixed(3), winLayer: !!winLayer }, sceneMeta);
+    },
+    // v306：调色板名字（测试 / 调试用）
+    get palette() { return Object.keys(COLORS); },
+    // v306：齐射造型记录（布局 / 每发落点 / 色相 / 造型），供测试与排查
+    get salvos() {
+      return salvoLog.map((g) => ({ count: g.count, arc: g.arc, span: g.span, cy: g.cy, hue0: g.hue0, hueSpan: g.hueSpan, shells: g.shells.map((h) => ({ x: +h.x.toFixed(3), y: +h.y.toFixed(3), lx: +h.lx.toFixed(3), kind: h.kind, hue: Math.round(h.hue) })) }));
     },
     // v304：升空中的礼花弹（检查多角度发射的起点 / 落点 / 纵深）
     get rockets() {
