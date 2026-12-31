@@ -11,7 +11,10 @@
  *       火树银花 firetree —— 金色树干向上抽出、分出扇形枝条、枝头绽开银白小花
  *       多联爆炸 multi    —— 主爆之后 7 枚子弹向四周飞出、分两波依次炸开
  *   · 限时彩蛋：北京时间 2026-12-31 00:00 ～ 2027-01-06 00:00（与星宠元旦词会同窗口）
+ *   · v301：月亮热区 —— 点击背景图里的月亮不开粒子，改为在新标签页打开独立烟花秀
+ *       ny-fireworks-2027.html（默认静音，音乐按钮 / M 键可手动开启），仍受活动窗口限制
  * 对外接口：window.NYFireworks { mount, unmount, inWindow, trigger, burst, state, SPOTS }
+ *   trigger('moon') 窗口内返回 'ny-fireworks-2027.html'（已打开新标签页），窗口外返回 null
  * ========================================================================== */
 (function () {
   'use strict';
@@ -68,7 +71,9 @@
       { type: 'multi', palette: ['cyan', 'teal', 'white', 'violet', 'rose'], radius: 68 },
       { type: 'chrys', color: ['cyan', 'teal', 'white'], radius: 76, count: 80 },
       { type: 'multi', palette: ['ice', 'cyan', 'champagne', 'rose', 'violet'], radius: 68 }
-    ] }
+    ] },
+    /* v301：月亮 —— 不开粒子，点击在新标签页打开独立跨年烟花秀（坐标取背景图月亮中心实测值） */
+    { id: 'moon', x: 801, y: 157, r: 92, href: 'ny-fireworks-2027.html', dim: ['gold', 'champagne', 'ice'], plans: [] }
   ];
 
   var COLORS = {
@@ -1060,7 +1065,15 @@
     return spec;
   }
 
+  /* v301：月亮热区 → 新标签页打开独立烟花秀页（不传 opener，防弹窗拦截需在 click 内同步调用） */
+  function openShow(spot) {
+    if (!spot || !spot.href || !inWindow()) return false;
+    try { window.open(spot.href, '_blank', 'noopener,noreferrer'); } catch (e) {}
+    return true;
+  }
+
   function launchSpot(spot) {
+    if (!spot || !spot.plans || !spot.plans.length) return null;
     if (!ctx || !W || !H) return null;
     if (!inWindow()) return null;
     var plan = nextPlan(spot);
@@ -1115,13 +1128,14 @@
         var b = document.createElement('button');
         b.type = 'button';
         b.className = 'ny-fw-hot';
-        b.setAttribute('aria-label', '放烟花');
+        b.setAttribute('aria-label', spot.href ? '看跨年烟花秀' : '放烟花');
         b.setAttribute('tabindex', '-1');
         b.setAttribute('data-fw', spot.id);
         b.addEventListener('click', function (e) {
           e.preventDefault();
           e.stopPropagation();
           if (!inWindow()) return;
+          if (spot.href) { openShow(spot); return; }
           launchSpot(SPOTS[idx]);
         });
         hotsEl.appendChild(b);
@@ -1212,6 +1226,7 @@
       for (var i = 0; i < SPOTS.length; i++) if (SPOTS[i].id === spotIdOrIndex) { s = SPOTS[i]; break; }
     }
     if (!s) return null;
+    if (s.href) return openShow(s) ? s.href : null;
     if (!host) return null;
     return launchSpot(s);
   }
