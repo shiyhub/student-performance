@@ -144,7 +144,11 @@
         '<span class="pm-date">' + pEsc(fmtTime(n.created_at)) + '</span></div>' +
         '<div class="pm-body">' + pEsc(n.content) + '</div>' +
         '<div class="pm-foot">' +
-          (Number(n.xp_award) > 0 ? '<span class="pm-xp">+' + Number(n.xp_award) + ' 星光</span>' : '<span></span>') +
+          (Number(n.xp_award) > 0
+            ? '<span class="pm-xp">+' + Number(n.xp_award) + ' 星光' +
+              (({ de: ' · 德育', zhi: ' · 智育', ti: ' · 体育', mei: ' · 美育', lao: ' · 劳育' })[n.xp_dim] || '') +
+              '</span>'
+            : '<span></span>') +
           '<button type="button" class="pm-del-btn" data-act="ask">删除</button>' +
         '</div>' +
         '<div class="pm-confirm" hidden><span>确定删除这张纸条？</span>' +

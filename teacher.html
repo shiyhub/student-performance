@@ -1485,6 +1485,14 @@ addEventListener('DOMContentLoaded', function () {
           </span>
           <label for="prXp">星光加分</label>
           <input class="input" id="prXp" type="number" min="0" max="1000" step="1" value="0" style="width:96px;" title="0 即不加分；沿用现有星光规则写入 xp_log">
+          <label for="prDim">加分维度</label>
+          <select class="input" id="prDim" disabled style="max-width:136px;" title="计入哪个五维（同时写五维雷达与星光账单）；加分为 0 时不可选">
+            <option value="de" selected>德 · 德育</option>
+            <option value="zhi">智 · 智育</option>
+            <option value="ti">体 · 体育</option>
+            <option value="mei">美 · 美育</option>
+            <option value="lao">劳 · 劳育</option>
+          </select>
         </div>
         <div style="margin:10px 0 8px;">
           <div class="pr-row-head"><b>选择学生（可多选）</b>

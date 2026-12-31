@@ -7395,6 +7395,14 @@ function prFmt(iso) {
   return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
 function prRoleLabel(role) { return role === 'anonymous_classmate' ? '来自匿名同学' : '来自老师'; }
+const PR_DIM_LABEL = { de: '德育', zhi: '智育', ti: '体育', mei: '美育', lao: '劳育' };
+function prSyncDimState() {
+  const xpInput = prEl('prXp'), dimSel = prEl('prDim');
+  if (!xpInput || !dimSel) return;
+  const hasXp = Number(xpInput.value) > 0;
+  dimSel.disabled = !hasXp;
+  dimSel.style.opacity = hasXp ? '' : '0.55';
+}
 
 async function prLoadClasses() {
   const sel = prEl('prClass');
@@ -7489,7 +7497,12 @@ async function prLoadHistory() {
       '<div class="pr-hist-head"><b>' + esc(title) + '</b>' +
         '<div class="pr-hist-meta">' +
           '<span class="pr-badge ' + roleCls + '">' + esc(prRoleLabel(n.sender_role)) + '</span>' +
-          (Number(n.xp_award) > 0 ? '<span class="pr-badge xp">+' + Number(n.xp_award) + ' 星光/人</span>' : '') +
+          (Number(n.xp_award) > 0
+            ? '<span class="pr-badge xp">+' + Number(n.xp_award) + ' 星光/人</span>' +
+              (n.xp_dim && PR_DIM_LABEL[n.xp_dim]
+                ? '<span class="pr-badge" style="color:' + ((typeof DIM_META !== 'undefined' && DIM_META[n.xp_dim] && DIM_META[n.xp_dim].color) || '#2e86de') + ';border-color:currentColor;">' + PR_DIM_LABEL[n.xp_dim] + '</span>'
+                : '')
+            : '') +
           (revoked ? '<span class="pr-badge revoked">已撤回</span>' : '') +
           '<span>' + esc(prFmt(n.created_at)) + '</span>' +
           (revoked ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-act="revoke">撤回</button>') +
@@ -7508,6 +7521,7 @@ async function prOnSend() {
   const title = role === 'teacher' ? String((prEl('prTitle') && prEl('prTitle').value) || '').trim() : '';
   const xpRaw = (prEl('prXp') && prEl('prXp').value) || '0';
   const xp = Number(xpRaw);
+  const xpDim = xp > 0 ? String((prEl('prDim') && prEl('prDim').value) || 'de') : null;
   const tip = prEl('prSendTip');
   if (!cls) return toast('请先选择班级');
   if (!PR.selected.size) return toast('请至少选一位学生');
@@ -7527,7 +7541,8 @@ async function prOnSend() {
         p_role: role,
         p_content: content,
         p_title: title,
-        p_xp_award: xp
+        p_xp_award: xp,
+        p_xp_dim: xpDim
       }
     });
     if (res && res.queued) {
@@ -7536,13 +7551,16 @@ async function prOnSend() {
       PR.selected.clear(); prRenderStudents();
     } else if (res && res.ok && res.res && res.res.ok !== false) {
       const d = res.res;
-      toast('已发给 ' + (d.count || PR.selected.size) + ' 位同学' + (xp > 0 ? '，并各加 ' + xp + ' 星光' : ''));
+      toast('已发给 ' + (d.count || PR.selected.size) + ' 位同学' +
+        (xp > 0 ? '，并各加 ' + xp + ' 星光（' + (PR_DIM_LABEL[d.xp_dim || xpDim] || '德育') + '）' : ''));
       if (prEl('prContent')) prEl('prContent').value = '';
       PR.selected.clear(); prRenderStudents();
       await prLoadHistory();
     } else {
       const d = (res && (res.res || res.data)) || {};
-      toast('发送失败：' + (d.msg || (res && res.error && res.error.message) || '请确认已执行 database/214-praise-system.sql'));
+      const rawMsg = (res && res.error && res.error.message) || '';
+      const needSql = /PGRST202|schema cache|does not exist/i.test(rawMsg);
+      toast('发送失败：' + (d.msg || rawMsg || (needSql ? '请确认已执行 database/219-praise-dim.sql' : '请确认已执行 database/214-praise-system.sql')));
     }
   } finally {
     PR.busy = false;
@@ -7610,6 +7628,11 @@ function prBind() {
     if (wrap) wrap.style.display = prEl('prRole').value === 'teacher' ? '' : 'none';
   });
   prEl('prSearch').addEventListener('input', prRenderStudents);
+  if (prEl('prXp')) {
+    prEl('prXp').addEventListener('input', prSyncDimState);
+    prEl('prXp').addEventListener('change', prSyncDimState);
+  }
+  prSyncDimState();
   prEl('prStudents').addEventListener('click', e => {
     const b = e.target.closest('[data-stu]');
     if (!b) return;
