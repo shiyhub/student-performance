@@ -476,7 +476,18 @@
     violet:    [190, 145, 255],
     cyan:      [105, 225, 255],
     teal:      [100, 245, 210],
+    ice:       [196, 232, 255],
   };
+
+  // v304：弹径（寸）驱动的物理参数倍率——大口径星数更多、爆径更大、星体更粗、闪光更猛、尾迹更密
+  const CALIBERS = {
+    2: { radius: 0.82, count: 0.82, size: 0.9, flash: 0.86, trail: 0.9 },
+    3: { radius: 1.0, count: 1.0, size: 1.0, flash: 1.0, trail: 1.0 },
+    4: { radius: 1.28, count: 1.4, size: 1.18, flash: 1.32, trail: 1.45 },
+  };
+
+  // v304：光效后处理参数（亮部降采样 → 轻模糊 → 加色叠回）
+  const BLOOM = { strength: 0.9, blur: 3.0, down: 4 };
 
   /* =====================================================================
      2. 工具函数
@@ -568,7 +579,11 @@
   const particles = [];   // 爆炸与拖尾粒子
   const rockets = [];     // 升空中的礼花弹
   const flashes = [];     // 爆点闪光
+  const smokes = [];      // v304：爆炸残留的薄烟（缓慢上升扩散，增加空气感）
+  const shockwaves = [];  // v304：大爆炸瞬间的环形冲击波
   const streams = [];     // 光流：升空的光带与倾泻而下的光瀑
+  let winLayer = null;    // v304：只含城市窗灯的透明层，爆炸时整体提亮（前景受光）
+  let bloomA = null, bloomB = null, bCtxA = null, bCtxB = null;   // v304：泛光后处理（1/4 降采样 + 模糊）
   let textState = null;   // 终章粒子文字“元旦快乐”
   let digitState = null;  // v303：终章四个数字的粒子烟花描字（slots[0..3]，各自独立成形、保留到终章淡出）
   let subShown = -1;
@@ -636,6 +651,30 @@
     if (alpha <= 0.004 || radius <= 0) return;
     c.globalAlpha = Math.min(1, alpha);
     c.drawImage(glowSprite(color), x - radius, y - radius, radius * 2, radius * 2);
+  }
+
+  // v304：白热星芯贴图——很小的实心亮核 + 极短柔边，让粒子中心锐利、不再是一团糊光
+  let coreSprite = null;
+  function getCoreSprite() {
+    if (coreSprite) return coreSprite;
+    const s = document.createElement('canvas');
+    s.width = s.height = 32;
+    const c = s.getContext('2d');
+    const g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.30, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.52, 'rgba(255,250,235,0.42)');
+    g.addColorStop(0.78, 'rgba(255,240,210,0.08)');
+    g.addColorStop(1, 'rgba(255,240,210,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 32, 32);
+    coreSprite = s;
+    return s;
+  }
+  function drawCore(c, x, y, radius, alpha) {
+    if (alpha <= 0.004 || radius <= 0) return;
+    c.globalAlpha = Math.min(1, alpha);
+    c.drawImage(getCoreSprite(), x - radius, y - radius, radius * 2, radius * 2);
   }
 
   // 用历史轨迹点画出由暗到亮的弧形拖尾
@@ -1004,6 +1043,12 @@
     // 城市剪影
     const cityColor = '#040810';
     const winList = [];
+    // v304：单独的窗灯层（与背景同尺寸、只有窗灯），供 render 时按爆炸亮度整体提亮（前景受光）
+    const wc = document.createElement('canvas');
+    wc.width = bg.width;
+    wc.height = bg.height;
+    const wg = wc.getContext('2d');
+    wg.setTransform(dpr, 0, 0, dpr, 0, rise * dpr);
     const pagoda = { x: W * 0.145, h: 94 * S };
     const tower = { x: W * 0.715, h: 126 * S };
     const inPagodaZone = (x0, x1) => x1 > pagoda.x - pagoda.h * 0.24 && x0 < pagoda.x + pagoda.h * 0.24;
@@ -1034,10 +1079,15 @@
             const wx = bx + 2.5 * S + c * cellW + (cellW - ww) * 0.5;
             const wy = horizon - bh + 4 * S + r * cellH + (cellH - wh) * 0.5;
             const isWarm = R() < 0.86;
+            const wa = isWarm ? (0.32 + R() * 0.4) : (0.28 + R() * 0.28);
             g.fillStyle = isWarm
-              ? `rgba(255,205,130,${(0.32 + R() * 0.4).toFixed(2)})`
-              : `rgba(160,215,255,${(0.28 + R() * 0.28).toFixed(2)})`;
+              ? `rgba(255,205,130,${wa.toFixed(2)})`
+              : `rgba(160,215,255,${wa.toFixed(2)})`;
             g.fillRect(wx, wy, ww, wh);
+            wg.fillStyle = isWarm
+              ? `rgba(255,214,150,${Math.min(1, wa + 0.3).toFixed(2)})`
+              : `rgba(175,222,255,${Math.min(1, wa + 0.3).toFixed(2)})`;
+            wg.fillRect(wx, wy, ww, wh);
             winList.push({ x: wx + ww / 2, y: wy, warm: isWarm });
           }
         }
@@ -1083,8 +1133,11 @@
           const ww = Math.max(1.2, h * 0.022);
           const wh = Math.max(2, tierH * 0.26);
           const wy = top + tierH * 0.54;
-          g.fillStyle = `rgba(255,198,116,${(0.56 - i * 0.11).toFixed(2)})`;
+          const wa2 = 0.56 - i * 0.11;
+          g.fillStyle = `rgba(255,198,116,${wa2.toFixed(2)})`;
           g.fillRect(cx - ww / 2, wy, ww, wh);
+          wg.fillStyle = `rgba(255,204,126,${Math.min(1, wa2 + 0.32).toFixed(2)})`;
+          wg.fillRect(cx - ww / 2, wy, ww, wh);
           winList.push({ x: cx, y: wy, warm: true });
         }
       }
@@ -1136,6 +1189,13 @@
         g.beginPath();
         g.arc(tx + i * 3.2 * S, horizon - th * 0.662, Math.max(0.8, 1.05 * S), 0, TAU);
         g.fill();
+      }
+      // v304：同一组塔灯写入受光层（爆炸时更亮）
+      wg.fillStyle = 'rgba(255,212,140,0.96)';
+      for (let i = -2; i <= 2; i++) {
+        wg.beginPath();
+        wg.arc(tx + i * 3.2 * S, horizon - th * 0.662, Math.max(0.9, 1.2 * S), 0, TAU);
+        wg.fill();
       }
       winList.push({ x: tx - 4 * S, y: horizon - th * 0.66, warm: true });
       winList.push({ x: tx + 3 * S, y: horizon - th * 0.66, warm: true });
@@ -1207,6 +1267,7 @@
     g.fillRect(0, H - 140 * S, W, 140 * S);
 
     bgCanvas = bg;
+    winLayer = wc;
 
     // 动态闪烁的星星
     const twinkles = [];
@@ -1267,6 +1328,19 @@
     if (o.trailWidth === undefined) o.trailWidth = o.size * 0.8;
     if (o.igniteAt === undefined) o.igniteAt = 0;     // v302：幽灵星点亮时刻（之前完全隐形）
     if (o.igniteDur === undefined) o.igniteDur = 0.09;
+    if (o.burn === undefined) o.burn = true;         // v304：三段亮度曲线（点亮 → 平台 → 烧尽前快速熄灭）
+    if (o.sway === undefined) o.sway = 0;            // v304：横向正弦摆动（落叶飘散）
+    if (o.swayF === undefined) o.swayF = rand(2.2, 4.2);
+    if (o.swayP === undefined) o.swayP = rand(TAU);
+    if (o.ember === undefined) {
+      // 余烬色：红多、绿蓝少，烧尽前从本色偏移过去
+      const c0 = o.color;
+      o.ember = [
+        Math.min(255, Math.round(c0[0] * 0.86 + 26)),
+        Math.max(0, Math.round(c0[1] * 0.56 + 8)),
+        Math.max(0, Math.round(c0[2] * 0.42 + 4)),
+      ];
+    }
     o.igniteFlashed = false;
     o.trailClock = 0;
     o.trail = o.trailMax > 0 ? [] : null;
@@ -1276,6 +1350,28 @@
 
   function addFlash(x, y, radius, color, alpha = 0.7) {
     flashes.push({ x, y, age: 0, life: 0.3, radius, color, alpha });
+    if (!layout) return;
+    const S = layout.S;
+    // v304：大爆炸同时放出一圈快速扩散的细亮冲击波
+    if (radius >= 96 * S) {
+      shockwaves.push({ x, y, age: 0, life: 0.36, radius, color, alpha });
+    }
+    // v304：大爆炸残留薄烟，缓慢上升扩散，增加夜空与城市之间的空气层次
+    if (radius >= 80 * S && smokes.length < 64) {
+      const n = radius >= 140 * S ? 2 : 1;
+      for (let i = 0; i < n; i++) {
+        smokes.push({
+          x: x + rand(-0.28, 0.28) * radius,
+          y: y + rand(-0.12, 0.26) * radius,
+          vx: rand(-9, 9) * S,
+          vy: -rand(6, 20) * S,
+          r: radius * rand(0.42, 0.66),
+          age: 0,
+          life: rand(2.4, 3.8),
+          seed: Math.random(),
+        });
+      }
+    }
   }
 
   function updateParticles(dt) {
@@ -1290,6 +1386,7 @@
       const f = Math.exp(-p.drag * dt);
       p.vx *= f;
       p.vy = p.vy * f + p.gravity * dt;
+      if (p.sway) p.vx += Math.sin(p.age * p.swayF + p.swayP) * p.sway * dt;   // v304：落叶式摆动
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.trail) pushTrail(p, dt);
@@ -1333,21 +1430,62 @@
     }
   }
 
+  // v304：环形冲击波与爆炸薄烟
+  function updateShockwaves(dt) {
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const w = shockwaves[i];
+      w.age += dt;
+      if (w.age >= w.life) {
+        shockwaves[i] = shockwaves[shockwaves.length - 1];
+        shockwaves.pop();
+      }
+    }
+  }
+
+  function updateSmokes(dt) {
+    for (let i = smokes.length - 1; i >= 0; i--) {
+      const s = smokes[i];
+      s.age += dt;
+      if (s.age >= s.life || s.y < -s.r * 2) {
+        smokes[i] = smokes[smokes.length - 1];
+        smokes.pop();
+        continue;
+      }
+      s.vx += Math.sin(s.age * 0.9 + s.seed * 9) * 6 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vy *= Math.exp(-0.5 * dt);
+    }
+  }
+
   function drawSpark(c, p) {
     // v302 幽灵星：点亮时刻之前完全不画（连拖尾都没有），到点后用极短渐亮“现身”
     if (p.igniteAt > 0 && p.age < p.igniteAt) return;
     const t = p.age / p.life;
-    let a = p.alpha * Math.pow(Math.max(0, 1 - t), p.fadePow);
+    let a;
+    if (p.burn) {
+      // v304 三段亮度：3% 内冲到满亮 → 平台期 → 烧尽前 28% 快速熄灭（真实星体“烧完就灭”）
+      let b;
+      if (t < 0.03) b = 0.7 + 0.3 * (t / 0.03);
+      else if (t < 0.72) b = 1;
+      else b = Math.pow(Math.max(0, 1 - (t - 0.72) / 0.28), 1.35);
+      a = p.alpha * b;
+    } else {
+      a = p.alpha * Math.pow(Math.max(0, 1 - t), p.fadePow);
+    }
     if (p.igniteAt > 0) a *= clamp((p.age - p.igniteAt) / p.igniteDur, 0, 1);
     if (p.twinkle > 0 && t > 0.22) {
       const tw = 0.5 + 0.5 * Math.sin(p.twPhase + p.age * p.twSpeed);
       a *= 1 - p.twinkle * (1 - tw * tw);
     }
     if (a <= 0.006) return;
+    const ember = t > 0.64;                       // v304：末段色温滑向余烬色
+    const col = ember ? (p.ember || p.color) : p.color;
     if (p.trail && p.trail.length > 1) {
       strokeTrail(c, p.trail, p.x, p.y, p.css, p.trailWidth, a * 0.68);
     }
-    drawGlow(c, p.x, p.y, p.size * 4.0, p.color, a);
+    drawGlow(c, p.x, p.y, p.size * 4.2, col, a);
+    drawCore(c, p.x, p.y, p.size * 1.65, a * (ember ? 0.34 : 0.92));   // 白热星芯
   }
 
   /* =====================================================================
@@ -1367,22 +1505,37 @@
     const twk = o.twinkle === undefined ? 0.28 : o.twinkle;
     const shell = o.shell === undefined ? 0.36 : o.shell;
 
+    const sphere = !!o.sphere;
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU;
-      const edge = shell + (1 - shell) * Math.sqrt(Math.random());
-      const sp = R * drag * edge * (0.86 + Math.random() * 0.16);
+      let vx, vy, depth = 1;
+      let ang;
+      if (sphere) {
+        // v304：Fibonacci 球面均匀采样 + 透视投影，前后景深让爆开有立体球壳感
+        const yv = 1 - ((i + 0.5) / n) * 2;
+        const rr = Math.sqrt(Math.max(0, 1 - yv * yv));
+        const th = i * 2.399963229728653;
+        const dx = Math.cos(th) * rr, dy = yv, dz = Math.sin(th) * rr;
+        const edge = shell + (1 - shell) * (0.55 + 0.45 * Math.abs(dz));
+        const sp = R * drag * edge * (0.86 + Math.random() * 0.16) * (1 + dz * 0.16);
+        ang = Math.atan2(dy, dx);
+        vx = dx * sp; vy = dy * sp;
+        depth = 0.72 + 0.53 * ((dz + 1) / 2);   // 后方 0.72（更小更暗）→ 前方 1.25（更大更亮）
+      } else {
+        ang = Math.random() * TAU;
+        const edge = shell + (1 - shell) * Math.sqrt(Math.random());
+        const sp = R * drag * edge * (0.86 + Math.random() * 0.16);
+        vx = Math.cos(ang) * sp; vy = Math.sin(ang) * sp;
+      }
       // rainbow：按角度取色相，炸开成一朵七彩光环
-      const tone = o.rainbow ? hslToRgb((a / TAU) * 360 + 170 + (o.rainbow === true ? 0 : o.rainbow), 0.95, 0.62) : pick(cols);
+      const tone = o.rainbow ? hslToRgb((ang / TAU) * 360 + 170 + (o.rainbow === true ? 0 : o.rainbow), 0.95, 0.62) : pick(cols);
       addSpark({
-        x, y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
+        x, y, vx, vy,
         drag,
         gravity: (o.gravity === undefined ? 34 : o.gravity) * S,
         life: life + Math.random() * 0.65,
-        size: (o.size === undefined ? 1.85 : o.size) * S * (0.72 + Math.random() * 0.55),
+        size: (o.size === undefined ? 1.85 : o.size) * S * (0.72 + Math.random() * 0.55) * (sphere ? 0.78 + 0.34 * depth : 1),
         color: tone,
-        alpha: 0.86,
+        alpha: 0.86 * (sphere ? 0.62 + 0.38 * depth : 1),
         twinkle: Math.random() < twk ? 0.45 + Math.random() * 0.45 : 0,
         trailMax: o.trailMax || 0,
         trailEvery: 0.035,
@@ -1838,6 +1991,154 @@
     addFlash(x, y, R * 1.1, pick(cols), 0.5);
   }
 
+  // v304 花心（pistil）：外圈牡丹 + 反色内芯 + 中央致密亮核，三层同爆，真实礼花最经典的层次
+  function burstPistil(x, y, o) {
+    const R = (o.radius === undefined ? 120 : o.radius);
+    const outer = colorList(o.color || 'gold');
+    const inner = colorList(o.inner || 'rose');
+    burstPeony(x, y, {
+      radius: R, count: (o.count === undefined ? 96 : o.count), color: outer,
+      life: 2.0, twinkle: o.twinkle === undefined ? 0.32 : o.twinkle, shell: 0.5,
+      gravity: o.gravity, size: o.size, sphere: o.sphere, trailMax: o.trailMax,
+    });
+    burstPeony(x, y, {
+      radius: R * 0.44, count: (o.count === undefined ? 96 : o.count) * 0.5, color: inner,
+      life: 1.5, twinkle: 0.4, shell: 0.42, gravity: o.gravity, size: (o.size === undefined ? 1.85 : o.size) * 0.92,
+    });
+    burstStrobe(x, y, {
+      radius: R * 0.2, count: 42, color: ['white', 'champagne'], life: 1.1, size: 1.3,
+    });
+  }
+
+  // v304 大丽花 / 冠菊（dahlia）：粗壮长尾、金色垂坠，爆开后像一团慢慢沉下去的金穗
+  function burstDahlia(x, y, o) {
+    const S = layout.S, Q = layout.Q;
+    const R = (o.radius === undefined ? 128 : o.radius) * S * 1.15;
+    const drag = o.drag === undefined ? 1.4 : o.drag;
+    const count = Math.round((o.count === undefined ? 86 : o.count) * Q * 1.06);
+    const room = sparkCap() - particles.length;
+    const n = Math.min(count, Math.max(0, room));
+    const cols = colorList(o.color || ['gold', 'amber', 'champagne']);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const edge = 0.42 + 0.58 * Math.sqrt(Math.random());
+      const sp = R * drag * edge * (0.86 + Math.random() * 0.16);
+      addSpark({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 8 * S,
+        drag, gravity: (o.gravity === undefined ? 64 : o.gravity) * S,
+        life: (o.life === undefined ? 2.6 : o.life) + Math.random() * 0.9,
+        size: (o.size === undefined ? 2.0 : o.size) * S * (0.8 + Math.random() * 0.45),
+        color: pick(cols), alpha: 0.9,
+        twinkle: Math.random() < (o.twinkle === undefined ? 0.34 : o.twinkle) ? 0.45 + Math.random() * 0.4 : 0,
+        trailMax: o.trailMax || 11, trailEvery: 0.036, trailWidth: 1.9 * S, fadePow: 1.1,
+      });
+    }
+    addFlash(x, y, R * 1.15, pick(cols), 0.55);
+  }
+
+  // v304 蜘蛛（spider）：极快极细的大半径射线，像一把张开的银针
+  function burstSpider(x, y, o) {
+    const S = layout.S, Q = layout.Q;
+    const R = (o.radius === undefined ? 185 : o.radius) * S * 1.12;
+    const drag = o.drag === undefined ? 1.2 : o.drag;
+    const count = Math.round((o.count === undefined ? 58 : o.count) * Q * 1.05);
+    const room = sparkCap() - particles.length;
+    const n = Math.min(count, Math.max(0, room));
+    const cols = colorList(o.color || ['white', 'ice', 'cyan']);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const sp = R * drag * (0.94 + Math.random() * 0.14);
+      addSpark({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        drag, gravity: (o.gravity === undefined ? 20 : o.gravity) * S,
+        life: (o.life === undefined ? 1.9 : o.life) + Math.random() * 0.5,
+        size: (o.size === undefined ? 1.35 : o.size) * S * (0.8 + Math.random() * 0.35),
+        color: pick(cols), alpha: 0.94,
+        twinkle: 0.3, fadePow: 1.2,
+        trailMax: o.trailMax || 5, trailEvery: 0.026, trailWidth: 1.15 * S,
+      });
+    }
+    addFlash(x, y, R * 0.95, pick(cols), 0.5);
+  }
+
+  // v304 马尾（horsetail）：少数粗壮长尾，连珠式拖尾一路坠下，比垂柳更粗、更直、更沉
+  function burstHorsetail(x, y, o) {
+    const S = layout.S, Q = layout.Q;
+    const R = (o.radius === undefined ? 150 : o.radius) * S * 1.1;
+    const drag = o.drag === undefined ? 1.0 : o.drag;
+    const count = Math.round((o.count === undefined ? 46 : o.count) * Q * 1.05);
+    const room = sparkCap() - particles.length;
+    const n = Math.min(count, Math.max(0, room));
+    const cols = colorList(o.color || 'gold');
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const edge = 0.55 + 0.45 * Math.sqrt(Math.random());
+      const sp = R * drag * edge * (0.88 + Math.random() * 0.16);
+      addSpark({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 14 * S,
+        drag, gravity: (o.gravity === undefined ? 96 : o.gravity) * S,
+        life: (o.life === undefined ? 2.9 : o.life) + Math.random() * 0.8,
+        size: (o.size === undefined ? 2.4 : o.size) * S * (0.85 + Math.random() * 0.35),
+        color: pick(cols), alpha: 0.95,
+        twinkle: Math.random() < 0.3 ? 0.5 : 0, twSpeed: rand(18, 30),
+        trailMax: 18, trailEvery: 0.022, trailWidth: 2.4 * S, fadePow: 0.95,
+      });
+    }
+    addFlash(x, y, R * 1.1, pick(cols), 0.5);
+  }
+
+  // v304 落叶飘散（falling leaves）：低重力 + 横向正弦摆动，像被风吹散的叶片慢慢飘落
+  function burstLeaves(x, y, o) {
+    const S = layout.S, Q = layout.Q;
+    const R = (o.radius === undefined ? 120 : o.radius) * S * 1.15;
+    const drag = o.drag === undefined ? 1.55 : o.drag;
+    const count = Math.round((o.count === undefined ? 70 : o.count) * Q * 1.05);
+    const room = sparkCap() - particles.length;
+    const n = Math.min(count, Math.max(0, room));
+    const cols = colorList(o.color || ['amber', 'gold', 'coral', 'champagne']);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const edge = 0.36 + 0.64 * Math.sqrt(Math.random());
+      const sp = R * drag * edge * (0.8 + Math.random() * 0.3);
+      addSpark({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.72 - 16 * S,
+        drag, gravity: (o.gravity === undefined ? 20 : o.gravity) * S,
+        life: (o.life === undefined ? 3.4 : o.life) + Math.random() * 1.0,
+        size: (o.size === undefined ? 2.1 : o.size) * S * (0.8 + Math.random() * 0.45),
+        color: pick(cols), alpha: 0.82,
+        twinkle: 0.3, fadePow: 1.1,
+        sway: rand(80, 150) * S, swayF: rand(2.2, 4.6), swayP: rand(TAU),
+        trailMax: 2, trailEvery: 0.08, trailWidth: 1.0 * S,
+      });
+    }
+    addFlash(x, y, R * 0.95, pick(cols), 0.4);
+  }
+
+  // v304 地面喷泉（fountain）：不从空中炸开，而是从地平线多点向上连喷（由 launch 直接调用）
+  function burstFountain(x, y, o) {
+    const S = layout.S, Q = layout.Q;
+    const spread = (o.spread === undefined ? 0.32 : o.spread) * W;   // 喷射横向散开宽度
+    const count = Math.round((o.count === undefined ? 96 : o.count) * Q);
+    const room = sparkCap() - particles.length;
+    const n = Math.min(count, Math.max(0, room));
+    const cols = colorList(o.color || ['gold', 'champagne', 'white']);
+    const lift = o.lift === undefined ? 1 : o.lift;
+    for (let i = 0; i < n; i++) {
+      const a = rand(-0.32, 0.32) + rand(-0.18, 0.18);
+      const v = rand(320, 620) * S * lift;
+      addSpark({
+        x: x + rand(-0.5, 0.5) * spread * 0.5, y: y + rand(-2, 2) * S,
+        vx: Math.sin(a) * v + rand(-20, 20) * S, vy: -Math.cos(a) * v,
+        drag: 1.35, gravity: rand(170, 250) * S,
+        life: rand(1.15, 2.0), size: rand(1.25, 2.05) * S,
+        color: pick(cols), alpha: 0.9,
+        twinkle: Math.random() < 0.36 ? 0.5 : 0, twSpeed: rand(18, 34),
+        trailMax: 6, trailEvery: 0.028, trailWidth: 1.35 * S, fadePow: 1.1,
+      });
+    }
+    if (n > 0) addFlash(x, y - 10 * S, 46 * S, pick(cols), 0.42);
+  }
+
   /* =====================================================================
      9. 升空礼花弹与爆炸调度
      ===================================================================== */
@@ -1854,6 +2155,15 @@
         const d = layout.digits[spec.digitIndex];
         if (d) { this.x1 = d.cx; this.y1 = d.cy; }
       }
+      // v304：多角度发射——angle（度，相对竖直向上，正=向右斜射、负=向左斜射）反推地面发射点；
+      // depth 控制远近炮位（影响弹体大小与尾迹），bend 让轨迹带一点弧线
+      this.depth = spec.depth === undefined ? 1 : spec.depth;
+      this.bend = spec.bend || 0;
+      if (spec.angle) {
+        const rad = spec.angle * Math.PI / 180;
+        this.x0 = this.x1 - Math.max(1, this.y0 - this.y1) * Math.tan(rad);
+      }
+      if (spec.fromX !== undefined) this.x0 = spec.fromX * W;
       this.duration = spec.duration || 1.2;
       this.t = 0;
       this.x = this.px = this.x0;
@@ -1871,7 +2181,8 @@
       this.t += dt;
       const u = Math.min(1, this.t / this.duration);
       const ey = 1 - Math.pow(1 - u, 2.5);
-      const nx = lerp(this.x0, this.x1, u);
+      let nx = lerp(this.x0, this.x1, u);
+      if (this.bend) nx += Math.sin(Math.PI * u) * this.bend * W;
       const ny = lerp(this.y0, this.y1, ey);
       this.vx = dt > 0 ? (nx - this.x) / dt : 0;
       this.vy = dt > 0 ? (ny - this.y) / dt : 0;
@@ -1894,7 +2205,7 @@
           drag: 1.9,
           gravity: 30 * S,
           life: this.spec.lead ? rand(0.34, 0.9) : rand(0.28, 0.68),
-          size: (this.spec.lead ? rand(0.9, 1.7) : rand(0.7, 1.3)) * S,
+          size: (this.spec.lead ? rand(0.9, 1.7) : rand(0.7, 1.3)) * S * this.depth,
           color: c,
           alpha: rand(0.42, 0.86),
           twinkle: 0.4,
@@ -1912,38 +2223,54 @@
     draw(c) {
       const S = layout.S;
       const lead = !!this.spec.lead;
+      const sz = 0.72 + 0.28 * this.depth;
       c.globalAlpha = 0.82;
       c.strokeStyle = rgbStr(this.color);
-      c.lineWidth = (lead ? 2.8 : 2.0) * S;
+      c.lineWidth = (lead ? 2.8 : 2.0) * S * sz;
       c.lineCap = 'round';
       c.beginPath();
       c.moveTo(this.x - this.vx * 0.028, this.y - this.vy * 0.028);
       c.lineTo(this.x, this.y);
       c.stroke();
-      drawGlow(c, this.x, this.y, (lead ? 26 : 13) * S, this.color, 0.9);
-      drawGlow(c, this.x, this.y, (lead ? 10 : 5) * S, COLORS.white, 0.9);
+      drawGlow(c, this.x, this.y, (lead ? 26 : 13) * S * this.depth, this.color, 0.9);
+      drawCore(c, this.x, this.y, (lead ? 10 : 5) * S * this.depth, 0.95);
     }
   }
 
   function launch(spec) {
+    // v304：地面喷泉不走升空段，到点直接从地平线多点喷出
+    if (spec.type === 'fountain') { burstFountain(spec.x * W, layout.horizon + 2, spec); return; }
     rockets.push(new Rocket(spec));
   }
 
   function explode(spec, x, y) {
-    switch (spec.type) {
-      case 'peony': burstPeony(x, y, spec); break;
-      case 'chrys': burstChrys(x, y, spec); break;
-      case 'ring': burstRing(x, y, spec); break;
-      case 'willow': burstWillow(x, y, spec); break;
-      case 'heart': burstHeart(x, y, spec); break;
-      case 'palm': burstPalm(x, y, spec); break;
-      case 'star': burstStar(x, y, spec); break;
-      case 'spiral': burstSpiral(x, y, spec); break;
-      case 'strobe': burstStrobe(x, y, spec); break;
-      case 'crossette': burstCrossette(x, y, spec); break;
-      case 'ghost': burstGhost(x, y, spec); break;
-      case 'crackle': burstCrackle(x, y, spec); break;
-      case 'digit': igniteDigit(spec.digitIndex, x, y); break;
+    // v304：caliber（2/3/4 寸）自动放大星数、爆径、星体粗细与闪光
+    const cal = spec.caliber && CALIBERS[spec.caliber];
+    const s = cal ? Object.assign({}, spec, {
+      radius: (spec.radius === undefined ? 100 : spec.radius) * cal.radius,
+      count: (spec.count === undefined ? 70 : spec.count) * cal.count,
+      size: (spec.size === undefined ? 1.85 : spec.size) * cal.size,
+    }) : spec;
+    switch (s.type) {
+      case 'peony': burstPeony(x, y, s); break;
+      case 'chrys': burstChrys(x, y, s); break;
+      case 'ring': burstRing(x, y, s); break;
+      case 'willow': burstWillow(x, y, s); break;
+      case 'heart': burstHeart(x, y, s); break;
+      case 'palm': burstPalm(x, y, s); break;
+      case 'star': burstStar(x, y, s); break;
+      case 'spiral': burstSpiral(x, y, s); break;
+      case 'strobe': burstStrobe(x, y, s); break;
+      case 'crossette': burstCrossette(x, y, s); break;
+      case 'ghost': burstGhost(x, y, s); break;
+      case 'crackle': burstCrackle(x, y, s); break;
+      case 'pistil': burstPistil(x, y, s); break;
+      case 'dahlia': burstDahlia(x, y, s); break;
+      case 'spider': burstSpider(x, y, s); break;
+      case 'horsetail': burstHorsetail(x, y, s); break;
+      case 'leaves': burstLeaves(x, y, s); break;
+      case 'fountain': burstFountain(x, y, s); break;
+      case 'digit': igniteDigit(s.digitIndex, x, y); break;
       case 'text': igniteText(x, y); break;
     }
   }
@@ -2453,7 +2780,15 @@
      11. 演出编排（56 秒一轮，循环播放）
      ===================================================================== */
   const schedule = [];
+  // v304：编排统计（新弹型 / 左右斜射 / 口径 / 球壳 / 喷泉），供测试与排查
+  const showStats = { types: {}, angles: { left: 0, right: 0 }, calibers: {}, spheres: 0, fountains: 0 };
   function at(t, spec) {
+    const ty = spec.type;
+    showStats.types[ty] = (showStats.types[ty] || 0) + 1;
+    if (spec.angle) { if (spec.angle > 0) showStats.angles.right++; else showStats.angles.left++; }
+    if (spec.caliber) showStats.calibers[spec.caliber] = (showStats.calibers[spec.caliber] || 0) + 1;
+    if (spec.sphere) showStats.spheres++;
+    if (ty === 'fountain') showStats.fountains++;
     schedule.push({ t, run: () => launch(spec) });
   }
   // 简写：落点 (x, y 为屏幕比例) + 造型 + 配色 + 半径 + 粒子数 + 可选参数
@@ -2494,6 +2829,14 @@
     A(6.68, .38, .32, 'crackle', ['gold', 'champagne', 'amber'], 82, 66, { duration: 1.05 });
     A(6.84, .62, .31, 'crackle', ['champagne', 'gold', 'white'], 82, 66, { duration: 1.05 });
 
+    // ===== v304 序章新造型与多角度：左右斜射对穿、立体花心、地面喷泉、落叶、蜘蛛 =====
+    A(1.72, .30, .38, 'peony', 'gold', 58, 50, { duration: 1.0, angle: 24, depth: 1.06 });
+    A(1.80, .70, .37, 'peony', 'cyan', 58, 50, { duration: 1.02, angle: -24, depth: 1.0 });
+    A(2.42, .50, .31, 'pistil', ['gold', 'amber'], 104, 96, { inner: 'rose', duration: 1.22, sphere: true, twinkle: .3 });
+    A(3.30, .22, .0, 'fountain', ['gold', 'champagne'], 0, 80, { spread: .2, lift: .85 });
+    A(3.86, .84, .34, 'leaves', ['amber', 'gold', 'coral'], 90, 58, { duration: 1.2 });
+    A(5.15, .50, .30, 'spider', ['white', 'ice', 'cyan'], 120, 48, { duration: 1.0 });
+
     // ---- 第二幕 · 圆舞（7.0–14.3s）：三拍子节奏，圆环与椭圆环交叠 ----
     A(7.00, .50, .34, 'ring', 'cyan', 118, 88, { duration: 1.15 });
     A(7.95, .27, .40, 'ring', 'rose', 82, 76, { squash: .72, duration: 1.05 });
@@ -2527,6 +2870,16 @@
     A(10.95, .50, .30, 'ring', 'gold', 66, 58, { squash: .8, duration: 1.0 });
     A(13.92, .24, .35, 'peony', 'rose', 54, 46, { duration: .95 });
 
+    // ===== v304 第二幕：扇形交叉对射、大丽花与立体花心 =====
+    A(7.62, .34, .36, 'ring', 'gold', 74, 68, { squash: .78, duration: .98, angle: 26 });
+    A(7.70, .66, .35, 'ring', 'cyan', 74, 68, { squash: .78, duration: 1.0, angle: -26 });
+    A(9.62, .30, .31, 'peony', 'rose', 62, 54, { duration: 1.0, angle: 20, depth: .9 });
+    A(9.70, .70, .30, 'peony', 'gold', 62, 54, { duration: 1.02, angle: -20, depth: 1.12 });
+    A(10.60, .50, .27, 'dahlia', ['gold', 'amber', 'champagne'], 126, 82, { duration: 1.16, sphere: true });
+    A(11.72, .14, .40, 'peony', 'cyan', 54, 46, { duration: .96, angle: 34, depth: .86 });
+    A(11.80, .86, .39, 'peony', 'violet', 54, 46, { duration: .98, angle: -34, depth: .86 });
+    A(12.86, .50, .28, 'pistil', ['cyan', 'white'], 96, 86, { inner: 'gold', duration: 1.12, sphere: true });
+
     // ---- 第三幕 · 流光（14.6–22.4s）：慢板，金色垂柳成对垂落 ----
     A(14.60, .50, .28, 'willow', 'gold', 178, 96, { duration: 1.35, twinkle: .38 });
     A(15.25, .15, .42, 'peony', 'champagne', 56, 48, { duration: .95 });
@@ -2559,6 +2912,17 @@
     A(15.66, .88, .37, 'peony', 'champagne', 52, 44, { duration: .96 });
     A(18.95, .50, .27, 'star', ['champagne', 'gold'], 56, 82, { duration: 1.0 });
     A(20.60, .50, .33, 'chrys', ['gold', 'champagne'], 88, 76, { duration: 1.0, twinkle: .4 });
+
+    // ===== v304 第三幕：双地面喷泉、马尾、落叶飘散、蜘蛛与立体花心 =====
+    A(15.10, .30, .0, 'fountain', ['gold', 'champagne', 'white'], 0, 90, { spread: .24, lift: .95 });
+    A(15.22, .70, .0, 'fountain', ['cyan', 'teal', 'white'], 0, 90, { spread: .24, lift: .95 });
+    A(16.92, .50, .28, 'horsetail', ['gold', 'amber'], 148, 46, { duration: 1.25, twinkle: .3 });
+    A(17.42, .22, .34, 'leaves', ['amber', 'gold', 'coral'], 100, 62, { duration: 1.25 });
+    A(17.52, .78, .33, 'leaves', ['rose', 'coral', 'champagne'], 100, 62, { duration: 1.27 });
+    A(18.42, .50, .26, 'spider', ['white', 'ice', 'cyan'], 128, 50, { duration: 1.1 });
+    A(20.12, .18, .36, 'dahlia', ['gold', 'champagne'], 110, 70, { duration: 1.12 });
+    A(20.20, .82, .35, 'dahlia', ['amber', 'gold'], 110, 70, { duration: 1.14 });
+    A(21.02, .50, .34, 'pistil', ['gold', 'white'], 92, 82, { inner: 'violet', duration: 1.1, sphere: true });
 
     // v302 金字塔齐射：左右对称、自外向内逐排收拢抬升，引向第四幕花海
     for (let i = 0; i < 4; i++) {
@@ -2627,6 +2991,22 @@
     A(30.71, .80, .35, 'peony', 'rose', 54, 46, { duration: .96 });
     A(30.95, .50, .32, 'peony', 'champagne', 76, 64, { duration: 1.0 });
 
+    // ===== v304 第四幕花海升级：大丽花、花心、蜘蛛、落叶与多角度口径齐射 =====
+    A(22.62, .26, .0, 'fountain', ['gold', 'amber', 'white'], 0, 86, { spread: .22, lift: 1.0 });
+    A(23.72, .50, .28, 'dahlia', ['rose', 'magenta', 'gold'], 132, 86, { duration: 1.18, sphere: true, twinkle: .34 });
+    A(24.32, .50, .30, 'pistil', ['gold', 'champagne'], 116, 100, { inner: 'cyan', duration: 1.16, sphere: true });
+    A(25.18, .26, .34, 'spider', ['white', 'ice', 'rose'], 108, 46, { duration: 1.05 });
+    A(25.26, .74, .33, 'spider', ['white', 'ice', 'cyan'], 108, 46, { duration: 1.07 });
+    A(26.72, .22, .36, 'leaves', ['amber', 'gold', 'coral', 'crimson'], 96, 62, { duration: 1.22 });
+    A(26.82, .78, .35, 'leaves', ['gold', 'champagne', 'coral'], 96, 62, { duration: 1.24 });
+    A(27.30, .50, .26, 'horsetail', ['gold', 'white'], 150, 46, { duration: 1.3 });
+    A(28.02, .50, .30, 'pistil', ['violet', 'rose'], 136, 104, { inner: 'gold', duration: 1.2, sphere: true, twinkle: .34 });
+    A(28.68, .32, .34, 'peony', 'gold', 74, 64, { duration: 1.02, angle: 28, depth: 1.2, caliber: 4 });
+    A(28.78, .68, .33, 'peony', 'cyan', 74, 64, { duration: 1.04, angle: -28, depth: 1.2, caliber: 4 });
+    A(29.52, .16, .38, 'dahlia', ['champagne', 'gold'], 96, 60, { duration: 1.1, angle: 32, depth: .92 });
+    A(29.62, .84, .37, 'dahlia', ['amber', 'rose'], 96, 60, { duration: 1.12, angle: -32, depth: .92 });
+    A(30.30, .50, .30, 'dahlia', ['gold', 'champagne', 'white'], 140, 92, { duration: 1.2, sphere: true, caliber: 4, twinkle: .36 });
+
     // ---- 第五幕 · 心弦（31.35–35.7s）：节奏放缓，玫瑰与金色的心形 ----
     A(31.35, .50, .34, 'heart', ['rose', 'magenta'], 104, 128, { duration: 1.20, twinkle: .35 });
     A(32.05, .27, .41, 'heart', 'rose', 68, 88, { duration: 1.10, twinkle: .30 });
@@ -2656,6 +3036,16 @@
     A(33.72, .16, .32, 'star', ['white', 'rose'], 54, 80, { duration: 1.0 });
     A(33.78, .84, .31, 'star', ['gold', 'champagne'], 54, 80, { duration: 1.0 });
     A(34.50, .50, .30, 'peony', ['rose', 'violet'], 84, 72, { duration: 1.0 });
+
+    // ===== v304 第五幕心弦：落叶、喷泉、马尾与多角度玫瑰 =====
+    A(31.95, .28, .0, 'fountain', ['rose', 'champagne', 'white'], 0, 82, { spread: .2, lift: .9 });
+    A(32.35, .14, .38, 'leaves', ['rose', 'coral', 'gold'], 86, 54, { duration: 1.2 });
+    A(32.45, .86, .37, 'leaves', ['violet', 'rose', 'champagne'], 86, 54, { duration: 1.22 });
+    A(33.02, .50, .27, 'horsetail', ['rose', 'magenta'], 138, 42, { duration: 1.24 });
+    A(33.70, .30, .32, 'peony', 'rose', 66, 56, { duration: 1.0, angle: 24, depth: 1.12 });
+    A(33.80, .70, .31, 'peony', 'gold', 66, 56, { duration: 1.02, angle: -24, depth: 1.0 });
+    A(34.42, .50, .30, 'pistil', ['rose', 'gold'], 96, 88, { inner: 'champagne', duration: 1.12, sphere: true });
+    A(35.02, .50, .26, 'spider', ['white', 'ice', 'rose'], 120, 48, { duration: 1.05 });
 
     // ---- 第六幕 · 终章（35.95s 起）：先来一阵密集齐放，再由光流升空 ----
     A(35.95, .18, .36, 'palm', 'gold', 145, 76, { trail: 'gold', duration: 1.05 });
@@ -2692,6 +3082,15 @@
     A(37.80, .50, .30, 'chrys', ['champagne', 'gold'], 90, 82, { duration: .9, twinkle: .4 });
     A(37.90, .50, .34, 'ring', 'cyan', 96, 80, { duration: .9 });
 
+    // v304：终章密集齐放段——两侧地面喷泉阵列 + 多角度口径斜射 + 大丽花 + 蜘蛛
+    A(36.02, .08, .0, 'fountain', ['gold', 'champagne', 'white'], 0, 84, { spread: .16, lift: 1.0 });
+    A(36.04, .92, .0, 'fountain', ['cyan', 'teal', 'white'], 0, 84, { spread: .16, lift: 1.0 });
+    A(36.58, .34, .34, 'peony', 'gold', 70, 60, { duration: .92, angle: 30, depth: 1.15 });
+    A(36.66, .66, .33, 'peony', 'rose', 70, 60, { duration: .94, angle: -30, depth: 1.15 });
+    A(37.18, .50, .28, 'dahlia', ['gold', 'amber', 'white'], 118, 76, { duration: .98, sphere: true });
+    A(37.62, .26, .34, 'spider', ['white', 'ice', 'gold'], 100, 42, { duration: .9 });
+    A(37.68, .74, .33, 'spider', ['white', 'ice', 'cyan'], 100, 42, { duration: .92 });
+
     // ===== v303 终章 · 四发烟花描“2027”：依次升空，炸开后分别由粒子描出「2」「0」「2」「7」，成形后保留 =====
     const digitAccent = [
       ['gold', 'champagne'],
@@ -2720,6 +3119,12 @@
     A(40.40, .93, .44, 'peony', 'rose', 54, 46, { duration: 1.0 });
     A(40.80, .10, .49, 'star', ['champagne', 'gold'], 50, 78, { duration: 1.0 });
     A(40.98, .90, .48, 'star', ['gold', 'champagne'], 50, 78, { duration: 1.0 });
+
+    // v304：数字成形期间的低空斜射与两侧小喷泉（避开中间字形）
+    A(39.05, .16, .47, 'peony', 'gold', 48, 40, { duration: .95, angle: 34, depth: .9 });
+    A(39.15, .84, .46, 'peony', 'cyan', 48, 40, { duration: .97, angle: -34, depth: .9 });
+    A(40.55, .12, .0, 'fountain', ['gold', 'champagne', 'white'], 0, 72, { spread: .18, lift: .7 });
+    A(40.62, .88, .0, 'fountain', ['rose', 'gold', 'white'], 0, 72, { spread: .18, lift: .7 });
 
     // ---- v303 终章 · 齐射：8 枚领航弹自两侧与下方同刻升空，向中央汇聚，一起织成“元旦快乐” ----
     [.08, .19, .31, .42, .58, .69, .81, .92].forEach((xb, k) => {
@@ -2767,6 +3172,19 @@
         A(t + 0.05, 0.30, 0.22, 'ring', festive[(i + 5) % festive.length], 52, 46, { squash: .8, duration: .95 });
         A(t + 0.07, 0.70, 0.21, 'ring', festive[(i + 2) % festive.length], 52, 46, { squash: .8, duration: .95 });
       }
+      // v304：每 8 拍一组多角度斜射对射（左右交叉，火光从边缘斜穿夜空）
+      if (i % 8 === 3 && i < 30) {
+        const ac = festive[(i + 2) % festive.length];
+        const ac2 = festive[(i + 5) % festive.length];
+        A(t + 0.06, 0.32, 0.30 + (i % 2) * 0.06, 'peony', ac, 56, 48, { duration: .92, angle: 26, depth: 0.95 + (i % 3) * 0.08 });
+        A(t + 0.09, 0.68, 0.29 + (i % 2) * 0.06, 'ring', ac2, 52, 46, { squash: .8, duration: .94, angle: -26, depth: 1.0 });
+      }
+      // v304：每 8 拍轮换一朵 4 寸大花（大丽花 / 花心），同屏不堆太满
+      if (i % 8 === 4) {
+        const r = Math.floor(i / 8);
+        if (r % 2 === 0) A(t + 0.1, 0.50, 0.26 + (r % 3) * 0.03, 'dahlia', [col, col2, 'champagne'], 122, 80, { duration: 1.08, sphere: true, caliber: 4 });
+        else A(t + 0.1, 0.50, 0.27 + (r % 3) * 0.03, 'pistil', [col, 'white'], 110, 92, { inner: col2, duration: 1.06, sphere: true, caliber: 4 });
+      }
     }
     // 成对呼应：同一时刻在左右对称位置放同款不同色（星、心、旋风）
     const pairs = [45.35, 46.60, 47.85, 49.10, 50.35, 51.60, 52.85];
@@ -2798,10 +3216,22 @@
     A(48.50, .84, .30, 'ghost', ['rose', 'white', 'violet'], 74, 68, { duration: 1.05, igniteAt: .28 });
     A(51.85, .50, .27, 'crackle', ['gold', 'amber', 'champagne'], 96, 76, { duration: 1.05 });
 
+    // v304：终章压轴——两侧地面喷泉阵列、蜘蛛交叉、4 寸大丽花与落叶
+    A(48.92, .10, .0, 'fountain', ['gold', 'white', 'champagne'], 0, 84, { spread: .18, lift: 1.0 });
+    A(48.98, .90, .0, 'fountain', ['cyan', 'teal', 'white'], 0, 84, { spread: .18, lift: 1.0 });
+    A(50.32, .24, .34, 'spider', ['white', 'ice', 'gold'], 112, 48, { duration: 1.05 });
+    A(50.40, .76, .33, 'spider', ['white', 'ice', 'rose'], 112, 48, { duration: 1.07 });
+    A(51.42, .50, .27, 'dahlia', ['gold', 'amber', 'white'], 132, 86, { duration: 1.15, sphere: true, caliber: 4, twinkle: .38 });
+    A(52.42, .30, .33, 'leaves', ['amber', 'gold', 'coral'], 90, 56, { duration: 1.15 });
+    A(52.50, .70, .32, 'leaves', ['gold', 'champagne', 'rose'], 90, 56, { duration: 1.17 });
+
     // 收束：两朵并蒂垂柳 + 一朵居中的金色大牡丹，为这一轮画上句号（长曝光下拖出光带）
     A(53.62, .34, .28, 'willow', 'gold', 120, 78, { duration: 1.1, twinkle: .42 });
     A(53.70, .66, .28, 'willow', 'champagne', 120, 78, { duration: 1.1, twinkle: .42 });
     A(53.88, .50, .30, 'peony', ['gold', 'champagne'], 88, 76, { duration: 1.1, twinkle: .36 });
+    // v304：长曝光阶段的两侧喷泉，在结尾拖出光带
+    A(53.76, .22, .0, 'fountain', ['gold', 'champagne', 'white'], 0, 88, { spread: .2, lift: 1.05 });
+    A(53.80, .78, .0, 'fountain', ['rose', 'gold', 'white'], 0, 88, { spread: .2, lift: 1.05 });
 
     schedule.sort((a, b) => a.t - b.t);
   }
@@ -2813,6 +3243,8 @@
     particles.length = 0;
     rockets.length = 0;
     flashes.length = 0;
+    smokes.length = 0;
+    shockwaves.length = 0;
     streams.length = 0;
     riseEmit.clock = 0;
     fallEmit.clock = 0;
@@ -2851,6 +3283,8 @@
     updateStreams(dt, state.time);
     updateParticles(dt);
     updateFlashes(dt);
+    updateShockwaves(dt);
+    updateSmokes(dt);
     updateText(dt);
     updateDigit(dt);
   }
@@ -2858,6 +3292,26 @@
   /* =====================================================================
      13. 渲染
      ===================================================================== */
+  // v304：大爆炸的环形冲击波（细亮圆环迅速扩散、变细变淡）
+  function drawShockwaves(c) {
+    if (!shockwaves.length) return;
+    for (const w of shockwaves) {
+      const t = w.age / w.life;
+      if (t >= 1) continue;
+      const e = easeOutCubic(t);
+      const rr = w.radius * (0.22 + 1.28 * e);
+      const a = Math.min(0.85, w.alpha) * Math.pow(1 - t, 1.7) * 0.5;
+      if (a <= 0.01 || rr <= 0) continue;
+      c.globalAlpha = a;
+      c.strokeStyle = rgbStr(w.color);
+      c.lineWidth = Math.max(0.7, w.radius * 0.03 * (1 - t * 0.75));
+      c.beginPath();
+      c.arc(w.x, w.y, rr, 0, TAU);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+
   function drawFxLayer(c) {
     // 爆点闪光
     for (const f of flashes) {
@@ -2866,6 +3320,8 @@
       const a = f.alpha * Math.pow(1 - t, 2.2);
       drawGlow(c, f.x, f.y, f.radius * (0.55 + 0.65 * easeOutCubic(t)), f.color, a);
     }
+    // v304：冲击波环
+    drawShockwaves(c);
     // 光流：升空的光带、倾泻而下的光瀑
     drawStreams(c);
     // 粒子
@@ -2903,7 +3359,7 @@
         Math.sin(d * 0.23 - t * 2.4 + 1.3) * (0.5 + d * 0.012);
       const fade = Math.pow(Math.max(0, 1 - d / waterH), 1.35);
 
-      ctx.globalAlpha = 0.3 * fade;
+      ctx.globalAlpha = 0.4 * fade;
       const x0 = Math.min(0, wobble);
       const x1 = Math.max(W, W + wobble);
       ctx.drawImage(
@@ -2915,32 +3371,134 @@
     ctx.restore();
   }
 
-  // v302 动态夜空泛光：按当前爆点闪光的亮度与色相，给整片夜空（含远山、城市剪影）叠一层大范围柔光
+  // v304 动态夜空泛光：每个爆点按自身颜色把周围夜空照亮（局部取最亮 3 个），比单个全局柔光更有方向感
   function drawSkyGlow(c) {
     if (!flashes.length) return;
-    let bx = 0, by = 0, bestA = 0, wsum = 0, wr = 0, wg = 0, wb = 0;
+    const best = [];
     for (const f of flashes) {
       const t = f.age / f.life;
       if (t >= 1) continue;
       const a = f.alpha * Math.pow(1 - t, 2.0);
-      wsum += a;
-      wr += f.color[0] * a; wg += f.color[1] * a; wb += f.color[2] * a;
-      if (a > bestA) { bestA = a; bx = f.x; by = f.y; }
+      if (a < 0.03) continue;
+      if (best.length < 3) { best.push({ f, a }); best.sort((p, q) => q.a - p.a); }
+      else if (a > best[best.length - 1].a) { best[best.length - 1] = { f, a }; best.sort((p, q) => q.a - p.a); }
     }
-    if (wsum <= 0.02) return;
-    const col = [Math.round(wr / wsum), Math.round(wg / wsum), Math.round(wb / wsum)];
-    const amt = Math.min(0.16, 0.05 + wsum * 0.035);
-    const rad = Math.hypot(W, H) * 0.92;
-    const g = c.createRadialGradient(bx, by, 0, bx, by, rad);
-    g.addColorStop(0, rgba(col, amt));
-    g.addColorStop(0.45, rgba(col, amt * 0.42));
-    g.addColorStop(1, rgba(col, 0));
+    if (!best.length) return;
     c.save();
     c.globalCompositeOperation = 'lighter';
     c.globalAlpha = 1;
-    c.fillStyle = g;
-    c.fillRect(0, 0, W, H);
+    for (const { f, a } of best) {
+      const rad = Math.max(H * 0.5, f.radius * 6.2);
+      const amt = Math.min(0.11, 0.024 + a * 0.11);
+      const g = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
+      g.addColorStop(0, rgba(f.color, amt));
+      g.addColorStop(0.38, rgba(f.color, amt * 0.42));
+      g.addColorStop(1, rgba(f.color, 0));
+      c.fillStyle = g;
+      const x0 = Math.max(0, f.x - rad), y0 = Math.max(0, f.y - rad);
+      const x1 = Math.min(W, f.x + rad), y1 = Math.min(H, f.y + rad);
+      if (x1 > x0 && y1 > y0) c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
     c.restore();
+  }
+
+  // v304 薄烟层：柔和冷灰烟团缓慢上升扩散（source-over 叠在夜空与烟花之间，不发光）
+  let smokeSprite = null;
+  function getSmokeSprite() {
+    if (smokeSprite) return smokeSprite;
+    const s = document.createElement('canvas');
+    s.width = s.height = 96;
+    const c = s.getContext('2d');
+    const g = c.createRadialGradient(48, 48, 0, 48, 48, 48);
+    g.addColorStop(0, 'rgba(150,164,186,0.30)');
+    g.addColorStop(0.45, 'rgba(128,142,168,0.15)');
+    g.addColorStop(0.8, 'rgba(110,124,150,0.04)');
+    g.addColorStop(1, 'rgba(110,124,150,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 96, 96);
+    smokeSprite = s;
+    return s;
+  }
+  function drawSmokes() {
+    if (!smokes.length || perf.cap < 0.95) return;
+    const spr = getSmokeSprite();
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    for (const s of smokes) {
+      const k = s.age / s.life;
+      const a = Math.sin(Math.min(1, k * 2.2) * Math.PI * 0.5) * Math.pow(1 - k, 1.5) * 0.62;
+      if (a <= 0.008) continue;
+      const r = s.r * (1 + k * 0.9);
+      ctx.globalAlpha = a;
+      ctx.drawImage(spr, s.x - r, s.y - r, r * 2, r * 2);
+    }
+    ctx.restore();
+  }
+
+  // v304 前景受光：爆炸时窗灯整体提亮、湖面浮起同色高光带、城市天际线被彩光扫亮
+  function drawForegroundLight() {
+    if (!winLayer || !flashes.length) return;
+    let bx = 0, bestA = 0, wsum = 0, wr = 0, wg = 0, wb = 0;
+    for (const f of flashes) {
+      const tt = f.age / f.life;
+      if (tt >= 1) continue;
+      const a = f.alpha * Math.pow(1 - tt, 2.0);
+      wsum += a;
+      wr += f.color[0] * a; wg += f.color[1] * a; wb += f.color[2] * a;
+      if (a > bestA) { bestA = a; bx = f.x; }
+    }
+    if (wsum <= 0.03) return;
+    const col = [Math.round(wr / wsum), Math.round(wg / wsum), Math.round(wb / wsum)];
+    const S = layout.S;
+    const horizon = layout.horizon;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    // 1) 窗灯整体提亮（离屏窗灯层直接叠回）
+    ctx.globalAlpha = Math.min(0.46, wsum * 0.2);
+    ctx.drawImage(winLayer, 0, 0, W, H);
+    // 2) 湖面：爆炸色在靠近地平线的水面浮起一条横向高光带（跟随最亮爆点的 x）
+    const rx = clamp(bx, W * 0.12, W * 0.88);
+    const hw = W * 0.42;
+    const g = ctx.createRadialGradient(rx, horizon + 6 * S, 0, rx, horizon + 6 * S, hw);
+    g.addColorStop(0, rgba(col, Math.min(0.34, wsum * 0.22)));
+    g.addColorStop(0.45, rgba(col, Math.min(0.12, wsum * 0.08)));
+    g.addColorStop(1, rgba(col, 0));
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = g;
+    ctx.fillRect(0, horizon, W, Math.min(H - horizon, 150 * S));
+    // 3) 城市天际线：沿地平线上方一条横向受光薄带
+    const hg = ctx.createLinearGradient(0, horizon - 52 * S, 0, horizon);
+    hg.addColorStop(0, rgba(col, 0));
+    hg.addColorStop(1, rgba(col, Math.min(0.2, wsum * 0.12)));
+    ctx.fillStyle = hg;
+    ctx.fillRect(0, horizon - 52 * S, W, 52 * S);
+    ctx.restore();
+  }
+
+  // v304 泛光后处理：烟花层降采样到 1/4 → 轻模糊 → 以 lighter 叠回整屏（亮的花自然发光，暗处不被糊）
+  function drawBloom() {
+    if (!bloomA || !bCtxA || !bCtxB || perf.cap < 0.95) return;
+    const bw = bloomA.width, bh = bloomA.height;
+    bCtxA.setTransform(1, 0, 0, 1, 0, 0);
+    bCtxA.globalCompositeOperation = 'source-over';
+    bCtxA.globalAlpha = 1;
+    bCtxA.clearRect(0, 0, bw, bh);
+    bCtxA.drawImage(fx, 0, 0, bw, bh);
+    bCtxB.setTransform(1, 0, 0, 1, 0, 0);
+    bCtxB.globalCompositeOperation = 'source-over';
+    bCtxB.globalAlpha = 1;
+    bCtxB.clearRect(0, 0, bw, bh);
+    if ('filter' in bCtxB) bCtxB.filter = `blur(${BLOOM.blur}px)`;
+    bCtxB.drawImage(bloomA, 0, 0, bw, bh);
+    if ('filter' in bCtxB) bCtxB.filter = 'none';
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = BLOOM.strength;
+    ctx.drawImage(bloomB, 0, 0, W, H);
+    ctx.restore();
   }
 
   function render() {
@@ -2955,6 +3513,7 @@
     ctx.drawImage(bgCanvas, 0, (rise - camPx) * dpr, canvas.width, H * dpr, 0, 0, W, H);
     drawTwinkles(t);
     drawSkyGlow(ctx);
+    drawSmokes();   // v304：爆炸薄烟（压在烟花层下面）
 
     // 清空并绘制烟花图层（fx 画布与屏幕等高）
     fxCtx.save();
@@ -2979,6 +3538,8 @@
     ctx.globalAlpha = 1;
     ctx.drawImage(fx, 0, (rise - camPx) * dpr, fx.width, H * dpr, 0, 0, W, H);
     drawReflection(t);
+    drawForegroundLight();   // v304：前景受光（窗灯提亮 / 湖面高光 / 天际线受光）
+    drawBloom();             // v304：泛光后处理
 
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
@@ -3305,6 +3866,13 @@
     for (const f of flashes) {
       f.x *= rx; f.y *= ry; f.radius *= rs;
     }
+    // v304：冲击波与薄烟同步缩放
+    for (const w of shockwaves) {
+      w.x *= rx; w.y *= ry; w.radius *= rs;
+    }
+    for (const s of smokes) {
+      s.x *= rx; s.y *= ry; s.r *= rs;
+    }
     for (const p of streams) {
       p.x *= rx; p.y *= ry;
       p.vx *= rx; p.vy *= ry;
@@ -3368,6 +3936,13 @@
     // 烟花图层与屏幕等高（镜头固定，不再预留上升高度）
     fx.width = canvas.width;
     fx.height = Math.round((H + layout.camMax) * dpr);
+    // v304：泛光后处理画布（1/4 分辨率，随窗口尺寸重建）
+    const bw = Math.max(1, Math.round(W / BLOOM.down));
+    const bh = Math.max(1, Math.round(H / BLOOM.down));
+    bloomA = document.createElement('canvas'); bloomA.width = bw; bloomA.height = bh;
+    bloomB = document.createElement('canvas'); bloomB.width = bw; bloomB.height = bh;
+    bCtxA = bloomA.getContext('2d');
+    bCtxB = bloomB.getContext('2d');
     rebuildBackdrop();
     state.camY = camAt(state.time);
     if (!initial && prevW > 0) scaleScene(prevW, prevH);
@@ -3495,6 +4070,23 @@
       return textState ? { formed: textState.formed, landed: textState.landed, n: textState.particles.length, alpha: textState.alpha } : null;
     },
     get scheduled() { return schedule.length; },
+    // v304：后处理 / 前景 / 新特效调试状态
+    get postfx() {
+      return {
+        bloom: !!bloomA && perf.cap >= 0.95,
+        strength: BLOOM.strength,
+        smokes: smokes.length,
+        shockwaves: shockwaves.length,
+        winLayer: !!winLayer,
+        flashes: flashes.length,
+      };
+    },
+    // v304：升空中的礼花弹（检查多角度发射的起点 / 落点 / 纵深）
+    get rockets() {
+      return rockets.map((r) => ({ type: r.spec.type, x0: Math.round(r.x0), y0: Math.round(r.y0), x1: Math.round(r.x1), y1: Math.round(r.y1), depth: r.depth, angle: r.spec.angle || 0 }));
+    },
+    // v304：本轮编排统计（新弹型 / 左右斜射 / 口径 / 球壳 / 喷泉）
+    get repertoire() { return JSON.parse(JSON.stringify(showStats)); },
     get camera() {
       return { y: state.camY, max: layout.camMax, rising: false };
     },
