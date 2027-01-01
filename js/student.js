@@ -78,6 +78,8 @@ function NavBack() {
   if (els.prizeModal && els.prizeModal.classList.contains('show')) { els.prizeModal.classList.remove('show'); return true; }
   // v214：夸夸信封弹窗 → 先收起删除确认，再关弹窗
   if (window.Praise && Praise.handleBack && Praise.handleBack()) return true;
+  // v221：新年抢红包弹窗（提交中不让返回打断，其余关闭）
+  if (window.Redpacket && Redpacket.handleBack && Redpacket.handleBack()) return true;
   // v167：商店 / 转盘 / 头像框页 → 回个人主页
   if (window.StarChallenge && StarChallenge.handleBack()) return true;
   if (window.PetPark && PetPark.handleBack()) return true;
@@ -840,6 +842,7 @@ function _syncAccountKey() {
 // 切换账号瞬间：关掉会“把选择写到当前账号”的账号专属弹层，防止旧弹窗把上一位的选择戴到新账号
 function dismissAccountOverlays() {
   try { if (sbState.open) closeStarBook(); } catch (e) {}
+  try { if (window.Redpacket && Redpacket.close) Redpacket.close(true); } catch (e) {}   // v221：换人先收起抢红包弹窗
   try { if (els.avatarModal) els.avatarModal.classList.remove('show'); } catch (e) {}
   try {
     if (els.frameView && !els.frameView.hidden) {
@@ -914,6 +917,8 @@ function switchAccount(cls, name, opts) {
   if (!same || o.force || o.refresh) refreshForIdentity();
   // v214：换人后按新身份刷新夸夸信封（Praise 内部有 epoch 守卫）
   if (window.Praise && Praise.refresh) Praise.refresh(cls, name);
+  // v221：进入主页时检查新年抢红包（Redpacket 内部判断：只在主页、活动窗口内、未选过才弹）
+  try { if (window.Redpacket && Redpacket.onAccount) Redpacket.onAccount(cls, name); } catch (e) {}
   return true;
 }
 
@@ -2198,7 +2203,7 @@ const SB_SRC = {
   manual: '教师任务', exam: '考试成绩', star_game: '星光挑战', checkin: '打卡',
   auto: '自动奖励', duty: '值日任务', praise: '夸夸表扬', praise_revoke: '夸夸撤回',
   adjust: '教师调整', spend: '星光兑换', exchange: '星宠能量', draw: '抽奖奖励',
-  refund: '星光退回', earn: '获得', archive: '归档', newyear: '元旦词会'
+  refund: '星光退回', earn: '获得', archive: '归档', newyear: '元旦词会', redpacket: '抢红包'
 };
 const SB_TAB_LABEL = { all: '全部记录', plus: '加分记录', spend: '消费记录', minus: '扣分记录' };
 const SB_DIM = { de: '德', zhi: '智', ti: '体', mei: '美', lao: '劳' };
@@ -2247,7 +2252,7 @@ function sbMeta(r) {
   } else {
     const map = { daily: 'sparkle', task: 'check-circle', personal: 'target', challenge: 'gamepad',
       manual: 'clipboard', exam: 'book-open', star_game: 'gamepad', checkin: 'calendar-check',
-      duty: 'broom', praise: 'hand-heart', auto: 'robot', adjust: 'edit' };
+      duty: 'broom', praise: 'hand-heart', auto: 'robot', adjust: 'edit', redpacket: 'gift' };
     icon = map[src] || 'star-fill';
   }
   return { tone: tone, icon: icon, tag: tag };

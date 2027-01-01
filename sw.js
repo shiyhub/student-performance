@@ -2,7 +2,7 @@
  * 策略：网络优先 + 缓存兜底 —— 在线永远拿到最新版本（JS/CSS/页面），
  *       断网时自动回退到最近一次缓存的资源，避免"旧默认数据/旧代码"。
  */
-const CACHE = 'sp-cache-v240';
+const CACHE = 'sp-cache-v241';
 const ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const ASSETS = [
   './css/icons.css',
   './css/student.css',
   './css/praise.css',
+  './css/redpacket.css',
   './css/parent.css',
   './css/teacher.css',
   './css/discipline.css',
@@ -33,6 +34,7 @@ const ASSETS = [
   './js/exam.js',
   './js/table-ocr.js',
   './js/praise.js',
+  './js/redpacket.js',
   './js/student.js',
   './js/parent.js',
   './js/teacher.js',
